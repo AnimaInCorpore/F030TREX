@@ -13962,3 +13962,12 @@ The open roadmap, in recommended order (expected effects from the section
 - [Motorola MC68030 User's Manual, instruction timing](https://www.nxp.com/docs/en/reference-manual/MC68030UM-P2.pdf)
 - [DSP56K host-port and historical crossbar software notes](https://www.nocrew.org/sites/dsp56k.nocrew.org/)
 - [Cho Ren Sha 68k Falcon release archive](https://www.atarimania.com/game-atari-st-cho-ren-sha-68k-falcon030_30783.html)
+
+### Single-walker AT-AT launch in Hatari
+
+The `atat_hatari` target boots the existing 256×224 Battlefront LOD4
+single-walker release pair with a cycle-exact 16 MHz Falcon, DSP emulation,
+Videl contention, 14 MiB ST-RAM and TOS 4.02. The package directory is
+mounted as GEMDOS C: so the host can load its matching `TREXBGLO.LOD`.
+The release pair rendered in Hatari 2.6.1-devel (`2c8e28c5`) on RGB.
+See the [launch instructions](README.md#single-walker-at-at-demo-in-hatari).

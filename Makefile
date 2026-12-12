@@ -1071,3 +1071,11 @@ ssi_pipeline_package: trex_ssi_pipeline ./TREX/m68030/TREXPIPE.TOS
 	cp ./TREX/m68030/TREXPIPE.TOS ./TREX/m68030/TREXPIPE.LOD $(SSI_PIPE_PKG)/
 	cp ./TREX/m68030/SSIPIPE.TXT $(SSI_PIPE_PKG)/README.TXT
 	cd $(SSI_PIPE_PKG) && zip -q -X ../TREXPIPE.ZIP TREXPIPE.TOS TREXPIPE.LOD README.TXT
+# Playback uses the matching prebuilt single-walker pair in its own GEMDOS drive.
+ATAT_HATARI_DIR=./blender/swbf/patrol/falcon_lod4_lo
+ATAT_HATARI_MONITOR=rgb
+ATAT_HATARI_FLAGS=
+.PHONY: atat_hatari
+atat_hatari:
+	@test -s "$(ATAT_HATARI_DIR)/PATROLLO.TOS" && test -s "$(ATAT_HATARI_DIR)/TREXBGLO.LOD" || { echo "Missing single-walker Falcon pair. See the Hatari launch instructions in README.md."; exit 1; }
+	cd "$(ATAT_HATARI_DIR)" && "$(abspath $(HATARI))" --machine falcon --cpulevel 3 --cpuclock 16 --cpu-exact true --mmu false --videl-contention true --dsp emu --memsize 14 --ttram 0 --monitor "$(ATAT_HATARI_MONITOR)" --tos "$(abspath $(TOS402))" --fast-boot true --patch-tos true --confirm-quit off --harddrive . --auto 'C:\PATROLLO.TOS' $(ATAT_HATARI_FLAGS)

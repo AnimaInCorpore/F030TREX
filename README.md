@@ -380,3 +380,15 @@ One* (SCES-00048). The 256x224 Videl register sets are Screenspain's
 (Chris/AURA and Scandion/Mugwumps), carried over from the F030Arcade snowbros
 port -- see the video-mode comment in `TREX/m68030/trex_m68030.s`. This is a
 non-commercial hobby port; the original PS1 assets belong to their owners.
+
+### Single-walker AT-AT demo in Hatari
+
+Run `make atat_hatari HATARI=/path/to/hatari` from the repository root.
+The default is the 256×224 Battlefront 2015 LOD4 patrol in RGB mode.
+Set `ATAT_HATARI_MONITOR=vga` for VGA.
+
+The launcher looks for the locally built `PATROLLO.TOS` and matching
+`TREXBGLO.LOD` in `blender/swbf/patrol/falcon_lod4_lo/`. Use
+`ATAT_HATARI_DIR=/path/to/package` to point to a different copy.
+The source scene and rebuild recipe are documented in
+[OPTIMIZATION.md §6.6l on the AT-AT asset branch](https://github.com/AnimaInCorpore/F030TREX/blob/atat-lato-body/OPTIMIZATION.md#66l-the-backdrop-trail-at-256x224-trex_lores-2026-11-26).
