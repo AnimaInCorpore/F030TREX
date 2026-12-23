@@ -1,0 +1,68 @@
+{
+  "description": "OPTIMIZATION.md 1.5: steps 0-329, every one shown. Stages: motion, upload, clear, sort, draw, rest; 38400 ticks a second. The music run also wrote FRAMES.BIN, outside the timed stages. Emulator only.",
+  "hatari": "862b3eb60f4e64f88827ce2a6e937a5df14588b55190ee954335e9a5f5f450f3",
+  "hatari_options": "--machine falcon --cpulevel 3 --cpuclock 16 --fpu none --mmu false --cpu-exact true --compatible true --data-cache true --addr24 true --videl-contention true --monitor rgb --dsp emu --frameskips 4 --fast-boot true --patch-tos true",
+  "tos402": "b567366bf2a2201bf39d6e0396affac81ffba15a468cb3ad600d41e1112cdeeb",
+  "tos404": "9e076c46e60c6b2c44d3b5f2307efa4edb5dc53f4e9257ab5b468dcd030be57a",
+  "release": {
+    "tos": "59a188d9e051af97070d6fe328aa19cfb934f70933b103e7614430848de304d6",
+    "music": "e072c6f921139ffcd85d3dc248850204a0f696c2cea5978f79647629f7766a2e",
+    "dsp_image": "bc44992433c9d54a11cdaf97848de11cde62b2cede3dc0cd1016fc5dc9b35841",
+    "tables": "502c1731711a9ddeb043209e1b86db8d2af4abca778e7dbe99bf6d85d4664d14"
+  },
+  "original_exe": "267f3d39789683c34fd7de2fb9d1e5b6c5786416086f9997504fc0b53157ee02",
+  "runs": {
+    "music": {
+      "host": "36c3654a2a20b2c7776b700397969507d84a0b3fadc4343f8aca81f3208b057b",
+      "tos": "4.02",
+      "memory_mib": 4,
+      "music": true,
+      "pictures": 330,
+      "stage_ticks_total": [
+        149937,
+        90913,
+        79140,
+        199974,
+        1389955,
+        792
+      ],
+      "ms": 150.78,
+      "slowest_ms": 261.8,
+      "pictures_sha256": "ed255b2097643bc49ed9823154f5532d13f4cd43db3c13f7847930154dd2332e"
+    },
+    "music-tos404": {
+      "host": "7473ca187e3c68746e024af2690563c79dcfcc15bcc4ad8b6a5f85776cf04c6b",
+      "tos": "4.04",
+      "memory_mib": 4,
+      "music": true,
+      "pictures": 330,
+      "stage_ticks_total": [
+        150156,
+        90816,
+        78977,
+        200393,
+        1390046,
+        814
+      ],
+      "ms": 150.82,
+      "slowest_ms": 260.1
+    },
+    "silent": {
+      "host": "7473ca187e3c68746e024af2690563c79dcfcc15bcc4ad8b6a5f85776cf04c6b",
+      "tos": "4.02",
+      "memory_mib": 4,
+      "music": false,
+      "pictures": 330,
+      "stage_ticks_total": [
+        7116,
+        82329,
+        70653,
+        200932,
+        1347542,
+        623
+      ],
+      "ms": 134.88,
+      "slowest_ms": 228.5
+    }
+  }
+}

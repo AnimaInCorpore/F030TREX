@@ -1,9 +1,30 @@
 # F030TREX
 
 An Atari Falcon030 port (16 MHz, DSP56001) of the T-Rex renderer from PS1
-Demo One (SCES-00048): a DSP56001 geometry/triangle-setup core paired with
-an M68030 software rasterizer, targeting a 240x224 render surface inside a
-256x224 Videl mode.
+Demo One (SCES-00048): the DSP56001 does the geometry, the light and the spans,
+the M68030 draws them.
+
+**`make trex_release` builds the original demo itself:** its camera, motion, light,
+fog, controls, pacing and music at 256x240. In cycle-exact Hatari it draws 10.7
+pictures a second, with or without music; no Falcon has run it yet.
+[How it works and how it was checked](OPTIMIZATION.md#15-the-ps1-demo-itself-the-release-since-2026-12-23).
+
+![Original above, Falcon below](docs/previews/trex-ps1-vs-falcon.png)
+
+| Key | Original button |
+|---|---|
+| Arrows | D-pad: move |
+| W, S | Triangle, cross: tilt |
+| A, D | Square, circle: turn |
+| Q, E | L1, R1 |
+| 1, 3 | L2, R2 |
+| Q+S, E+W | L1 + cross, R1 + triangle: nearer, farther |
+| Esc | Select: quit |
+| Space | Show every step instead of keeping time |
+| M | Music off and on |
+
+Any button takes over from the show; without input it ends after 100 seconds,
+like the original.
 
 ## Download
 
@@ -34,13 +55,22 @@ does:
 make DOSBOX=/Applications/dosbox.app/Contents/MacOS/DOSBox trex_dsp
 ```
 
-The full-mesh release package is built with:
+The release is built with:
 
 ```sh
 make trex_release
 ```
 
-This produces `TREX/m68030/TREX.TOS`: the full 2,724-triangle model with
+This produces `TREX/m68030/TREX.TOS` with everything inside, and `TREX.SND`,
+the music, to put beside it. Without that file the demo is silent. It needs
+4 MB of ST-RAM and an RGB or VGA monitor. After a change to
+`TREX/ps1/ps1_dsp.asm` run `make DOSBOX=/path/to/dosbox trex_ps1_dsp`.
+`make trex_ps1_bench` builds the measuring version.
+
+**The release up to v1.3** is `make trex_release_old`. The rest of this file
+describes it, and calls it `TREX.TOS` as it was then.
+
+It produces `TREX/m68030/TREXOLD.TOS`: the full 2,724-triangle model with
 textured Gouraud lighting and no per-frame diagnostic file writes. It is the
 span-stream pipeline (`OPTIMIZATION.md` 7.4h), linked with the four-track
 SSI/DMA route, so it locks the Falcon sound system while it runs. The DSP
@@ -358,24 +388,20 @@ and `make measure_phase_control`, decoded by
 
 ## Feature comparison with the PS1 reference
 
-The port preserves the source model and animation data, but its execution
-pipeline is deliberately Falcon-specific. This table describes the current
-release rather than claiming pixel-for-pixel equivalence with the PS1 demo.
+The release takes model, textures, motion and lights from the original
+executable and follows its arithmetic; the picture is coarser. The details are
+in [OPTIMIZATION.md 1.5](OPTIMIZATION.md#15-the-ps1-demo-itself-the-release-since-2026-12-23).
 
 | Feature | PS1 reference | Falcon port (`TREX.TOS`) |
 | --- | --- | --- |
 | Mesh | Original TMD model | Same full mesh: 1,376 vertices and 2,724 triangles |
-| Animation | Authored morph-target choreography | Extracted PS1 morph data rebuilt on the DSP: 46 full gait poses plus sparse targets 5–8; the port adds a post-source hold after frame 273 |
-| Transform and culling | Original console geometry pipeline | DSP56001 handles transform, perspective projection, near-plane, degenerate-area, back-face and screen culling |
-| Occlusion | Reference-scene behavior | None in the release. A DSP screen-space prepass that builds a conservative triangle kill bitmap survives in the legacy build for yield work; it measured as a net loss |
-| Lighting | Original PS1 lighting | Textured Gouraud shading with three coloured lights and reddish ambient light; documented as not yet an exact PS1 lighting reproduction |
-| Textures | PS1 TIM pages and CLUT metadata | Extracted PS1 texture pages and CLUTs, sampled by the M68030 software rasterizer |
-| Rasterization | PS1 hardware GPU path | M68030 software rasterizer; the DSP supplies depth keys and span setup; the host sorts the keys with its Ordering Table rule, names the triangles for the DSP in draw order and draws each batch as it arrives |
-| Display | Original PS1 display mode | 240×224 render surface inside a 256×224 Falcon Videl mode |
-
-The release therefore matches the PS1 source data most closely in geometry,
-animation and texture assets, while transform, occlusion, lighting and
-rasterization are the Falcon implementation.
+| Animation | Gait poses, five morph targets, response curves, choreography | The same data and arithmetic. Every picture shows one of the original's own steps; the ones there is no time for are skipped |
+| Transform and culling | GTE | DSP56001 with the GTE's arithmetic |
+| Depth order | Buckets of the average depth, far to near | The same order, walked from near to far by the DSP, which leaves out covered pixels; the picture is the same |
+| Lighting and fog | Three lights and fog per corner, blended across the triangle in free colour | The same per corner; 32 levels in 4 tints, one per row of a triangle |
+| Textures | TIM pages and CLUTs | The same, copied by the M68030 |
+| Display | 640x240, 25 to 50 pictures a second | 256x240 without dithering, 10.7 pictures a second in Hatari |
+| Music | Sequenced on the sound chip, stereo | A mono recording of it |
 
 ## Credits
 

@@ -16,6 +16,10 @@ It covers:
 
 ## 1. Current architecture
 
+**The release is a separate program since 2026-12-23:**
+[1.5](#15-the-ps1-demo-itself-the-release-since-2026-12-23). What follows describes
+the older renderer, which the trails and walkers still use.
+
 The current target is a Falcon030 renderer for the extracted T-Rex mesh. The
 Falcon has a 16 MHz M68030 and a 32 MHz Motorola DSP56001. The DSP has 32K
 24-bit words of local zero-wait-state RAM, equivalent to 96 KiB.
@@ -86,7 +90,274 @@ it draws the first, is the `TREX_LEGACY_OT` build. The DSP program is in
 [`TREX/dsp/trex_dsp.asm`](TREX/dsp/trex_dsp.asm), and the M68030 front end is
 in [`TREX/m68030/trex_m68030.s`](TREX/m68030/trex_m68030.s).
 
+### 1.5 The PS1 demo itself: the release since 2026-12-23
+
+`TREX.TOS` is now a program of its own that reproduces the original demo:
+same camera, motion, light, fog, depth order, controls, pacing and music, at
+256x240 instead of 640x240. The rest of this document describes the older
+renderer, which stays as `make trex_release_old` (`TREXOLD.TOS` and
+`TREX.LOD`), as the diagnostic builds and as every trail and walker scene.
+
+| Part | File |
+|---|---|
+| 68030 program | [`TREX/ps1/ps1_demo.s`](TREX/ps1/ps1_demo.s) |
+| DSP program | [`TREX/ps1/ps1_dsp.asm`](TREX/ps1/ps1_dsp.asm) |
+| Tables from the original executable | [`tools/make_ps1_demo.py`](tools/make_ps1_demo.py) |
+| Reference pictures and music | [`tools/ps1ref/`](tools/ps1ref/README.md) |
+
+**The reference** is the 1995 `TREX.EXE` of Demo One (SCES-00048, sha256
+`267f3d39…`). The two disc images in `assets/` (PBPX-95008) are one 1998 disc
+and hold no T-Rex program, only its icon and a help screen of a later version.
+`psx.cpp` runs the executable on a real BIOS and writes each picture, each
+sound register write and a log.
+
+![Original above, Falcon below](docs/previews/trex-ps1-vs-falcon.png)
+
+**Speed.** Hatari `862b3eb6…`, cycle-exact, 16 MHz, Videl contention, RGB, TOS
+4.02, 4 MiB; steps 0 to 329, each shown ([raw figures](docs/performance/ps1-demo-front-to-back-2026-12-23.json)).
+Emulator only, no physical Falcon.
+
+| | ms/picture | FPS | Slowest | Motion | Upload | Clear | Music | Draw |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| With music | 93.9 | 10.65 | 149 | 0.6 | 9.6 | 6.5 | 7.5 | 69.6 |
+| Without `TREX.SND` | 93.2 | 10.73 | 145 | 0.6 | 9.6 | 5.6 | - | 77.2 |
+| First version, with music | 150.8 | 6.63 | 262 | 11.8 | 7.2 | 6.2 | in Motion | 109.7 |
+| First version, without | 134.9 | 7.41 | 228 | 0.6 | 6.5 | 5.6 | - | 106.4 |
+
+`Draw` includes waiting for the DSP; the 68030's own drawing takes 50.5 ms
+(`PS1_SERIAL`, which draws only after the DSP has finished). The first version
+also sorted on the 68030, 15.8 ms ([its figures](docs/performance/ps1-demo-2026-12-23.json)).
+TOS 4.04 and 14 MiB give the same figure within 0.1 ms. In real time, with
+music, the demo averages 10.9 pictures a second over its first 100 s (7.8
+before). The original shows 25 to 50. The older release draws 354.3 ms a picture
+(2.8f), but at another size, camera and emulator build, so the two are not an
+A/B.
+
+**What decides the picture** (from the executable, checked against its capture):
+
+- **Motion.** 13 control channels pass through response curves: channels 0-3
+  through the 16-tap one, 4-8 through the 24-tap one, 9 through the 12-tap one,
+  10-12 through the 24-tap one. The matrix uses the angles from before the
+  step's update, the translation is the one after it.
+- **Projection.** GTE arithmetic: H = 1000, 16.16 screen X and Y, the 640-pixel
+  X scaled by 0.4 with 12 fractional bits kept. Back faces by NCLIP, order by
+  the average depth in buckets of OTZ/4.
+- **Light.** Three lights per corner, vectors (-576,2884,2884),
+  (-724,1812,3624) and (795,-795,-3976) in 1/4096, plus ambient. 32 levels in
+  4 tints replace the PS1's free RGB.
+- **Fog** to black, brightness = clamp(19531.25/Z - 0.25, 0, 1): DQA = -5000
+  and DQB = 1.25 with H = 1000.
+- **Pacing.** The original steps once a picture and takes one or two blanks for
+  it. The Falcon steps by the clock and skips pictures, but shows only the
+  original's own steps, none in between: step 273 is ready at 9.67 s, the
+  original's comes at 9.56 s.
+- **Input and end.** Any button takes over from the choreography. Select leaves,
+  and so do 5,001 blanks without input (100.5 s; the Falcon left at 100.49 s).
+
+**Division of work.** The 68030 runs the motion, copies music, clears the page by
+8-row bands and copies texels. The DSP morphs, transforms, culls, sorts by
+depth, finds what is visible, lights it and sets up every span.
+
+**Front to back.** The original paints from back to front and covers about half
+of its pixels again. The DSP walks the same list the other way round and keeps
+one bit per pixel that is still free (Y:mask, 240 x 11 words of 24 pixels). A
+triangle is tested in three stages: is any pixel of its bounding box free, is
+any pixel of its rows free, and which ones. Only a triangle that passes is lit,
+and only free pixels are sent. Every pixel is drawn once, so the 68030 may draw
+the triangles in any order. The 53 triangles with see-through texels are the
+exception: they are clipped by what is in front of them but hide nothing. The
+68030 puts them in `hole_list` and draws them last, from back to front. Of about
+1,200 front faces a picture 670 are sent, 12,800 pixels in 4,030 spans.
+
+**Order within a picture.** 2,048 buckets of OTZ/4, first bucket = the nearest
+vertex. Each triangle has one link word, so the list cannot overflow. The nearest
+bucket comes first and in a bucket the one added first, the exact reverse of
+the original's drawing order.
+
+**One picture ahead.** The DSP fills one of two 256 KB record buffers while the
+68030 draws the other. When the DSP's last word is in the host port,
+`picture_done` reads the bands and sends the next pose (looked at once per
+triangle, `prepare`). The order on the host port is TARGETs, FRAME, PICTURE: the
+DSP adds the morph to a vertex and transforms it as the pose arrives. Music is
+copied after PICTURE, when the DSP has work. The playback position is read before
+it, while the record channel is off, because both use the same registers.
+
+**Even motion.** A picture shows one step, so it belongs on the screen at that
+step's time plus a delay that is the same for all. `show_page` queues the page,
+and `flip`, a routine in TOS's vertical blank list, changes to it at the first
+blank after that time. Meanwhile the third page is drawn. The delay grows by the
+lateness when a picture comes too late (at most 300 ms) and shrinks when 16
+pictures in a row had more than 10 ms to spare. Measured with `PS1_TRACE` over
+330 pictures with music, difference between the time and the motion from one
+picture to the next, rms:
+
+| | Page changed when ready | At the step's time | In the walk alone |
+|---|---:|---:|---:|
+| RGB, 50 Hz | 19.7 ms | 4.1 to 4.9 ms | 3.1 to 3.5 ms |
+| VGA, 60 Hz | 19.7 ms | 7.6 to 7.7 ms | 6.1 to 7.0 ms |
+
+What is left are blanks that do not match the original's and late pictures. The
+picture rate stays the same (11.1 a second in both). Space (every step) shows
+pictures at once, as before.
+
+**Host port.** The first word is the command, all words are 24 bits:
+
+| | Command | Answer |
+|---|---|---|
+| 0 | PING | $505331 |
+| 1, 2 | LOADX, LOADY address, count, words | |
+| 3 | FRAME 12 matrix words, 9 light words, 2 x 1,376 packed pose words | |
+| 4 | TARGET weight*8, first vertex, count, 2 x count packed deltas; before FRAME | |
+| 5 | PICTURE; the span stream over SSI | 60 words: first and last pixel << 12 per band |
+| 6 | READX address, count | the words |
+
+TARGET leaves its offsets in the vertex table, FRAME adds them and PICTURE sets
+them to 0 again at its end. The host clears the table once at the start.
+
+**Span stream** (SSI to DMA record, 16-bit units, the first one is padding):
+
+- `code | x`, then one V:U unit a pixel. `code` = (12-n)*10 for 1 to 12 pixels;
+  172 means a longer span with n in its own unit. The next span is on the next
+  row.
+- `138 | bank` changes tint and level, `152 | y` sets the row, where rows were
+  skipped or a row has another span.
+- `168 | 0` starts a triangle: its number * 8, then `y<<8 | bank`; $FFFF for the
+  number ends the picture. 32 more units flush the DMA FIFO.
+- The codes are jump distances in the drawing loop. vasm would shorten the
+  handlers' branches, so the table is raw words and `ds.b` size checks stop the
+  build if a handler moves.
+- Mean 20,100 units a picture (34,246 before). Longest seen in 420 random
+  views: 73,434 of a buffer's 131,072.
+
+**DSP transmit ring.** 512 words at X:$0600, a modulo buffer. The walker writes
+through R3; a two-instruction interrupt at P:$10 and P:$12 sends through R7. TIE
+(CRB bit 14) is switched off whenever fewer than 64 units are left. A triangle
+books its units once (up to 356), and more than that 11 rows at a time.
+Hidden triangles send nothing, so the loop over the triangles looks at the ring
+as well: without that it ran dry.
+
+**DSP memory.** The program ends at P:$079A, 15 words below the mask. The vertex,
+culling and placement loops lie below P:$0200, on chip; those over rows and
+pixels follow right behind.
+
+| | X | Y |
+|---|---|---|
+| $00-$3F | constants, some per command (`overlay`) | the triangle in work |
+| $40-$A1 | first half of the column masks | second half |
+| $A2-$FE | left and right edges, visible bits | the same |
+| $FF, $500 | reciprocals for gradients and rows | |
+| $600 | ring | |
+| $7AA | | mask; during the cull `heads` at $800 |
+| $800 | one link per triangle | |
+| $11FA | (links to $12A3, bands, UVs from $12E0) | triangles, 3 words each |
+| $2A7C | vertices x, y, q, z | |
+| $31E6 | | 3,610 normals, one word each |
+
+A triangle is three words: each corner's vertex address and, above it, how far
+its normal lies behind 0.65 x that address (normals are sorted by vertex); bit
+23 of the third marks see-through texels.
+
+**TOS's DSP loader** sits at P:$7EA9-$7F40, which is X:$3EA9-$3F40, under the
+vertex table. `Dsp_ExecBoot` does not touch it, but once overwritten, the next
+program's `Dsp_LoadProg` never returns. `dsp_start` reads the 152 words out
+with READX and `dsp_stop` writes them back. Checked by starting this program
+twice and then the old one.
+
+**68030 memory.** Text 9,564, data 565,388, BSS 2,434,698 bytes, for 4 MB
+machines. Three pages of 256x240 (16 spare rows each) and four band tables, two
+256 KB record buffers, 384 KB of shaded CLUTs, 46 packed gait poses, 512 KB of
+sound ring.
+
+- **Pages:** one is on screen, one may wait for its time, one is drawn.
+  `show_page` returns only when the page drawn next has left the screen.
+- **Band tables:** each page keeps the extent of its picture until it is
+  cleared. The DSP's answer goes to the spare table, which then changes places
+  with the page's old one.
+- **Record buffers:** the DMA owns `build_stream` from `record_start` to
+  `read_bands`, the drawing loop owns `draw_stream`.
+
+**Music.** The original plays a sequence through its sound chip; here it is a
+recording of that (`TREX.SND`, 4.45 MB, 12,292 Hz mono, 6 s intro and a
+175.0 s lap, read 16 KB at a time). Without the file the demo is silent.
+
+- **Record and playback share mode and clock,** so playback runs at 49,170 Hz
+  in 16-bit stereo and every sample becomes four frames.
+- **The DSP's wire is clocked by the playback track count** ($FF8920, low
+  bits). One track instead of four cut the wire to a quarter: 328.4 ms a
+  picture. So the ring has 16-byte frames with music in the first track only,
+  which costs 787 KB/s of DMA reads. Read in Hatari's `crossbar.c` and measured
+  there; not checked on a Falcon.
+- **Cost:** 7.5 ms of the 68030's time a picture, but only 0.7 ms on the picture
+  rate, because it falls where the DSP is busy. Before that it cost 15.9 ms.
+- **Checked:** a recording of the emulated Falcon correlates with the reference
+  at 0.999 or better from the third second on. M stops and restarts it.
+
+**What brought it here** (same 330 steps, without music unless noted):
+
+| Step | ms/picture |
+|---|---:|
+| First complete version | 155.2 |
+| Compact stream and transmit ring | 143.0 |
+| 68030 data cache off while drawing | 132.8 |
+| Next picture started early, loader kept, last ring check | 134.9 |
+| Music | 150.8 |
+| Front to back, sorted on the DSP, two record buffers | 110.5 (120.1 with music) |
+| Transform on arrival, both halves in one pass, early box test, music after PICTURE | 93.2 (93.9 with music) |
+
+Switching the 68030's data cache off for the drawing loop takes its own time
+from 100.4 to 86.8 ms. The likely reason, not isolated: a texel read that
+misses fills a longword, two accesses on the 16-bit bus instead of one, and
+scattered texels rarely hit.
+
+**What limits it now.** The DSP: 9.5 ms for the pose and 82.5 ms for the picture in
+the test rig (cycle counts of an emulated 32 MHz DSP, mean of 330 steps, an
+estimate for the Falcon). The 68030 needs about 66 ms, 74 with music. The DSP's
+time goes to light and gradients 13 %, span rows 13 %, vertices 9 %, wide
+triangles 8 %, coverage and visibility tests 11 %, culling and sorting 6 %, the
+wait for the ring 4 % and its interrupts 4 %. Two ideas are left, neither built:
+swapping code into on-chip memory (estimated 1.7 ms), and stepping U and V of
+longer spans on the 68030 (estimated 3 ms, but its 16-bit steps would change
+some texels).
+
+**Validation.** Pictures of all 330 steps hash to `ed255b20…`, exactly as in the
+first version (this one hashed with music, at 4 and 14 MiB).
+Against the capture (averaged down to 256 columns) they differ by 5.36 of 255
+rms on average, at most 10.23 at step 232, mostly the 32 light levels and edges.
+
+- **Rig:** 66 steps and 420 random views, many from close by, compared
+  with the first version by triangle, bank and texel: no pixel differs, none is
+  drawn twice, no stream breaks, no band is too narrow.
+- **Two faults found there:** a list of 1,660 survivors overflowed in a view
+  with 1,661 (never in the show, only by steering); the links per triangle
+  replace it. Corners between 1,023 and 1,024 were rejected, which the GTE does
+  not do. The first version has that fault too, and the comparison views where it
+  shows were repeated with the fault corrected in it.
+- **Hatari:** RGB and VGA, 4 and 14 MiB, all keys, Esc and the idle exit. Started
+  twice and then the old program, all three ran. The sound matches the first
+  version's recording at 0.9998 or better in every second.
+
+**Not the original yet:** 256 columns instead of 640, no dithering, 32 light
+levels in 4 tints instead of free colour, mono music, and a fifth to two fifths
+of the pictures a second.
+
+**Build and measure** (MSYS2 UCRT64 shell):
+
+```sh
+make trex_release                       # TREX/m68030/TREX.TOS and TREX.SND
+make DOSBOX=/path/to/dosbox trex_ps1_dsp   # after a change to ps1_dsp.asm
+make trex_ps1_bench                     # 330 steps, stage times in PS1STAT.RES
+make PS1_DUMP=1 trex_ps1_bench          # the same, every picture in FRAMES.BIN
+```
+
+`PS1STAT.RES` holds six big-endian longs a picture (motion, upload, clear, music,
+draw, rest) in 1/38,400 s. Benchmarks change pages at once; `PS1_TRACE` keeps the
+real pacing and logs each picture's step and blank.
+
 ## 2. Current measured baseline
+
+**Release (2026-12-23), section 1.5.** The PS1 demo at 256x240, 330 steps on
+Hatari `862b3eb6…`: **93.9 ms / 10.65 FPS** with music, **93.2 ms / 10.73 FPS**
+without, down from 150.8 and 134.9 ms. No physical timing.
 
 **Whiteout walkers (2026-12-23), section 2.8h.** Packed spans in every backdrop
 build: 165.1 ms (one walker, 256x224) to 447.7 ms (two, 640x400).
@@ -7959,6 +8230,12 @@ facts, distinct from the Hatari timing measurements below:
 - TANM v2 is 444,416 bytes, including full weights, 274 64-byte choreography
   records and all gait poses.
 
+**Corrected 2026-12-23** (1.5, against the original's own pictures): the
+extraction swapped the response curves of channels 8 and 9 (8 is 24-tap, 9 is
+12-tap) and took matrix and translation from the same moment, where the original
+takes the matrix from before the step. Its closest approach is z = -4804; the
+original's is -6989. The older builds keep this file, the release does not use it.
+
 The Falcon consumes this file directly. The M68030 selects the 64-byte record,
 converts its Q12 matrix to Q1.23, folds the fixed PS1 viewpoint `(0,0,2000)`
 into the translation, and transports native host-port words. It performs no
@@ -8102,6 +8379,11 @@ frames' own cost was not timed: hash builds cannot be, and the standard
 prefix ends before frame 273.
 
 ### 4.4 Shading: the source light model, per corner — implemented (Gouraud default)
+
+**Corrected 2026-12-23:** the vectors used here for lights 1 and 2 are not the
+original's. It has (-576,2884,2884), (-724,1812,3624) and (795,-795,-3976) in
+1/4096, and it mirrors nothing, while this path's picture is mirrored. The
+release uses the original's light (1.5); this section is the older builds'.
 
 The Falcon path dots a surface normal against the three lights Demo One's own
 setup routine installs, each clamped separately so a face turned away from one

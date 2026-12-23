@@ -1,0 +1,143 @@
+{
+  "description": "OPTIMIZATION.md 1.5: steps 0-329, every one shown, pages changed at once. Stages: motion, upload, clear, music copying, draw (with waiting for the DSP), rest; 38400 ticks a second. The first run also wrote FRAMES.BIN, outside the timed stages. 'serial' draws only after the DSP has finished; its fourth stage is that wait. Emulator only.",
+  "hatari": "862b3eb60f4e64f88827ce2a6e937a5df14588b55190ee954335e9a5f5f450f3",
+  "hatari_options": "--machine falcon --cpulevel 3 --cpuclock 16 --fpu none --mmu false --cpu-exact true --compatible true --data-cache true --addr24 true --videl-contention true --monitor rgb --dsp emu --frameskips 4 --fast-boot true --patch-tos true",
+  "tos402": "b567366bf2a2201bf39d6e0396affac81ffba15a468cb3ad600d41e1112cdeeb",
+  "tos404": "9e076c46e60c6b2c44d3b5f2307efa4edb5dc53f4e9257ab5b468dcd030be57a",
+  "release": {
+    "tos": "ac6926c1b2eb6e073353cc9f311dc6cdb82f810fd0f8e8691ac18f0e0b98bd3e",
+    "music": "e072c6f921139ffcd85d3dc248850204a0f696c2cea5978f79647629f7766a2e",
+    "dsp_image": "007abd7840793cf1b3721b7e8c548babcbf8037ec3e35f3a5400083b121cd45a",
+    "tables": "d9f203d9b174b6ddf815c5f13a2cf7b6938a8bb3fff747a8bb6ea77caf9b9189"
+  },
+  "original_exe": "267f3d39789683c34fd7de2fb9d1e5b6c5786416086f9997504fc0b53157ee02",
+  "runs": {
+    "music": {
+      "host": "d1ab96f4d49a7f6dd9550fdff236f0180cc71e1a569b87ede757f298becad7de",
+      "tos": "4.02",
+      "memory_mib": 4,
+      "music": true,
+      "pictures": 330,
+      "stage_ticks_total": [
+        7999,
+        122175,
+        82699,
+        94705,
+        881816,
+        1017
+      ],
+      "ms": 93.94,
+      "slowest_ms": 149.4,
+      "pictures_sha256": "ed255b2097643bc49ed9823154f5532d13f4cd43db3c13f7847930154dd2332e"
+    },
+    "music-tos404": {
+      "host": "0d44d7b7babc54bf2c181de46c0ab0e30ee0ef232bcb9931caf2b274de287e3f",
+      "tos": "4.04",
+      "memory_mib": 4,
+      "music": true,
+      "pictures": 330,
+      "stage_ticks_total": [
+        8089,
+        122056,
+        82467,
+        94350,
+        882308,
+        1062
+      ],
+      "ms": 93.93,
+      "slowest_ms": 150.1
+    },
+    "music-14mib": {
+      "host": "d1ab96f4d49a7f6dd9550fdff236f0180cc71e1a569b87ede757f298becad7de",
+      "tos": "4.02",
+      "memory_mib": 14,
+      "music": true,
+      "pictures": 330,
+      "stage_ticks_total": [
+        7979,
+        122148,
+        82714,
+        94620,
+        881936,
+        1017
+      ],
+      "ms": 93.94,
+      "slowest_ms": 149.5,
+      "pictures_sha256": "ed255b2097643bc49ed9823154f5532d13f4cd43db3c13f7847930154dd2332e"
+    },
+    "silent": {
+      "host": "0d44d7b7babc54bf2c181de46c0ab0e30ee0ef232bcb9931caf2b274de287e3f",
+      "tos": "4.02",
+      "memory_mib": 4,
+      "music": false,
+      "pictures": 330,
+      "stage_ticks_total": [
+        7081,
+        122022,
+        71399,
+        329,
+        978893,
+        875
+      ],
+      "ms": 93.17,
+      "slowest_ms": 145.1
+    },
+    "serial-silent": {
+      "host": "9ba41e4a6ffdc0357b242bbe911b186a4f207323671b432d20f919f0878dae39",
+      "tos": "4.02",
+      "memory_mib": 4,
+      "music": false,
+      "pictures": 330,
+      "stage_ticks_total": [
+        7051,
+        121962,
+        71227,
+        341196,
+        640166,
+        854
+      ],
+      "ms": 93.31,
+      "slowest_ms": 147.6
+    }
+  },
+  "pacing": {
+    "description": "PS1_TRACE, 330 pictures with music. uneven_ms: rms over the pictures of (time to the next picture) - (motion to the next picture).",
+    "before": {
+      "rgb": {
+        "fps": 11.11,
+        "uneven_ms": 19.7
+      },
+      "vga": {
+        "fps": 11.09,
+        "uneven_ms": 19.7
+      }
+    },
+    "after": {
+      "rgb": {
+        "fps": 11.09,
+        "uneven_ms": 4.9
+      },
+      "rgb_second_run": {
+        "fps": 11.06,
+        "uneven_ms": 4.1
+      },
+      "rgb_tos404": {
+        "fps": 11.09,
+        "uneven_ms": 4.9
+      },
+      "vga": {
+        "fps": 11.08,
+        "uneven_ms": 7.6
+      },
+      "vga_second_run": {
+        "fps": 11.09,
+        "uneven_ms": 7.7
+      }
+    }
+  },
+  "dsp_rig": {
+    "description": "Cycles of an emulated 32 MHz DSP, mean of 330 steps.",
+    "frame": 303347,
+    "picture": 2641368
+  }
+}

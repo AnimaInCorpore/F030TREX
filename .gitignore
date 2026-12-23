@@ -17,6 +17,7 @@ TREX/m68030/measure/
 # DSP assembly scratch (make trex_dsp copies the sources and DOS tools here)
 TREX/dsp/build/
 TREX/m68030/TREX.LOD
+TREX/m68030/TREX.SND
 TREX/m68030/TREXSSI.LOD
 TREX/m68030/TREXORDR.LOD
 TREX/m68030/TREXLEGA.LOD

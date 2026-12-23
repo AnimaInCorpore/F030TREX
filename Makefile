@@ -159,9 +159,9 @@ MEASURE_SPLIT_VBLS=7605
 MEASURE_SPLIT_NOPIX_VBLS=6760
 MEASURE_SPLIT_NOROWS_VBLS=5270
 
-.PHONY: dspconf measure_split_run all clean ssi_dma_package fps_package prof_package trex_m68030 trex_m68030_phase measure_phase measure_phase_control trex_m68030_run trex_m68030_prepass trex_m68030_prepass_run trex_m68030_ssi_shadow trex_m68030_ssi_rows trex_m68030_ssi_hatari trex_m68030_ssi_dma ssi_dma_verify measure_split trex_ssi_loopback ssi_rows_verify ssi_hatari_verify trex_release trex_dsp ssi_stream_model_test ssi_dma_compile_test measure create_dirs
+.PHONY: dspconf measure_split_run all clean ssi_dma_package fps_package prof_package trex_m68030 trex_m68030_phase measure_phase measure_phase_control trex_m68030_run trex_m68030_prepass trex_m68030_prepass_run trex_m68030_ssi_shadow trex_m68030_ssi_rows trex_m68030_ssi_hatari trex_m68030_ssi_dma ssi_dma_verify measure_split trex_ssi_loopback ssi_rows_verify ssi_hatari_verify trex_release trex_release_old trex_ps1_bench trex_ps1_dsp trex_ps1_data trex_ps1_music trex_dsp ssi_stream_model_test ssi_dma_compile_test measure create_dirs
 
-all: create_dirs $(VASM) $(VLINK) ./TREX/m68030/TREX.TOS ./TREX/m68030/TREX.LOD
+all: trex_release
 
 trex_m68030: create_dirs $(VASM) $(VLINK) ./TREX/m68030/trex_m68030.tos ./TREX/m68030/trex_dsp.lod
 
@@ -316,9 +316,9 @@ ssi_dma_package: create_dirs $(VASM) $(VLINK) ./TREX/m68030/trex_ssi_dma.tos
 # running it in an empty directory and checking that none appears.
 FPS_PKG=./TREX/m68030/fps_package
 
-fps_package: create_dirs $(VASM) $(VLINK) trex_release
+fps_package: create_dirs $(VASM) $(VLINK) trex_release_old
 	@rm -rf $(FPS_PKG) && mkdir -p $(FPS_PKG)
-	@cp ./TREX/m68030/TREX.TOS $(FPS_PKG)/TREX.TOS
+	@cp ./TREX/m68030/TREXOLD.TOS $(FPS_PKG)/TREX.TOS
 	@cp ./TREX/m68030/TREX.LOD $(FPS_PKG)/TREX.LOD
 	@cp ./TREX/m68030/FPSTEST.TXT $(FPS_PKG)/README.TXT
 	@cmp -s $(FPS_PKG)/TREX.LOD ./TREX/dsp/trex_dsp.lod || { echo "TREX.LOD is not the tracked default image"; exit 1; }
@@ -508,7 +508,28 @@ measure_split_run:
 ./TREX/m68030/trex_profile_norows.tos: ./TREX/m68030/build/trex_profile_norows.o ./TREX/m68030/build/ssi_dma4.o
 	$(VLINK) $^ -tos-fastload -b ataritos -s -e start -o $@
 
-trex_release: create_dirs $(VASM) $(VLINK) ./TREX/m68030/TREX.TOS ./TREX/m68030/TREX.LOD
+# The release: the PS1 demo itself, OPTIMIZATION.md section 1.5.  One program
+# with the DSP image and the textures inside, and the music in a file beside it
+# (without the file it is silent).
+trex_release: create_dirs $(VASM) $(VLINK) ./TREX/m68030/TREX.TOS ./TREX/m68030/TREX.SND
+
+# The release before 2026-12-23: own camera, light and pacing, 240x224.
+trex_release_old: create_dirs $(VASM) $(VLINK) ./TREX/m68030/TREXOLD.TOS ./TREX/m68030/TREX.LOD
+
+# Measuring build: shows each of the first 330 steps and writes PS1STAT.RES;
+# with PS1_DUMP=1 every picture goes to FRAMES.BIN too.
+trex_ps1_bench: create_dirs $(VASM) $(VLINK) ./TREX/m68030/trex_ps1_bench.tos
+
+# Checked-in files of the release that need more than this repository: the DSP
+# image needs DOSBox, the tables the original's executable, the music a capture
+# (tools/ps1ref/README.md).
+PS1_EXE=../f030dsp3d/TREX/input/TREX.EXE
+PS1_CAPTURE=./TREX/ps1/capture
+trex_ps1_dsp: create_dirs ./TREX/ps1/ps1_dsp.bin
+trex_ps1_data:
+	python3 ./tools/make_ps1_demo.py data $(PS1_EXE) ./TREX/ps1/ps1_data.bin ./TREX/ps1/ps1_data.i
+trex_ps1_music:
+	python3 ./tools/ps1ref/make_music.py $(PS1_CAPTURE) ./TREX/ps1/TREX.SND
 
 create_dirs:
 	@mkdir -p ./TREX/m68030/build
@@ -938,11 +959,45 @@ trex_m68030_fbseq: create_dirs $(VASM) $(VLINK) ./TREX/m68030/trex_fbseq.tos ./T
 ./TREX/m68030/build/TREX.o: ./TREX/m68030/trex_m68030.s ./src/gemdos.s ./src/xbios.s $(TREX_MESH_DEPS) ./TREX/model/trex_animation.bin
 	$(VASM) $(VASM_MODEL) $< -quiet -Felf -m68030 -DTREX_RUN -DTREX_RELEASE -DTREX_FPS -o $@ -L ./TREX/m68030/build/TREX.lst
 
-./TREX/m68030/TREX.TOS: ./TREX/m68030/build/TREX.o ./TREX/m68030/build/ssi_dma4.o ./TREX/m68030/TREX.LOD
+./TREX/m68030/TREXOLD.TOS: ./TREX/m68030/build/TREX.o ./TREX/m68030/build/ssi_dma4.o ./TREX/m68030/TREX.LOD
 	$(VLINK) ./TREX/m68030/build/TREX.o ./TREX/m68030/build/ssi_dma4.o -tos-fastload -b ataritos -s -e start -o $@
 
-# The release DSP copy is named to match the executable for a self-contained
-# Falcon deployment directory.
+PS1_DEPS=./TREX/ps1/ps1_demo.s ./TREX/ps1/ps1_data.bin ./TREX/ps1/ps1_data.i ./TREX/ps1/ps1_dsp.bin ./src/gemdos.s ./src/xbios.s $(wildcard ./TREX/textures/*.tim)
+PS1_VASM=$(VASM) ./TREX/ps1/ps1_demo.s -quiet -Felf -m68030 -I. -ITREX/ps1 -ITREX/textures
+./TREX/m68030/build/ps1_demo.o: $(PS1_DEPS)
+	$(PS1_VASM) -o $@ -L ./TREX/m68030/build/ps1_demo.lst
+
+./TREX/m68030/TREX.TOS: ./TREX/m68030/build/ps1_demo.o ./TREX/m68030/build/ssi_dma4.o
+	$(VLINK) $^ -tos-fastload -b ataritos -s -e start -o $@
+
+./TREX/m68030/TREX.SND: ./TREX/ps1/TREX.SND
+	cp $< $@
+
+PS1_BENCH=330
+.PHONY: ps1_bench_object
+ps1_bench_object: create_dirs $(PS1_DEPS)
+	$(PS1_VASM) -DPS1_BENCH=$(PS1_BENCH) $(if $(PS1_DUMP),-DPS1_DUMP) -o ./TREX/m68030/build/ps1_bench.o -L ./TREX/m68030/build/ps1_bench.lst
+./TREX/m68030/trex_ps1_bench.tos: ps1_bench_object ./TREX/m68030/build/ssi_dma4.o
+	$(VLINK) ./TREX/m68030/build/ps1_bench.o ./TREX/m68030/build/ssi_dma4.o -tos-fastload -b ataritos -s -e start -o $@
+
+# The demo's DSP program, turned into the image the host uploads.  Assembled
+# apart from trex_dsp, in its own directory; a failed step leaves ps1.lod empty.
+PS1_DSP_BUILD=./TREX/dsp/build/ps1
+./TREX/ps1/ps1_dsp.bin: ./TREX/ps1/ps1_dsp.asm ./src/ioequ.inc ./tools/make_ps1_demo.py
+	@if ! command -v "$(DOSBOX)" >/dev/null 2>&1; then \
+		echo "DOSBOX ($(DOSBOX)) not found - keeping the checked-in $@"; \
+		touch $@; \
+	else \
+		mkdir -p $(PS1_DSP_BUILD) && \
+		cp ./TREX/ps1/ps1_dsp.asm $(PS1_DSP_BUILD)/ps1.asm && \
+		cp ./src/ioequ.inc ./tools/asm56k/ASM56000.EXE ./tools/asm56k/CLDLOD.EXE ./tools/asm56k/DOS4GW.EXE $(PS1_DSP_BUILD)/ && \
+		printf 'ASM56000.EXE -q -a -bps1.cld -z -lps1.lst ps1.asm > asm.txt\r\nCLDLOD.EXE ps1.cld > ps1.lod\r\nexit\r\n' > $(PS1_DSP_BUILD)/BUILD.BAT && \
+		SDL_VIDEODRIVER=dummy "$(DOSBOX)" $(DOSBOX_FLAGS) -exit $(PS1_DSP_BUILD)/BUILD.BAT && \
+		cat $(PS1_DSP_BUILD)/[Aa][Ss][Mm].[Tt][Xx][Tt] && \
+		python3 ./tools/make_ps1_demo.py dsp $(PS1_DSP_BUILD)/[Pp][Ss]1.[Ll][Oo][Dd] $@ ./TREX/ps1/ps1_dsp.i; \
+	fi
+
+# The old release's DSP image, named for a self-contained Falcon directory.
 ./TREX/m68030/TREX.LOD: ./TREX/dsp/trex_dsp.lod
 	cp $< $@
 
