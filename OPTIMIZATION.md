@@ -9917,10 +9917,10 @@ generators (`make_backdrop.py`, `make_backdrop_path.py`,
   now carries `--python-exit-code 1`.
 - **Pillow:** the Python bundled with Blender's macOS build has no Pillow.
   `blender_seed_data.py` now imports it only where it writes PNGs, so
-  `make backdrop` needs none. `blender_export_model.py` and
-  `blender_rig_creature.py` still need it; `make blender_pillow` installs
-  it into Blender's user `scripts/modules` directory, which Blender puts on
-  `sys.path` itself.
+  `make backdrop` needs none. `blender_export_model.py`,
+  `blender_rig_creature.py` and `blender_rig_biped.py` still need it;
+  `make blender_pillow` installs it into Blender's user `scripts/modules`
+  directory, which Blender puts on `sys.path` itself.
 - **DSP image:** DOSBox-X needs the `DOSBOX_FLAGS` given in the Makefile, or
   it waits at a start-up prompt and never runs `BUILD.BAT`.
 
@@ -10105,6 +10105,260 @@ On cycle-exact Hatari:
 - **Loop:** all 159 post-wrap frames match.
 - **Speed:** 320 frames averaged **346.6 ms/frame (2.89 FPS)**: packets
   215.4 ms, clear 47.4 ms, rasterizer 77.8 ms.
+
+*Generated two-legged characters* (LATO.2's three example glTFs: a
+spaceman, a rearing dragon and an upright cartoon crocodile, 11,222–12,364
+triangles and one texture each, 2026-11-28). All three stand on two feet.
+`blender_rig_creature.py` misreads them: it takes a tail, or a boot's toe
+and heel, as four feet. The spaceman's head-to-tail axis came out vertical,
+so it walked sideways.
+[`tools/blender_rig_biped.py`](tools/blender_rig_biped.py) rigs and walks
+an upright two-legged mesh. It takes the same arguments, and the import,
+decimation, texture page and Q12 normals are shared with the four-legged
+script.
+
+How it works:
+- **Facing:** taken from `forward=`, default −Y. That is glTF's front
+  after import and the trail's forward axis, and all three models face it.
+- **Feet:** the ground contacts whose geodesic to the torso climbs at once:
+  height gained over the first 0.3 of the model height along the path. Feet
+  score 0.74–0.94 here. A tail lying on the ground starts out level and
+  scores 0.43–0.61. Steep contacts within 0.2 of the height of the best one
+  on a side merge, as toe and heel.
+- **Crotch:** the highest point of the shortest surface path from one foot
+  to the other, which must climb one leg and descend the other. Low
+  vertices away from the feet are barred, so the path cannot cross a stand
+  between the boots or a tail. It found 0.37, 0.26 and 0.36 of the height.
+  The path's halves run up the inner legs and guide the hip and knee
+  cross-sections. Those take 0.08 of the height front to back around the
+  path, which holds a thick thigh but not the spaceman's backpack.
+- **Tail:** the farthest low vertex at least 0.25 of the height from both
+  feet and 0.35 from the pelvis (none on the spaceman). Its path to the
+  torso runs along the tail to the hips. The path point nearest the pelvis
+  is the root, and a four-bone chain follows the tail's centreline.
+- **Arms:** per side, the hand is the vertex farthest along the surface
+  from the torso among those:
+  - more than 0.15 of the height out from the body axis (not the head,
+    horns or snout);
+  - below 0.75 of the height (the dragon's wing joint is at 0.84);
+  - at most 0.1 of the height behind that side's foot (not the wings or
+    the backpack);
+  - outside the tail;
+  - more than 1.3 hip heights from the feet along the surface (not a
+    thigh).
+
+  The shoulder is the highest point of the hand's path back to the torso.
+  One bone runs from a pivot inside the upper arm to the hand. For this
+  search each loose piece is bridged to the main piece by one edge, in case
+  decimation cuts a glove loose.
+- **Skeleton and skin:** a five-bone pelvis-to-head spine and a thigh and
+  shin per leg. Each foot is everything its ground contacts reach without
+  climbing above the knee, so long claws follow the shin and a tail beside
+  the foot does not. Above that, a vertex joins a leg only when it is
+  nearer that leg than 0.7 of its distance to the other leg.
+
+  The arm and tail take over from the torso bones by geodesic distance. An
+  arm's weight is 1 up to 0.65 of the way from hand to shoulder and fades
+  to 0 at the shoulder; a tail's fades over its last quarter at the root.
+  Along the tail, a vertex's surface distance from the tip places it on the
+  chain, between two bones. Loose pieces copy the weights of their nearest
+  main-piece vertex and move rigidly. Weights diffuse over the mesh in six
+  rounds, as in the four-legged script.
+- **Gait:** forward kinematics only. The thighs sweep about the
+  side-to-side axis by ±atan(duty·stride/2/leg), with duty 0.6 and stride
+  1.3 leg lengths. The knee flexes up to 0.55 rad in the swing. The body
+  drops by the shortfall of the most upright stance leg, leg·(1 − cos θ),
+  so a planted foot touches the ground. The pelvis twists by ±0.06 rad
+  and the chest turns back. Each arm swings ±0.3 rad about the
+  side-to-side axis, against the leg on its side. The tail sways about the
+  vertical, 0.06–0.18 rad per bone toward the tip, in a wave lagging 0.7
+  rad per bone, so a tail on the ground stays on it. Wings are not
+  animated and elbows do not bend.
+
+What was rejected:
+- *Geodesic length over height climbed* as the foot test: one of the
+  dragon's tail contacts passed (1.45 against a cut-off of 1.53). For the
+  crocodile it picked the tail as the right foot, 3.67 m from the left one.
+- *Scanning slices up from the ground for mesh between the legs:* it
+  stopped at a stand between the spaceman's boots (0.27 m) and below the
+  dragon (0.675 m).
+- *Scanning down for the first empty slice between the legs:* it put the
+  spaceman's and crocodile's hips at 0.60 and 0.63 of the height, in the
+  chest. Above the crotch the legs' paths wander over the torso surface.
+- *The farthest vertex per side as the hand*, with fewer filters, chose:
+  - the top of the spaceman's helmet, a dragon horn and the crocodile's
+    snout;
+  - the dragon's flame-tipped tail, which curls forward on its right;
+  - the dragon's right wing joint (z 3.79 m), whose arm is short along the
+    surface (1.3 m);
+  - the bottom of the spaceman's backpack. The spine and the earlier
+    hip-section window (0.12 of the height all round) sat back at the
+    backpack, y = 0.44.
+- *Tail vertices to their nearest bone segment:* where the tail curls, the
+  segments lie close and neighbouring vertices split between them. The
+  dragon reached 7.4 / 65 triangles beyond 1.8× and 4.40×, the crocodile
+  2.3 / 29 and 4.69×. Placing vertices along the tail by surface distance
+  roughly halved the worst ratio.
+
+**Stretch** is counted per frame over the 114-sample trail: triangles whose
+longest edge-length ratio to the rest mesh exceeds 1.8×, measured on the
+`.blend` with the armature evaluated (mean and maximum per frame, then the
+worst ratio). The four-legged rows are the same models through
+`blender_rig_creature.py` on the same trail. "Legs only" is the first
+version of this script, without arms or tail.
+
+| Model | Rig | > 1.8× per frame (mean / max) | Worst |
+|---|---|---:|---:|
+| Spaceman | four-legged | 19.3 / 64 | 7.01× |
+| Spaceman | two-legged, legs only | 9.0 / 27 | 5.49× |
+| Spaceman | two-legged, arms | 10.7 / 34 | 5.49× |
+| Dragon | four-legged | 14.1 / 77 | 4.27× |
+| Dragon | two-legged, legs only | 0.0 / 0 | 1.78× |
+| Dragon | two-legged, arms and tail | 1.9 / 25 | 2.93× |
+| Crocodile | four-legged | 51.1 / 214 | 8.55× |
+| Crocodile | two-legged, legs only | 0.0 / 2 | 1.89× |
+| Crocodile | two-legged, arms and tail | 1.1 / 20 | 2.88× |
+
+The spaceman's remaining stretch is mostly slivers with 2–3 cm rest edges at
+the knees and on a strap between the legs, on a 4.5 m figure; the arms add
+none of its worst triangles. The dragon's and crocodile's new stretch is at
+the outer tail joints, where the sway bends most. Both stay within the
+four-legged reptile's 3.1×.
+
+Each model is 1,188–1,198 vertices and 2,400 triangles in one 256×256 page.
+They use 10,718–10,788 X and 9,574–9,594 Y DSP words.
+
+On cycle-exact Hatari:
+- **Build:** F030Arcade's `build-ucrt64`, v2.6.1-devel of 2026-11-24.
+- **Settings:** Videl contention on, 14 MB, 320 frames, `measure_frames.py`
+  on `trex_hires_bg.tos`.
+- **Loop:** the post-wrap frames of each FBSEQ capture all match the frame
+  one lap (72 samples) earlier: 18, 20 and 24 frames with arms and tail.
+
+| Model | Rig | ms/frame | FPS | Packets | Clear | Rasterizer |
+|---|---|---:|---:|---:|---:|---:|
+| Spaceman | two-legged, arms | **330.0** | 3.03 | 247.0 | 49.1 | 22.7 |
+| Dragon | two-legged, arms and tail | **305.4** | 3.27 | 224.8 | 46.9 | 22.2 |
+| Crocodile | two-legged, arms and tail | **319.1** | 3.13 | 211.6 | 59.7 | 36.5 |
+| Spaceman | two-legged, legs only | 329.7 | 3.03 | 246.7 | 48.9 | 22.6 |
+| Dragon | two-legged, legs only | 305.4 | 3.27 | 224.9 | 47.0 | 22.3 |
+| Crocodile | two-legged, legs only | 319.7 | 3.13 | 211.6 | 59.6 | 37.1 |
+| Spaceman | four-legged | 298.9 | 3.35 | 217.4 | 45.5 | 24.5 |
+| Dragon | four-legged | 301.4 | 3.32 | 220.9 | 46.5 | 22.5 |
+| Crocodile | four-legged | 322.2 | 3.10 | 217.7 | 58.8 | 34.0 |
+
+Animating the arms and tail changes no frame time by more than 0.6 ms: the
+mesh and its budget stay the same, only the poses differ.
+The two-legged spaceman costs 30.8 ms more than the sideways one, almost all
+in packets (+29.3 ms). Facing the camera, it shows the screen more of its
+triangles. These are emulator measurements; no Falcon has run these models.
+Not done: the Blender-against-Hatari comparison
+(`compare_blender_render.py` reads the T-Rex's backdrop and shadow, not a
+model directory's).
+
+*A downloaded rigged model: Quaternius's low-poly T-Rex* (Animated Dinosaur
+Bundle, CC0, the glTF from Poly Pizza, 2026-11-28). Its 1,820 triangles and
+912 positions fit the budget as they are. It comes skinned with a 29-bone rig
+and six clips (walk: 33 frames), in five flat-coloured materials and no
+texture. `blender_swap_model.py` had to change for it.
+
+New options:
+- **`hull=0`:** keeps the part's own surface instead of its convex hull.
+  The hull suits the stilt walker's trusses but would make one blob of a
+  single skinned mesh. Seams split by glTF are welded (3,496 → 908
+  vertices); UVs, colours and normals live per corner and merged vertices
+  keep their weights.
+- **`swatches=1`:** the page this section's stilt-walker entry asked for.
+  Each distinct face colour becomes a solid 16×16 cell of one 256×256 page
+  (at most 256 colours), and each corner's UV samples its cell's centre.
+  The faces are then textured triangles on the DSP span stream.
+- **`feet=BackFoot*`:** names the foot bones for the stance speed. Each is
+  tracked by the lower end of its bone and counts as planted within 3% of
+  the height of its lowest point. The default (bones named `foot…`, heads
+  below 5% of the height) finds none here: the ankle heads sit higher.
+
+Bugs the glTF rig exposed, all now fixed:
+- *Relative paths* resolved against the open `.blend`'s folder, as in
+  `blender_rig_creature.py`.
+- *The importer's root empty* was dropped with its transform. The rig's
+  parent chain is now folded into the rig before unused objects are
+  removed.
+- *Part sizes from `Object.dimensions`* still described the untransformed
+  local mesh (0.10 instead of 15.2), so every part fell below `min_part`.
+  They are now measured from the vertices.
+- *The rig's own transform* (×300 here) was overwritten by route × basis,
+  so every bone motion shrank 300-fold and the feet rode along with the
+  body. It is now kept under the route.
+- *Animated strip time* only applies inside the strip's frame range. Past
+  a one-cycle strip, `HOLD_FORWARD` froze the last pose, so the walk
+  stopped after 34 of 114 frames. The strip now repeats past the end of
+  the lap.
+- *Blender 5.3 cleared "animated strip time"* when the stance measurement
+  evaluated the scene before the first time key, and then refused the
+  keys. It is switched on again before keying, and the script fails if the
+  strip ends up with no time curve.
+
+The last three also apply to the default path, so a rebuild of the stilt
+walker may differ from the figures above, wherever its rig carried a
+transform or its action was shorter than the lap. Its source is not in this
+repository and was not rebuilt.
+
+Command:
+
+```sh
+blender -b -Y TREX/scene/trex_trail.blend --python-exit-code 1 \
+  --python tools/blender_swap_model.py -- <glb saved as .blend> Armature \
+  "Armature|TRex_Walk" <out.blend> name=QTRex height=5.03 forward=-Y \
+  hull=0 swatches=1 "feet=BackFoot*"
+```
+
+The height is the trail T-Rex's 5.03 m.
+
+Result:
+- **Mesh:** 908 vertices, 1,812 triangles (8 degenerate after welding),
+  one page of 5 swatches, 1,294 normals. It uses 8,170 X and 8,022 Y DSP
+  words.
+- **Stretch:** 3.4 / 10 triangles per frame beyond 1.8×, worst 3.15×,
+  from the source's own skinning.
+- **Foot slip:** with the strip played at the median stance speed, a
+  planted foot kept pace with the body over a stance but not per frame. It
+  moved 0.06–0.94 m against the body's 0.45–0.61 m, because the clip eases
+  its feet in and out. The strip time now follows the planted foot's
+  travel:
+  - The lower foot's backward slide is tabled over one cycle in quarter
+    frames: 5.40 m per cycle, against 5.55 m at the constant speed.
+  - Each trail frame plays the action time at which that slide equals the
+    distance walked.
+  - A step where no foot slides back still costs 2% of the stance speed,
+    so the table rises and can be read backwards.
+
+  Planted-foot slip per frame over the lap is measured in the body's
+  frame, for feet below 0.12 m in consecutive frames:
+
+  | Strip time | Median | 90th percentile | Max | Planted frames |
+  |---|---:|---:|---:|---:|
+  | Constant stance speed | 0.178 m | 0.321 m | 0.386 m | 102 |
+  | Planted-foot travel | 0.000 m | 0.000 m | 0.004 m | 93 |
+- **Loop:** in the FBSEQ capture, all post-wrap frames match the frame one
+  lap earlier: 25 at the constant speed, 21 with the travel-following
+  strip time.
+
+On cycle-exact Hatari (as above: `build-ucrt64`, Videl contention on, 14 MB,
+320 frames):
+
+| Quaternius T-Rex | ms/frame | FPS | Packets | Clear | Rasterizer |
+|---|---:|---:|---:|---:|---:|
+| `swatches=1`, travel-following strip time | **234.1** | **4.27** | 141.1 | 46.4 | 37.7 |
+| `swatches=1`, constant stance speed | 235.7 | 4.24 | 142.1 | 46.6 | 37.9 |
+| `swatches=0` (flat, mode `0x30`), constant | 582.0 | 1.72 | 12.2 | 185.3 | 375.2 |
+
+The strip-time change only moves the poses; it costs nothing (−1.6 ms).
+
+The swatch page makes the same mesh 2.47× faster, and it is the fastest
+model on this trail so far. The flat build's rasterizer is the 68030 flat
+path, as for the stilt walker. Its clear stage is also four times the
+textured build's. That ratio is measured; it is not explained here.
+Emulator measurements; no Falcon has run this model.
 
 ### 6.6i Wider lap, secondary motion and random gestures
 
@@ -15348,3 +15602,14 @@ The open roadmap, in recommended order (expected effects from the section
 Afterglow uses the Battlefront LOD5 walker, 620 vertices, 1,024 triangles, 405 normals and one 256-square texture page. The standard exporter reports 5,366/14,647 X words and 3,880/13,888 Y words. The 107 full-body poses occupy 398,040 bytes in host memory. The source clip has 101 uneven keys, 135 channels and a 113-joint hierarchy. The shot tracks its 8.5-metre advance against a graded version of the existing glacier matte.
 
 Cycle-exact Hatari with Videl contention and 14 MiB rendered 109 diagnostic frames. Frames 108 and 109 matched frames 1 and 2 byte-for-byte. The Three.js player consumes the exported Falcon data. WebGL uses depth testing, perspective-correct UVs and an approximately 8 Hz preview clock. The capture establishes picture and loop behaviour. See the [build recipe](three-patrol/README.md).
+
+### Single-walker AT-AT launch in Hatari
+
+The `atat_hatari` target boots the existing 256×224 Battlefront LOD4
+single-walker release pair with a cycle-exact 16 MHz Falcon, DSP emulation,
+Videl contention, 14 MiB ST-RAM and TOS 4.02. The package directory is
+mounted as GEMDOS C: so the host can load its matching `TREXBGLO.LOD`.
+The release pair rendered in Hatari 2.6.1-devel (`2c8e28c5`) on RGB.
+See the [launch instructions](README.md#single-walker-at-at-demo-in-hatari).
+For a fresh package, use the LOD4 recipe above and copy
+`trex_lores_bg_run.tos` as `PATROLLO.TOS` alongside `TREXBGLO.LOD`.

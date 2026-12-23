@@ -287,6 +287,9 @@ depending on the normals. `make MODEL_DIR=<dir> trex_m68030_hires_backdrop_run`
 then builds that model's trail scene. Start from a copy of
 `trex_trail.blend`, swap in the model and animate it, then run
 `make model_export BLEND=<file> MODEL_OBJECT=<name> MODEL_DIR=<dir>`.
+An unrigged generated mesh can be rigged and walked along the trail first:
+`tools/blender_rig_creature.py` for four legs, `tools/blender_rig_biped.py`
+for two.
 See [OPTIMIZATION.md 6.6h](OPTIMIZATION.md#66h-any-blender-model-as-a-model-directory).
 See the [mesh tool and conversion guide](docs/asset-conversion.md) for Battlefront extraction, retopology, texture baking and the Windows launch paths.
 A scene rendered at 256x224 instead of 640x400 builds the same trail in the
@@ -426,3 +429,15 @@ port -- see the video-mode comment in `TREX/m68030/trex_m68030.s`. This is a
 non-commercial hobby port; the original PS1 assets belong to their owners.
 
 **Three.js glacier patrol.** The [Afterglow build recipe](three-patrol/README.md) combines the Battlefront 2015 walker and its original walk clip in an offline browser player and a matching Falcon scene.
+
+### Single-walker AT-AT demo in Hatari
+
+Run `make atat_hatari HATARI=/path/to/hatari` from the repository root.
+The default is the 256×224 Battlefront 2015 LOD4 patrol in RGB mode.
+Set `ATAT_HATARI_MONITOR=vga` for VGA.
+
+The launcher looks for the locally built `PATROLLO.TOS` and matching
+`TREXBGLO.LOD` in `blender/swbf/patrol/falcon_lod4_lo/`. Use
+`ATAT_HATARI_DIR=/path/to/package` to point to a different copy.
+The source scene and rebuild recipe are documented in
+[OPTIMIZATION.md §6.6l](OPTIMIZATION.md#66l-the-backdrop-trail-at-256x224-trex_lores-2026-11-26).
