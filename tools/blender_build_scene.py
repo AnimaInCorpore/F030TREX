@@ -21,6 +21,7 @@ What the scene holds, and how the exporter reads it back:
                  "Falcon DSP shade" node group; the 4x16 ramp image.
   Backdrop       the RGB565 picture as the world background.
   Markers        "lap": the first sample of the repeating patrol.
+                 "cue <gesture> <hold>": a gesture played once, at that sample.
 EEVEE renders emission only, with the Raw view transform, so pixel values
 are the framebuffer's.
 """
@@ -69,6 +70,10 @@ for name, value in (("taa_render_samples", 1), ("taa_samples", 1), ("use_shadows
     if hasattr(scene.eevee, name):
         setattr(scene.eevee, name, value)
 scene.timeline_markers.new("lap", frame=data["lap_start"] + 1)
+# The first close pass: it turns to the camera and bares its teeth, once.
+# Marker "cue <gesture> <hold samples>"; the random gestures keep clear of it.
+for sample, cue in ((40, "cue look right 12"), (44, "cue snarl 11")):
+    scene.timeline_markers.new(cue, frame=sample + 1)
 
 
 def image(name, filepath):
@@ -353,12 +358,47 @@ shadow.scale = (*data["shadow"]["axes"], 1.0)
 scene.collection.objects.link(shadow)
 
 
+def contact_material():
+    """The same rings as a plain multiply, so ellipses add up where they overlap.
+
+    Within a level of the host's integer arithmetic.
+    """
+    mat, s = new_material("Contact shadow")
+    mat.surface_render_method = "BLENDED"
+    mat.use_backface_culling = False
+    output = s.new("ShaderNodeOutputMaterial")
+    local = s.new("ShaderNodeTexCoord").outputs["Object"]
+    radius = s.vec("LENGTH", s.vec("MULTIPLY", local, (1.0, 1.0, 0.0)))
+    factor = None
+    for index, (ring, shift) in enumerate(zip(data["shadow"]["rings"], (16.0, 8.0, 8.0))):
+        mask = s.math("LESS_THAN", radius, ring, name="ring %d radius" % index)
+        term = s.math("SUBTRACT", 1.0, s.math("DIVIDE", mask, shift))
+        factor = term if factor is None else s.math("MULTIPLY", factor, term)
+    tint = s.new("ShaderNodeCombineXYZ")
+    s.feed(tint, ((0, factor), (1, factor), (2, factor)))
+    clear = s.new("ShaderNodeBsdfTransparent")
+    s.links.new(tint.outputs[0], clear.inputs["Color"])
+    s.links.new(clear.outputs[0], output.inputs["Surface"])
+    return mat
+
+
+contacts = []
+for index in range(len(data["frames"][0]["extra_shadows"])):
+    disc = bpy.data.meshes.new("Contact shadow")
+    disc.from_pydata([(-1, -1, 0), (1, -1, 0), (1, 1, 0), (-1, 1, 0)], [], [(0, 1, 2, 3)])
+    disc.materials.append(contacts[0].data.materials[0] if contacts else contact_material())
+    contact = bpy.data.objects.new("Ground shadow.%03d" % (index + 1), disc)
+    scene.collection.objects.link(contact)
+    contacts.append(contact)
+
+
 # ---------------------------------------------------------------- animation
 def unwrap(angle, previous):
     return angle if previous is None else previous + (angle - previous + math.pi) % math.tau - math.pi
 
 
 yaw = heading = None
+turns = {}
 for frame in data["frames"]:
     number = frame["sample"] + 1
     rotation = Matrix(frame["rotation"])
@@ -366,6 +406,13 @@ for frame in data["frames"]:
     heading = unwrap(frame["shadow"]["heading"], heading)
     trex.location, trex.rotation_euler = frame["location"], (0.0, 0.0, yaw)
     shadow.location, shadow.rotation_euler = frame["shadow"]["location"], (0.0, 0.0, heading)
+    for index, (contact, spot) in enumerate(zip(contacts, frame["extra_shadows"])):
+        # A millimetre apart, so the planes do not fight.
+        contact.location = (spot["location"][0], spot["location"][1], 0.001 * (index + 1))
+        turns[index] = unwrap(spot["heading"], turns.get(index))
+        contact.rotation_euler, contact.scale = (0.0, 0.0, turns[index]), (*spot["axes"], 1.0)
+        for channel in ("location", "rotation_euler", "scale"):
+            contact.keyframe_insert(channel, frame=number)
     for obj in (trex, shadow):
         obj.keyframe_insert("location", frame=number)
         obj.keyframe_insert("rotation_euler", frame=number)
@@ -384,7 +431,7 @@ def fcurves(action):
             for bag in strip.channelbags for curve in bag.fcurves]
 
 
-for owner in (trex, shadow, mesh.shape_keys):
+for owner in (trex, shadow, *contacts, mesh.shape_keys):
     for curve in fcurves(owner.animation_data.action):
         for point in curve.keyframe_points:
             point.interpolation = "LINEAR"

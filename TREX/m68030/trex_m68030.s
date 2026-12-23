@@ -231,6 +231,20 @@ TREX_ORDERED set 1
 	endc
 TREX_STREAM_DRAW set 1
 	endc
+; Two-word span headers for every backdrop model at both sizes (2.8g).
+	ifd	TREX_BACKDROP
+	ifnd	TREX_DIRECT_PROBE
+TREX_PACKED_SPANS set 1
+	endc
+	endc
+	ifd	TREX_SPAN_TRACE
+	ifnd	TREX_PACKED_SPANS
+	fail	"TREX_SPAN_TRACE needs packed spans, a backdrop build"
+	endc
+	ifnd	TREX_FB_SEQUENCE
+	fail	"TREX_SPAN_TRACE needs TREX_FB_SEQUENCE"
+	endc
+	endc
 ; The span stream (TREX_SPAN_STREAM, below) is the default form of the
 ; draw-order pipeline since 2026-11-18 (OPTIMIZATION.md 7.4h).
 ; TREX_PLAIN_ORDER builds the draw-order pipeline without it -- every survivor
@@ -1180,12 +1194,15 @@ trex_dummy_frame
 	; run inside the rasterization window below instead of being waited on.
 	; The advance runs here because dsp_set_frame reads animation_frame --
 	; the counter leads the rendered frame by one from now on.
-	addq.l	#1,animation_frame
 	ifd	TREX_BACKDROP
-	cmpi.l	#(backdrop_path_end-backdrop_path)/TRAIL_SAMPLE_BYTES,animation_frame
-	bcs	.animation_advance_ready
-	move.l	backdrop_view,animation_frame
+	bsr	trail_advance		; steps the sample and the gestures (6.6m)
+	bra	.animation_advance_ready
+	; The inline advance this replaces was TRAIL_ADVANCE_PAD bytes longer.
+	; The pad keeps every routine behind the frame loop at its address:
+	; moving them cost the measured build 12 ms a frame (2.1, 6.6m).
+	dcb.b	TRAIL_ADVANCE_PAD,0
 	else
+	addq.l	#1,animation_frame
 	cmpi.l	#TANM_FRAME_COUNT,animation_frame
 	bcs	.animation_advance_ready
 	move.l	#TANM_FRAME_COUNT-1,animation_frame
@@ -1255,9 +1272,6 @@ trex_dummy_frame
 	; box and removes the overrun with the arm left on.
 	endc
 .animation_advance_ready
-	ifd	TREX_BACKDROP
-	bsr	gesture_advance
-	endc
 	TimeMark	stat_mark_setframe
 	bsr	dsp_set_frame
 	TimeAdd	stat_mark_setframe,stat_t_setframe
@@ -2052,9 +2066,21 @@ trex_fb_sequence_append
 	move.w	#66,-(sp)
 	trap	#1
 	lea	10(sp),sp
+	ifd	TREX_SPAN_TRACE
+	; Untimed reverse-coverage probe (2.8g). Keep record positions
+	; so the decoder can reconstruct the actual 32-entry chunks.
+	move.l	span_stream_ptr,d0
+	sub.l	#span_stream_buffer,d0
+	move.l	d0,span_dump_bytes
+	Fwrite	d7,#4,order_total
+	Fwrite	d7,#4,span_dump_bytes
+	Fwrite	d7,order_total,order_marks
+	Fwrite	d7,span_dump_bytes,span_stream_buffer
+	else
 	move.l	last_rendered_base,a0
 	suba.l	#RENDER_WINDOW_OFFSET,a0
 	Fwrite	d7,#SCREEN_BUFFER_BYTES,(a0)
+	endc
 	Fclose	d7
 .fb_seq_done
 	movem.l	(sp)+,d0-d7/a0-a6
@@ -2634,10 +2660,13 @@ dsp_finish_frame_wait
 ; the lap. Called once per displayed sample. Every gesture group of
 ; backdrop_gestures.inc has one channel, so two gestures of a group never
 ; overlap and the groups run independently. A channel idles for a random
-; 3-10 samples plus the last gesture's rest, then draws gestures until one of its own group comes up,
-; ramps it to 50-100% of its peak over the row's attack, holds it for the
-; row's hold range and lets it go over the row's release.
-; trail_send_targets adds each channel's weight to its target.
+; 3-10 samples plus the last gesture's rest. Then it draws a row each sample
+; until one of its own group comes up and passes the row's chance: the gaps are
+; geometric, so the gestures stay sparse and cannot be anticipated. It
+; ramps the row to a random height over its attack, holds it for the
+; row's hold range and lets it go over the row's release. The ramps are linear;
+; gesture_ease turns them into a smooth start and stop.
+; trail_send_targets adds each channel's eased weight to its target.
 GESTURE_TARGET		= 0	; channel: target index, -1 while idle
 GESTURE_WEIGHT		= 2	; current signed Q12 weight
 GESTURE_STAGE		= 4	; 0 idle, 1 attack, 2 hold, 3 release
@@ -2646,36 +2675,70 @@ GESTURE_PEAK		= 8
 GESTURE_ATTACK		= 10	; weight step per sample
 GESTURE_RELEASE		= 12
 GESTURE_REST		= 14	; extra idle samples after this gesture
-GESTURE_BYTES		= 16
+GESTURE_SEND		= 16	; the weight eased, what the DSP gets
+GESTURE_BYTES		= 18
 GESTURE_ROW_PEAK	= 2	; table row: target, peak, group, attack,
 GESTURE_ROW_GROUP	= 4	; shortest hold, hold range mask, release
 GESTURE_ROW_ATTACK	= 6
 GESTURE_ROW_HOLD	= 8
 GESTURE_ROW_HOLD_MASK	= 10
 GESTURE_ROW_RELEASE	= 12
-GESTURE_ROW_REST	= 14	; extra rest before the group plays again
-GESTURE_ROW_BYTES	= 16
+GESTURE_ROW_REST	= 14	; rest before the group plays again
+GESTURE_ROW_CHANCE	= 16	; of starting when drawn, over 65536
+GESTURE_ROW_FLOOR	= 18	; least share of the peak, over 256
+GESTURE_ROW_BYTES	= 20
+GESTURE_CUE_CLEAR	= 32	; samples a cue's channel stays free before it
+GESTURE_CUE_BYTES	= 6	; sample, row, hold
 gesture_advance
 	tst.l	gesture_enabled
 	beq	.off
-	movem.l	d0-d3/a0-a1,-(sp)
+	movem.l	d0-d3/a0-a3,-(sp)
+	bsr	gesture_cue
 	lea	gesture_channels,a1
 	moveq	#0,d3			; channel = group
 .channel
 	cmpi.w	#GESTURE_GROUPS,d3
 	bcc	.end
 	bsr	gesture_channel
+	bsr	gesture_ease
 	lea	GESTURE_BYTES(a1),a1
 	addq.w	#1,d3
 	bra	.channel
 .end
-	movem.l	(sp)+,d0-d3/a0-a1
+	movem.l	(sp)+,d0-d3/a0-a3
 .off
+	rts
+
+; Start every one-time cue that is due at this sample, at its full peak. A cue
+; is played once: the laps after the first stay random. Trashes D0-D2/A0-A2.
+gesture_cue
+	move.l	gesture_cue_next,a2
+	move.w	(a2),d0
+	bmi	.cue_none
+	ext.l	d0
+	cmp.l	animation_frame,d0
+	bne	.cue_none
+	move.w	2(a2),d1
+	mulu.w	#GESTURE_ROW_BYTES,d1
+	lea	gesture_table,a0
+	adda.l	d1,a0
+	move.w	GESTURE_ROW_GROUP(a0),d1
+	mulu.w	#GESTURE_BYTES,d1
+	lea	gesture_channels,a1
+	adda.l	d1,a1
+	clr.w	GESTURE_WEIGHT(a1)
+	move.w	GESTURE_ROW_PEAK(a0),d0
+	move.w	4(a2),d2		; hold
+	bsr	gesture_start
+	addq.l	#GESTURE_CUE_BYTES,gesture_cue_next
+	bra	gesture_cue
+.cue_none
 	rts
 
 ; Mark every channel idle and stagger their first gestures.
 gesture_init
 	movem.l	d0-d1/a0,-(sp)
+	move.l	#gesture_cues,gesture_cue_next
 	lea	gesture_channels,a0
 	moveq	#0,d0
 	moveq	#4,d1
@@ -2684,6 +2747,7 @@ gesture_init
 	bcc	.end
 	move.w	#-1,GESTURE_TARGET(a0)
 	clr.w	GESTURE_WEIGHT(a0)
+	clr.w	GESTURE_SEND(a0)
 	clr.w	GESTURE_STAGE(a0)
 	move.w	d1,GESTURE_TIMER(a0)
 	lea	GESTURE_BYTES(a0),a0
@@ -2694,7 +2758,7 @@ gesture_init
 	movem.l	(sp)+,d0-d1/a0
 	rts
 
-; Advance channel D3 at A1 by one sample. Trashes D0-D2/A0.
+; Advance channel D3 at A1 by one sample. Trashes D0-D2/A0/A2-A3.
 gesture_channel
 	move.w	GESTURE_STAGE(a1),d0
 	beq	.idle
@@ -2755,18 +2819,50 @@ gesture_channel
 	adda.l	d0,a0
 	cmp.w	GESTURE_ROW_GROUP(a0),d3
 	bne	.done			; another group's: draw again next sample
-	move.w	(a0),GESTURE_TARGET(a1)
-	move.w	GESTURE_ROW_REST(a0),GESTURE_REST(a1)
+	bsr	gesture_random
+	cmp.w	GESTURE_ROW_CHANCE(a0),d0
+	bcc	.done			; not now
+	; Keep the channel free for a cue that is coming up.
+	move.l	gesture_cue_next,a2
+.cue_ahead
+	move.w	(a2),d0
+	bmi	.cue_clear
+	ext.l	d0
+	sub.l	animation_frame,d0
+	cmpi.l	#GESTURE_CUE_CLEAR,d0
+	bcc	.cue_later
+	move.w	2(a2),d0
+	mulu.w	#GESTURE_ROW_BYTES,d0
+	lea	gesture_table,a3
+	adda.l	d0,a3
+	cmp.w	GESTURE_ROW_GROUP(a3),d3
+	beq	.done
+.cue_later
+	addq.l	#GESTURE_CUE_BYTES,a2
+	bra	.cue_ahead
+.cue_clear
 	move.w	GESTURE_ROW_PEAK(a0),d1
-	lsr.w	#1,d1
+	mulu.w	GESTURE_ROW_FLOOR(a0),d1
+	lsr.l	#8,d1			; the least it plays
 	move.w	d2,d0
 	andi.w	#255,d0
+	neg.w	d1
+	add.w	GESTURE_ROW_PEAK(a0),d1	; what is left to its peak
 	mulu.w	d1,d0
 	lsr.l	#8,d0
-	add.w	d1,d0			; 50-100% of the peak
+	sub.w	d1,d0
+	add.w	GESTURE_ROW_PEAK(a0),d0	; least + random share of the rest
 	bne	.peak
 	moveq	#1,d0
 .peak
+	lsr.w	#8,d2
+	and.w	GESTURE_ROW_HOLD_MASK(a0),d2
+	add.w	GESTURE_ROW_HOLD(a0),d2
+
+; Start row A0 on channel A1: peak D0, held for D2 samples. Trashes D0-D1.
+gesture_start
+	move.w	(a0),GESTURE_TARGET(a1)
+	move.w	GESTURE_ROW_REST(a0),GESTURE_REST(a1)
 	move.w	d0,GESTURE_PEAK(a1)
 	moveq	#0,d1
 	move.w	d0,d1
@@ -2780,11 +2876,32 @@ gesture_channel
 	subq.w	#1,d1
 	divu.w	GESTURE_ROW_RELEASE(a0),d1
 	move.w	d1,GESTURE_RELEASE(a1)
-	lsr.w	#8,d2
-	and.w	GESTURE_ROW_HOLD_MASK(a0),d2
-	add.w	GESTURE_ROW_HOLD(a0),d2
 	move.w	d2,GESTURE_TIMER(a1)
 	move.w	#1,GESTURE_STAGE(a1)
+	rts
+
+; Ease channel A1's linear weight: with r = weight / peak in Q12, the DSP gets
+; peak * r * r * (3 - 2r). Exact at 0 and at the peak. Trashes D0-D2.
+gesture_ease
+	moveq	#0,d0
+	move.w	GESTURE_WEIGHT(a1),d0
+	beq	.ease_store
+	moveq	#12,d2
+	lsl.l	d2,d0
+	divu.w	GESTURE_PEAK(a1),d0	; r, 0..4096: the weight never passes the peak
+	andi.l	#$0000ffff,d0
+	move.w	d0,d1
+	mulu.w	d0,d0
+	lsr.l	d2,d0			; r * r
+	neg.w	d1
+	add.w	d1,d1
+	addi.w	#12288,d1		; 3 - 2r, 4096..12288
+	mulu.w	d1,d0
+	lsr.l	d2,d0
+	mulu.w	GESTURE_PEAK(a1),d0
+	lsr.l	d2,d0
+.ease_store
+	move.w	d0,GESTURE_SEND(a1)
 	rts
 
 ; xorshift32 over gesture_seed. Returns D0.
@@ -2839,7 +2956,7 @@ trail_send_targets
 .gesture
 	cmp.w	GESTURE_TARGET(a0),d1
 	bne	.gesture_other
-	add.w	GESTURE_WEIGHT(a0),d5	; plus a run-time gesture's
+	add.w	GESTURE_SEND(a0),d5	; plus a run-time gesture's
 .gesture_other
 	lea	GESTURE_BYTES(a0),a0
 .gesture_next
@@ -3580,6 +3697,28 @@ dsp_prepare_build_chunk
 	lea	span_tri_table,a3
 	lea	order_marks,a4
 	adda.l	d6,a4		; this chunk's first draw-list position
+	ifd	TREX_PACKED_SPANS
+	; At share 256 a qualified triangle is always streamed. The frame
+	; selects the reader, and a zero mark still selects a record.
+	tst.l	span_stream_frame
+	beq.s	.chunk_list_copy
+	tst.b	span_packed
+	beq.s	.chunk_list_copy
+.chunk_all
+	moveq	#0,d0
+	move.w	(a2)+,d0
+	move.l	d0,d1
+	tst.l	(0,a3,d0.l*8)
+	sne	(a4)+
+	beq.s	.chunk_store
+	ori.w	#$3000,d1
+.chunk_store
+	move.l	d1,(a1)+
+	move.l	(0,a0,d0.l*8),(a1)+
+	move.l	(4,a0,d0.l*8),(a1)+
+	dbra	d5,.chunk_all
+	bra.s	.chunk_all_done
+	endc
 	endc
 .chunk_list_copy
 	moveq	#0,d0
@@ -3615,6 +3754,7 @@ dsp_prepare_build_chunk
 	move.l	(4,a0,d0.l*8),(a1)+
 	dbra	d5,.chunk_list_copy
 	ifd	TREX_SPAN_STREAM
+.chunk_all_done
 	movem.l	(sp)+,d2-d3/a3-a4
 	endc
 .chunk_list_done
@@ -5219,18 +5359,53 @@ order_fetch_and_sort
 	ble	.order_max_ready
 	move.l	d0,d3
 .order_max_ready
+	ifd	TREX_PACKED_SPANS
+	; Reuse the OT and node buffers as word arrays, with ID+1 links
+	; (0 = empty). Each 12-bit triangle ID occurs at most once.
+	; LIFO ties still follow reverse submission order.
+	addq.w	#1,d1
+	move.w	(0,a0,d0.w*2),(0,a2,d1.w*2)
+	move.w	d1,(0,a0,d0.w*2)
+	else
 	lea	(0,a0,d0.l*4),a4
 	move.l	(a4),d4		; previous head
 	move.l	d1,(a2)
 	move.l	d4,4(a2)
 	move.l	a2,(a4)
 	addq.l	#GPU_OT_NODE_BYTES,a2
+	endc
 	addq.l	#1,d7
 	bra	.order_key_wait
 .order_keys_done
+	ifd	TREX_PACKED_SPANS
+	; Bit zero of the end marker advertises packed spans. The legacy
+	; $800000 reply, fractional shares and CPU band marking use 3 words.
+	andi.b	#1,d0
+	cmpi.l	#256,span_stream_share
+	bne.s	.order_no_pack
+	cmpi.l	#1,delta_clear_enabled
+	bne.s	.order_save_pack
+.order_no_pack
+	moveq	#0,d0
+.order_save_pack
+	move.b	d0,span_packed
+	endc
 	tst.l	d7
 	beq	.order_sorted
 	lea	order_list,a1
+	ifd	TREX_PACKED_SPANS
+	lea	(2,a0,d3.w*2),a4
+	sub.l	d2,d3
+.order_bucket
+	move.w	-(a4),d0
+	beq	.order_next_bucket
+	clr.w	(a4)
+.order_node
+	subq.w	#1,d0
+	move.w	d0,(a1)+
+	move.w	(2,a2,d0.w*2),d0
+	bne	.order_node
+	else
 	lea	(4,a0,d3.l*4),a4		; one past the farthest bucket
 	sub.l	d2,d3		; DBRA count = range length - 1
 .order_bucket
@@ -5242,6 +5417,7 @@ order_fetch_and_sort
 	move.w	2(a2),(a1)+		; global triangle number
 	move.l	4(a2),d0
 	bne	.order_node
+	endc
 .order_next_bucket
 	dbra	d3,.order_bucket
 .order_sorted
@@ -5251,7 +5427,9 @@ order_fetch_and_sort
 ; Draw the next undrawn packet.  rasterize_packet preserves D7/A2/A3 only.
 stream_draw_packet
 	ifd	TREX_SPAN_STREAM
+	ifnd	TREX_PACKED_SPANS
 	move.l	order_drawn,d0
+	endc			; packed build callers already hold order_drawn in D0
 	addq.l	#1,order_drawn
 	lea	order_marks,a0
 	tst.b	(0,a0,d0.l)
@@ -5276,10 +5454,57 @@ stream_draw_packet
 	lea	(0,a0,d1.l*8),a0
 	move.l	(a0)+,a5		; texture page
 	move.l	(a0),a0		; the page's opaque word CLUT
+	ifnd	TREX_PACKED_SPANS
 	move.l	span_stream_ptr,a1
+	endc			; the size-escape test already loaded A1
 	move.l	a3,-(sp)
 	move.l	render_base,a3
+	ifd	TREX_PACKED_SPANS
+	; OPTIMIZATION.md 2.8g. The first word gives bank * 512, a 7-bit
+	; DBRA count and two high pixel-index bits. A long span has an
+	; extra count word. Never read past a terminator.
+	tst.b	span_packed
+	beq.s	.legacy_span
+	moveq	#0,d0
+	moveq	#0,d1
+	moveq	#0,d5
+.draw_span
+	moveq	#0,d4
+	move.w	(a1)+,d3
+	bmi.s	.long_header
+	move.w	d3,d4
+	lsr.w	#2,d4
+	andi.w	#127,d4
+.position
+	move.w	d3,d2
+	swap	d2
+	move.w	(a1)+,d2
+	andi.l	#$3ffff,d2
+	lea	(0,a3,d2.l*2),a4
+	andi.w	#$7e00,d3
+	lea	(0,a0,d3.w),a6
+	addq.l	#1,d5
+	add.l	d4,d5
+.draw_pixel
+	move.w	(a1)+,d1		; texel offset, V << 8 | U
+	move.b	(0,a5,d1.l),d0		; texel -> palette index
+	move.w	(0,a6,d0.l*2),(a4)+		; shaded colour -> framebuffer
+	dbra	d4,.draw_pixel
+	bra	.draw_span
+.long_header
+	cmpi.w	#$ffff,d3
+	beq.s	.draw_done
+	move.w	d3,d4
+	andi.w	#$7fff,d4
+	move.w	(a1)+,d3
+	bra.s	.position
+.draw_done
+	add.l	d5,raster_pixel_count
+	bra.s	.draw_complete
+.legacy_span
+	endc
 	bsr	span_stream_draw
+.draw_complete
 	move.l	(sp)+,a3
 	move.l	a1,span_stream_ptr
 	addq.l	#1,span_frame_triangles
@@ -6111,6 +6336,16 @@ draw_ground_shadow
 	move.l	d1,(a2)+
 	dbra	d3,.pixel_pair
 	adda.w	#FRAMEBUFFER_STRIDE,a1
+	ifd	TREX_STREAM_DRAW
+	; 6.6m: as in the clear (2.8a), once per row. With four ellipses the
+	; shadows take long enough for the DSP to finish a chunk and wait.
+	tst.l	shadow_service_enabled
+	beq	.row_next
+	btst.b	#DSP_HOST_ISR_RXDF,DSP_HOST_ISR
+	beq	.row_next
+	bsr	clear_service_chunk
+.row_next
+	endc
 	dbra	d6,.row
 .next_ring
 	moveq	#3,d5
@@ -6901,6 +7136,7 @@ direct_build
 	movem.l	(sp)+,d0-d3/a0-a3
 	rts
 	endc
+
 
 span_stream_draw
 	ifd	TREX_DIRECT_PROBE
@@ -9205,6 +9441,65 @@ gpu_draw_fps
 ; Data
 ; -----------------------------------------------------------------------------
 
+	ifd	TREX_BACKDROP
+; Advance the trail by whole samples (OPTIMIZATION.md 6.6m). With pace_enabled
+; the walk follows the 200 Hz clock, one sample every PACE_TICKS: a frame that
+; took longer skips samples, one that was quicker waits for its sample, so the
+; animal moves at its real pace whatever the frame rate. Without it every
+; frame shows the next sample, which the measured and probe builds need. The
+; gestures and cues step once per sample either way, so their timing is the
+; walk's. The clock starts at the first call.
+TRAIL_ADVANCE_PAD	= 26
+; A scene authored at another sample rate overrides it: MODEL_PACE_TICKS in the
+; model's stream.mk, 200 / samples a second.
+	ifnd	PACE_TICKS
+PACE_TICKS	= 50		; 250 ms: twelve samples to a 3.03 s stride
+	endc
+PACE_MAX_STEPS	= 16		; beyond this (a pause, disk traffic) start over
+trail_advance
+	movem.l	d0-d1,-(sp)
+	moveq	#1,d1
+	tst.l	pace_enabled
+	beq	.step
+	tst.l	pace_started
+	bne	.wait
+	move.l	#1,pace_started
+	move.l	$4ba.w,pace_tick
+	bra	.step
+.wait
+	move.l	$4ba.w,d0
+	sub.l	pace_tick,d0
+	cmpi.l	#PACE_TICKS,d0
+	bcs	.wait			; early: hold until the next sample is due
+	ifd	PACE_NO_SKIP
+	; For a scene too heavy to hold PACE_TICKS on every frame: skip nothing.
+	; A late frame moves the clock, so each picture is one even step on.
+	move.l	$4ba.w,pace_tick
+	else
+	cmpi.l	#PACE_TICKS*PACE_MAX_STEPS,d0
+	bls	.steps
+	move.l	$4ba.w,pace_tick
+	bra	.step
+.steps
+	divu.w	#PACE_TICKS,d0
+	moveq	#0,d1
+	move.w	d0,d1			; whole samples elapsed
+	mulu.w	#PACE_TICKS,d0
+	add.l	d0,pace_tick
+	endc
+.step
+	addq.l	#1,animation_frame
+	cmpi.l	#(backdrop_path_end-backdrop_path)/TRAIL_SAMPLE_BYTES,animation_frame
+	bcs	.sample
+	move.l	backdrop_view,animation_frame
+.sample
+	bsr	gesture_advance
+	subq.l	#1,d1
+	bne	.step
+	movem.l	(sp)+,d0-d1
+	rts
+	endc
+
 	data
 
 banner_text
@@ -9409,6 +9704,10 @@ handover_prebuild_enabled
 ; has it; 0 = the DSP waits until the clear is done, as before.
 clear_service_enabled
 	dc.l	1
+; 1 = the ground shadows hand a finished chunk over too (6.6m); 0 = the DSP
+; waits until they are drawn, as before.
+shadow_service_enabled
+	dc.l	1
 	endc
 
 ; 1 = the record unpack writes span/level fields straight into the packets'
@@ -9533,7 +9832,11 @@ framebuffer_debug_path
 	dc.b	'fb.res',0
 	ifd	TREX_FB_SEQUENCE
 fb_sequence_name
+	ifd	TREX_SPAN_TRACE
+	dc.b	'spanseq.res',0
+	else
 	dc.b	'fbseq.res',0
+	endc
 	endc
 
 	even
@@ -9747,6 +10050,10 @@ backdrop_targets
 ; Run-time gestures (6.6i): the table and GESTURE_GROUPS.
 gesture_table
 	include	"backdrop_gestures.inc"
+	ifnd	GESTURE_CUES		; a model exported before the cues
+gesture_cues
+	dc.w	-1
+	endc
 ; 1 = trigger gestures, seeded from the 200 Hz tick; 2 = from the fixed seed
 ; (repeatable, for captures); 0 = none, so the measured and probe builds
 ; replay the scene exactly. The same dc.l in every variant, like the
@@ -9758,12 +10065,26 @@ gesture_enabled
 	dc.l	0
 	endc
 gesture_seed	dc.l	$2545f491
+; 1 = the walk follows the clock (trail_advance); 0 = one sample a frame, so
+; the measured and probe builds replay the scene exactly.
+pace_enabled
+	ifd	TREX_RUN
+	dc.l	1
+	else
+	dc.l	0
+	endc
 	ifd	TREX_DIRECT_PROBE
 ; 1 = draw streamed spans through direct_texels; 0 = the normal loop at the
 ; same linked layout (tools/patch_data_flag.py).
 direct_probe_enabled
 	dc.l	1
 	endc
+gesture_cue_next
+	ds.l	1			; the next one-time cue
+pace_tick
+	ds.l	1			; _hz_200 at the last sample boundary
+pace_started
+	ds.l	1
 gesture_channels
 	ds.b	GESTURE_BYTES*GESTURE_GROUPS+2	; one per group, set by gesture_init
 	even
@@ -11456,6 +11777,10 @@ span_tri_table
 span_stream_buffer
 	ds.b	SPAN_STREAM_BYTES
 span_stream_buffer_end
+	ifd	TREX_PACKED_SPANS
+span_packed
+	ds.w	1
+	endc
 	endc
 	ifd	TREX_DIRECT_PROBE
 ; Appended after every other allocation so no pinned buffer moves.

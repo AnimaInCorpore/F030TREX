@@ -88,7 +88,15 @@ in [`TREX/m68030/trex_m68030.s`](TREX/m68030/trex_m68030.s).
 
 ## 2. Current measured baseline
 
-**Latest active baseline (2026-11-23): section 2.8f.** Same pipeline and
+**Whiteout walkers (2026-12-23), section 2.8h.** Packed spans in every backdrop
+build: 165.1 ms (one walker, 256x224) to 447.7 ms (two, 640x400).
+
+**Current 640x400 T-Rex trail (2026-12-12), section 2.8g.** The 6.6m scene
+on Hatari `07e3c713…` measures **458.9 ms / 2.18 FPS** over 160 unpaced
+samples, down from 483.7 ms on the same emulator. Fixed-seed gestures
+measure **462.3 ms / 2.16 FPS**, down from 487.3 ms. No physical timing.
+
+**Other builds and the older trail (2026-11-23), section 2.8f.** Same pipeline and
 picture; the span-stream share is 256 in every build. This is the optimum on the
 fork's Falcon bus model (Hatari `b2d65b04…`), where the 68030's ST-RAM
 and Videl costs moved the balance to the DSP. On that binary, cycle-exact
@@ -5213,6 +5221,149 @@ For a sweep arm, patch `span_stream_share` into a copy with
 `tools/patch_data_flag.py <tos> <listing> span_stream_share <n>`. Check
 `run.json`'s `inputs.hatari.sha256` before comparing two figures.
 
+### 2.8g Live 640x400 T-Rex trail, packed spans and survivor setup (2026-12-12)
+
+The current 6.6m walk keeps the full 2,724 triangles, live pose, projection,
+face classification, lighting, painter order, textures, shadows and gestures.
+There are no stored screen-space poses or rendered spans. Only the diagnostic
+builds below capture output.
+
+**Matched measurements.** Hatari UCRT64 `07e3c713…`, Falcon 16 MHz, DSP
+emulated, TOS 4.02, RGB, 14 MiB, cycle-exact with data cache and Videl
+contention. Same scene and first 160 unpaced samples, share 256, size limit
+off, DSP band marking. The old 6.6m figure of 448.1 ms came from another
+emulator build. No physical Falcon was timed.
+
+| Build | Gestures | ms/frame | FPS | Stream bytes over 160 frames |
+|---|---|---:|---:|---:|
+| Before, 6.6m source in the working tree | Off | 483.72 / 483.56 | 2.07 | 25,350,950 |
+| First DSP setup changes alone, original host | Off | 480.91 | 2.08 | 25,350,950 |
+| New pair | Off | 458.88 / 458.88 | 2.18 | 22,427,286 |
+| Before | Fixed seed | 487.28 | 2.05 | 25,257,656 |
+| New pair | Fixed seed | 462.31 | 2.16 | 22,324,886 |
+
+About **5.4% more FPS** for both comparisons. These are end-to-end A/Bs.
+The host's text layout changes, so no individual instruction is assigned
+the total gain. The diagnostic run writes 8,252,066 pixels with gestures
+off in both arms. The first DSP-only change shortened the packet stage
+from 249.5 to 234.6 ms while the CPU tail rose from 136.7 to 148.4 ms.
+Removing DSP work alone exposed CPU time. The combined build's
+[PC profile](docs/performance/dsp-pcprof-trail-packed-2026-12-12.txt)
+books 460.0 ms per frame, including 114.9 ms of walker arithmetic, 56.8 ms
+of setup, 84.3 ms of SSI wait and 80.8 ms waiting for the host to send.
+These waits overlap CPU work. Even the approximately 293 ms of remaining
+DSP time after subtracting all port polling exceeds the 242 ms budget
+for double the original throughput. The profile includes the timer boundary
+and command dispatch and is separate from the timed runs.
+
+**DSP.** `FASTBUILD` applies to the 640x400 no-fog span image outside the
+phase ladder. FINISH still tests flags, winding and bounds and marks the
+bands. Command 10 still computes the original OT keys. BUILD has no kill
+sweep in this configuration and now loads the three projected XY pairs
+directly into the stable span sort, with R5/R6 as index and destination
+cursors. The sorted cross is still needed. The walker shades once per row
+from the left chain. Only records, including the $FFFE size escape, compute
+the record Z sum and horizontal level gradient. The streamed path calls
+`count_triangle` to preserve the status count. Last P address $0957,
+104 words left through $09BF. No new DSP data allocation. Default,
+non-backdrop HIRES and LORES DSP binaries rebuilt byte-identically.
+
+**Protocol.** New 640x400 backdrop DSPs offer packed spans with $800001
+at the end of command 10. Old hosts already stop on bit 23. The T-Rex
+trail host requests the format only with capability bit 0, share 256 and
+band mode 0 or 2 (every backdrop build since 2.8h). The direct-texel probe,
+fractional shares, host band marking and the $800000 reply keep the old
+three-unit format.
+In BUILD, bits 0–11 remain the original ID, bit 12 selects streaming and
+bit 13 requests packing for that streamed triangle. All other list words,
+record fields and host acknowledgements are unchanged.
+
+- Position is the 18-bit pixel index `p = 640*y + x`, bank is
+  `tint*16 + level`. A 1–128 pixel row sends two 16-bit words,
+  `(bank<<9) | ((length-1)<<2) | (p>>16)` and `p & $ffff`.
+  Longer rows prefix `$8000 | (length-1)` and zero the seven length bits
+  in the following header. $FFFF still ends the triangle and $FFFE still
+  stands alone for a returned record. Each pixel still costs one V:U word.
+- R3 points to the current list word. R6 is scratch after X is folded
+  into the position, Y:tri_dx01 holds the SSI-aligned low word, and
+  B, Y0, Y1 and R0 survive the header. The host reads only one word before
+  testing for termination. The DMA window, hand-off at chunk acknowledgement
+  and framebuffer page ownership stay as in 7.4g and 6.6b.
+- The host overlays word heads and links on the OT and node buffers for
+  key sorting. Links are the global ID plus one, with zero empty. Each ID
+  occurs at most once. Reverse submission order within a bucket is unchanged.
+  The packed loop sits inside `stream_draw_packet`. All three callers pass
+  the draw position in D0. The host adds one word of BSS for the negotiated
+  flag. Viewing text/data/BSS are 17,170 / 2,088,174 / 4,861,036 bytes.
+
+**Validation.** [Input hashes, timers and counters](docs/performance/trail-packed-2026-12-12.json)
+include both host/DSP cross-pairings. Every 160-frame fixed-seed FBSEQ
+capture matched all 81,920,000 reference bytes, including both pages after
+wrap. This covers full restore, DSP and host bands, share 176, size limit
+512 (5,783 record escapes), and a scratch DSP forcing the long form above
+eight pixels to exercise the otherwise unused extension. No DMA end
+mismatch or arm failure. Frame 100's 7,888 streamed spans matched in
+position, length, bank and all texel offsets with gestures off.
+
+**Occlusion, offline replay only.** An untimed trace of the same 160
+gesture-free samples records the submission marks and DMA bytes. Walking
+its opaque spans backwards, 2,103,455 of 8,117,837 writes (25.91%) are
+covered by a later streamed opaque pixel. Resetting coverage at every
+32-entry BUILD boundary leaves only 92,248 (1.14%) and 22,332 whole spans
+of 1,461,832. Record positions count toward the boundary but contribute
+no coverage. A per-chunk mask has little opportunity. A full-screen bit
+mask alone takes at least 10,667 DSP words, before dealing with records,
+blending and reversing the far-to-near stream. No visibility pass was
+enabled. No FPS is inferred from this count.
+
+**Repeat.** Use the 2.8f trail command with the emulator hash above.
+Build `trex_m68030_hires_backdrop`, `trex_m68030_hires_backdrop_run` and
+`trex_m68030_hires_backdrop_fbseq` with the T-Rex model. For gestures use
+`tools/patch_data_flag.py` on a copy with its own listing and
+`gesture_enabled 2 0`. Use the unpaced diagnostic for timing and FBSEQ
+for byte comparisons. The viewing build still follows the 250 ms clock.
+Both viewing pairs booted and animated through a 1,450-VBL Hatari capture
+with frame skipping disabled. The timer seed and skipped samples make
+these playback checks unsuitable for the picture or timing comparison.
+For the trace, add `-DTREX_SPAN_TRACE` to the FBSEQ assembly with gestures
+off. This replaces fbseq.res with spanseq.res (two big-endian longs for
+list count and stream byte count, then one mark byte per entry, then the
+stream). Use `--packed` with both `env` and `report` in tools/dsp_pcprof.py
+to select the active three header waits within Hatari's 24-range limit.
+
+```sh
+python3 tools/trail_spans.py check new/spanstrm.res old/spanstrm.res
+python3 tools/trail_spans.py coverage trace/spanseq.res
+python3 tools/model_row_reuse.py --packed new/spanstrm.res
+```
+
+### 2.8h Packed spans for every backdrop model and size (2026-12-23)
+
+2.8g's packed spans and shorter survivor setup now serve all backdrop builds:
+any model, 640x400 and 256x224. `TREX_PACKED_SPANS` no longer asks for the T-Rex
+or for 640x400, and `FASTBUILD` no longer excludes LORES. The position is
+`p = SCREEN_WIDTH*y + x`; the format is otherwise 2.8g's, and so are the
+conditions at run time (capability bit 0, share 256, band mode 0 or 2).
+
+| Whiteout, Hatari `862b3eb6…`, unpaced | Before | Packed | Packed, legs matched |
+|---|---:|---:|---:|
+| One walker, 256x224 | 172.1 | 165.2 | **165.1 ms / 6.06 FPS** |
+| Two walkers, 256x224 | 241.8 | 231.9 | **231.8 ms / 4.31 FPS** |
+| One walker, 640x400 | 345.7 | 322.5 | **322.0 ms / 3.11 FPS** |
+| Two walkers, 640x400 | 478.8 | 449.6 | **447.7 ms / 2.23 FPS** |
+
+Cycle-exact with Videl contention, 14 MiB, emulator only. The last column is
+the revised model of 6.6m, so only the first two are an A/B.
+
+**Validation.** Frame sequences before and after the format change are
+byte-identical in all four scenes. The T-Rex trail's host and DSP are
+byte-identical to 2.8g's (`48df9524…`, `58592eae…`) and its frame 100 still hashes
+to `c4d79aba…` with fixed-seed gestures. The default DSP image is
+byte-identical too. Last P address `$0957` of `$09BF`.
+
+**Build.** A model directory's `trail/*.tim` pages are now prerequisites of the
+backdrop builds; editing one used to leave the old texture in the executable.
+
 ## 3. Rasterizer cost model
 
 **This model describes the retired bounding-box edge-function rasterizer.**
@@ -9675,6 +9826,9 @@ On cycle-exact Hatari:
 
 ### 6.6i Wider lap, secondary motion and random gestures
 
+*The gait, the tail motion and the pose-bank size were replaced on
+2026-11-29, see 6.6m.*
+
 *2026-11-21.* This replaces the route and the sample, memory and timing
 figures of 6.6f–6.6g; the pipeline of 6.6g is unchanged. The 6.6g validation
 numbers describe the previous scene.
@@ -11195,6 +11349,533 @@ Also new in F030MeshLab:
 C:\Arbeit\triflow\.venv\Scripts\python.exe C:\Arbeit\F030MeshLab\bench\appearance_fit.py export/xwing_mesh.obj <mapping> C_uv.obj C/fit --mode texture
 # then to_blend.py, blender_triflow_vehicle.py, make model_export, as above
 ```
+
+### 6.6m A balanced, planted walk and the three.js trail viewer (2026-11-29)
+
+This replaces 6.6i's gait, tail motion and pose-bank size. The lens, camera
+and DSP program are unchanged; the route is closer (below). The gesture table and its 68030 code
+changed, see "Gestures" below; the other file formats did not.
+
+**What was wrong**, seen in the viewer and measured on the exported poses:
+- **Limp:** the PS1 gait's two half strides differ. The feet rose to 48 and
+  59 cm and the hips moved unevenly.
+- **Feet out of step with the ground:** each foot rose and landed about five
+  of 32 keys before it started and stopped moving over the ground. It
+  went straight up, and on landing skidded at 119, 78 and 11 cm per sample
+  with its lowest point on the ground.
+- **Hips:** the body height had a corner at each change of support.
+- **Tail:** the linear PS1 morph heaves the tail root and creases it behind
+  the hips; the tip was carried about 1.5 m above the hips. The leg
+  correction's mask also reached the underside of the tail.
+
+**Now** ([`tools/make_backdrop_path.py`](tools/make_backdrop_path.py)):
+- `balanced` averages each half stride with the mirrored other one. The mesh
+  is mirror-symmetric to within 46 units (2 cm).
+- `level_hips` keeps only the once-per-step vault of the hips.
+- `pin_feet` places the footprints and solves the legs. Each foot is two rigid
+  parts, toes and metatarsus, hinged at the ball; the modelled rest foot, whose
+  sole is flat, is the footprint. For the 17 of 32 keys of `STANCE` the toes keep
+  one world position and heading while the metatarsus peels off around the
+  ball. The swing is a Hermite curve that leaves and arrives at the ground's
+  own speed, with the lowest vertex on a `SWING_HEIGHT` arc.
+- `Leg` solves hip, knee and hock with fixed bone lengths (thigh 1.39 m, shank
+  1.36 m). The skin follows the bones beyond the gait's own motion, with
+  weights solved against the gait by least squares.
+- A first version shifted knee and thigh down with the ankle instead. Its
+  stance was also late, so a push-off asked for 6.4 of 5.7 thousand units of
+  leg and the thigh sagged by up to half a metre. Now the ball lands ahead of
+  the hip and leaves as far behind it, and no leg reaches more than 87% of its
+  bones; the generator asserts it.
+  All of this is baked into the per-sample XYZ16 poses; the Falcon does
+  nothing for it.
+- **Route:** the lap is an oval. `turn_rate` varies the turn by `OVAL` (40%) with a
+  period of half a lap, so each half turns by exactly half a circle and the lap
+  closes. The tight ends lie near and far: it is 7.8 m wide instead of 9.2 m, so
+  it can come closer without leaving the picture more. The hips pass at 17.4 m
+  from the camera instead of 20.5 m; the lowest claw is on row 398 of 400, the
+  closest the planted feet allow.
+- **Body before legs:** the pelvis yaw (6.5 degrees), sag toward the lifted leg
+  (3.2 degrees), side shift and bank into the turn (4.5 degrees times the turn
+  rate) are in `carriage` and move the bones before the legs are solved. They
+  used to be applied to the finished pose and sheared the thighs against the
+  planted feet. The tail tip and head take little of it.
+- **Feet in the turn:** stances are centred on the curved path (`STEP_SHIFT`), the
+  metatarsus folds under in the swing (`FOLD`), and the knee's plane follows the
+  foot a little. The upper body's later bends start ahead of the legs.
+- **Narrow track:** the ball of the foot lands 33 cm from the midline (`STEP_WIDTH`
+  700) instead of 58 cm, under the weight rather than under the hip joints, as
+  theropod trackways show. The swinging foot arcs 31 cm outward around the
+  standing one (`SWING_OUT`), and the hips' side shift falls from 8 to 5 cm.
+  Planted foot centres lie 23-77 cm (left) and -2 to 57 cm (right, the inside
+  of the turn) from the midline; they were 48-101 and 21-81 cm. Lower legs and
+  feet come within 5 cm of each other in 3 of 114 samples and never touch.
+- **Checked against published figures** (van Bijlert, van Soest & Schulp 2021,
+  R. Soc. Open Sci. 8: 201441, doi 10.1098/rsos.201441): steps of 1.94 m, so
+  strides of 3.88 m, at a hip height of 3.1 m; 0.66 steps a second, 1.28 m/s;
+  hips rising and falling 0.08 m either way, highest at mid-stance.
+
+  | | Reference | Was | Now |
+  |---|---:|---:|---:|
+  | Stride, straight | 3.88 m | 5.4 m | 3.9 m |
+  | Share of the stride a foot is flat on the ground | above 0.5 in a walk | 0.50 | 0.67 (designed 0.63) |
+  | Hip rise and fall, peak to peak | 0.16 m | 0.16 m | 0.16 m |
+  | Body length | 11-12 m (Hutchinson et al. 2011, PLoS ONE 6: e26037) | 11.8 m | 11.8 m |
+  | Jaw gape at full weight | 63.5 degrees at most, about 28 optimal (Lautenschlager 2015, doi 10.1098/rsos.150495, from press summaries) | 26 degrees | 26 degrees |
+
+  `STRIDE_SCALE` (0.72) shortens the root's travel per key, `STANCE` is 20 of 32
+  keys, and the lap takes eight strides (`LAP` 256 keys, 96 samples) to stay the
+  size it was: 138 samples, lap from 42. The track is `STEP_WIDTH` 800 (37 cm),
+  `SWING_OUT` 800, `STEP_SHIFT` 240: lower legs and feet stay 16 cm apart.
+  At the reference pace a stride lasts 3.03 s, so 12 samples a stride are real
+  time at 4 fps; the Falcon plays it at a little over half that pace.
+  The 0.63 duty factor is a choice inside the walking range, from bird data
+  recalled but not looked up; the papers read give no value for T. rex.
+- **Legs and hips skinned from the rest shape.** Until now the leg skin was
+  the PS1 walk's own, sculpted for its 5.4 m stride, with the bones' motion
+  added as a correction; its bulges and stretches stayed. Now
+  [`tools/blender_skin_weights.py`](tools/blender_skin_weights.py) builds the
+  rest mesh and an armature at the generator's joints, takes Blender's
+  automatic (bone heat) weights and writes `TREX/model/trail/skin_weights.bin`
+  (ten weights a vertex: pelvis, rest of the body, then thigh, shank,
+  metatarsus, toes per side; the sides mirrored). `pin_feet` poses the rest
+  mesh by linear blend skinning with the solved bones. The rest of the body
+  keeps the PS1 walk's skin; the feet keep their two exact rigid parts, so
+  contact is unchanged. The shank takes half the foot's twist (`SHANK_TWIST`).
+  `make blender_seed` runs the weights tool first.
+
+  | Edges against the model, lap | PS1 skin plus correction | Skinned |
+  |---|---:|---:|
+  | Thigh, 95th percentile / longest | 1.67 / 4.28 | 1.51 / 2.95 |
+  | Shank, 95th percentile / longest | 1.12 / 1.49 | 1.11 / 1.44 |
+  | Torso, longest over shortest in time, 95th percentile | 3.11 | 1.62 |
+
+  Foot slip (0.05 cm mean, 0.14 worst), track and clearance (16 cm) are as
+  before. Linear blending still thins the groin where thigh and pelvis meet.
+  A first version misplaced the feet by a metre (the hinge taken in the wrong
+  axes in `Foot.bone`); the track check caught it.
+- **Posture raised** (`raised`, `RAISE` 18 degrees). The PS1 gait leans forward
+  like a runner. A walking T. rex held its spine nearly horizontal with the
+  tail clear of the ground (Newman 1970 as summarised in the Plazi treatment
+  of *Tyrannosaurus*; the 2003 GSA abstract on FMNH PR 2081 describes the hips
+  as the pivot between body and tail), and the rest model carries the head
+  above the hips. The body is pitched up about the hip joints, the tail takes
+  60% of it as the counterweight, and the neck bends the same 18 degrees back
+  between `NECK_FROM` and `NECK_TO`, so the skull keeps the attitude the
+  gesture deltas were made for.
+
+  | Lap mean, centre of the cross-sections | Rest model | PS1 gait | Now |
+  |---|---:|---:|---:|
+  | Trunk, hips to shoulders | -8.7 degrees | -30.2 | -12.4 |
+  | Hips to snout | +6.2 degrees | -5.3 | +1.2 |
+  | Head above the sole | 407 cm | 329 | 381 |
+  | Mid tail above the sole | 298 cm | 405 | 331 |
+
+  Foot slip, track and clearance are unchanged; thigh edges 1.44 at the 95th
+  percentile (1.51 before). On Hatari the unpaced measured build takes
+  450.8 ms (448.1 before), and the viewing build was recorded again.
+- **Joints checked against a T. rex leg model.** Hutchinson, Anderson, Blemker
+  & Delp 2005 (Paleobiology 31:676-701), SIMM files for MOR 555 on Figshare
+  (doi 10.6084/m9.figshare.4982492, CC BY 4.0; read, not copied into the
+  repository): femur 1.22 m, tibiotarsus 1.27 m, metatarsus 0.69 m; knee -10 to
+  90 degrees, hip abduction 0 to 45, knee varus up to 30.
+
+  | | Model | Before | Now |
+  |---|---:|---:|---:|
+  | Shank / thigh length | 1.04 | 0.95 | 1.11 |
+  | Metatarsus / thigh length | 0.57 | 0.71 | 0.59 |
+  | Femur abduction over the lap | 0 to 45 | -10.5 to 19.2 | 3.8 to 12.9 |
+  | Shank leaning inward | up to 30 | up to 10.5 | up to 23.1 |
+  | Knee flexion from straight | up to 90 | 55 to 118 | 44 to 110 |
+
+  - **Hock:** it was 25 cm too high (`LEG_JOINTS`, now shared by the generator,
+    the weights tool and the rig check). The mesh's legs are 17% longer than
+    MOR 555's; the proportions are what was matched.
+  - **Knees outside the hips** (`ABDUCTION`, 4 degrees at least): the narrow
+    track used to pull the femur inward past the vertical, which that hip
+    cannot do. The knee now swings outward about the hip-to-hock line and the
+    shank angles in.
+  - **Straighter legs:** `HIP_LIFT` raises the hips 9 cm and `SWING_HEIGHT` is
+    37 cm. The knee still flexes to 110 degrees in the swing, 20 beyond the
+    model's range; lower swings did not change that (115 at 23 cm).
+  - **Rig check afterwards:** shank rigid to 0.9 cm on average (3.8 before),
+    thigh 137-142 cm, knee 7.6 and 10.8 cm from Blender's IK on average (15).
+    Foot slip 0.05 cm on average, 0.14 worst; legs 13 cm apart at the closest.
+  - On Hatari the unpaced measured build takes 451.9 ms (2.21 FPS).
+- **Soft tissue revised against the skeleton** (`anatomy`, `muscles`, `skinned`).
+  The pelvis bones of the same leg model were laid into the rest mesh at the
+  hip joint. The PS1 model has a tucked waist: its belly is 1.13 m below the
+  hip joint one metre ahead of it, where the pubis reaches 1.40 m.
+
+  | Pubis against the belly (+ = outside) | PS1 shape | Revised |
+  |---|---:|---:|
+  | Bones at body scale (1.00) | +0.10 m | -0.07 m |
+  | The same, pelvis tilted 8.5 degrees with the rest back line | +0.11 m | -0.18 m |
+  | Bones at the legs' scale (1.17) | +0.47 m | +0.16 m |
+
+  - **Belly:** `BELLY` lowers the underside by up to 35 cm, most at one metre
+    ahead of the hips, fading out behind the hips and at the chest. It now
+    holds the pubis at body scale; not at the scale of this mesh's long legs.
+  - **Tail base:** `TAIL_BASE` widens its sides and underside by up to 12%
+    between 0.3 and 3.8 m behind the hips, for the caudofemoralis (Persons &
+    Currie 2011 report its mass underestimated by up to 45% and reconstruct a
+    thicker tail; they give no dimensions that were read here, so the amount
+    is a judgement).
+  - **Hip joints** moved from the middle of the haunch (0.58 m from the
+    midline) to 0.23 m, near the acetabula (0.2 m apart in the model).
+    Measured from there the femur is abducted 3.6 to 21 degrees over the lap,
+    inside the model's 0 to 45. The earlier finding that the narrow track
+    adducted the femur was an artefact of the haunch-centred joint; the
+    weights tool still puts the thigh bone's head at the haunch.
+  - **Joints keep their volume:** dual-quaternion skinning for the bones'
+    share, in place of linear blending, which thinned the groin and the knee.
+  - **Working muscles:** thigh (up to 4 cm, while the leg carries), calf (4 cm,
+    pushing off) and the tail base's flank on the side whose femur is being
+    pulled back (5 cm). At 17 m a pixel is about 2 cm: these are at the limit
+    of what the picture shows.
+  - The shape lives in the poses: the TMD, its UVs and its static corner
+    normals are unchanged, so the lighting does not follow the deeper belly.
+  - **After it:** knee flexion 52 to 104 degrees; foot slip 0.05 cm mean, 0.14
+    worst; legs 13 cm apart at the closest; thigh edges 1.49 at the 95th
+    percentile. Rig check: shank rigid to 1.4 cm, thigh 141-145 cm. Its
+    comparison with Blender's IK reads 27 and 31 cm now, because Blender keeps
+    the rest pose's bend plane from the new, medial hip; not resolved.
+    Hatari: 456.0 ms unpaced (451.9 before), 51,575 pixels a frame.
+- `leg_weight` keeps the tail and the belly out of every leg correction.
+- `tail_chain` re-poses the modelled tail along a smooth centreline carried by
+  a rigid fit of the sacrum; the tip's bob trails the hips by five keys.
+- The head's vertical bob is damped 75% instead of 43%. The head still is not
+  turned, so the gesture deltas keep their frame.
+- `blender_natural_motion.py`: sway 10 to 8 degrees; its tail bob is off.
+
+| Lap, measured on the exported files | Before | Now |
+|---|---:|---:|
+| Swing height, lowest point of the foot, left / right | 48 / 59 cm | 47 / 47 cm |
+| Slip of touching foot vertices (under 0.5 cm), per sample: mean / max | 38 / 150 cm | 0.05 / 0.14 cm |
+| Pivot of a planted foot in the turn | 4-8 degrees/sample | 0.0 |
+| Samples with a foot on the ground | 104 of 114 | 138 of 138 |
+| Knee below the hips, highest to lowest | 116-152 cm | 76-133 cm |
+| Shank edges against the model, 95th percentile / longest | 1.16 / 1.52 | 1.12 / 1.49 |
+| Lowest vertex, whole run | 0.0 to 1.9 cm | 0.0 cm |
+| Hip height, peak to peak | 30 cm | 20 cm (vault in step with the stance) |
+| Largest acceleration: hips / head / tail tip (cm/sample^2) | 20 / 15 / 35 | 20 / 9 / 15 |
+| Tail edges, longest over shortest in time, 95th percentile | 1.70 | 1.34 |
+| `backdrop_poses.bin` | 932,928 bytes (113 unique) | 751,296 bytes (91 unique of 138) |
+| `backdrop_shadow.bin` | 20,644 bytes | 75,660 bytes |
+| `backdrop_targets.bin` | 9,660 bytes | 11,400 bytes |
+| Shadow longwords per frame, mean / max | 2,408 / 4,801 | 6,565 / 13,750 |
+
+The balanced gait repeats more poses exactly, which is where the 181,632 bytes
+of pose data go. Thigh skin is as the PS1 gait leaves it (95th percentile 1.72 of the model before, 1.69 now).
+
+**Light from the painting.** The sun of `jungle_eye_level.png` stands at the
+upper left behind the scene: in six trunks measured across, the left edge is
+the warmest, the ferns at the upper left are backlit, and the haze glows
+there. `make_backdrop_light.py` now has a warm sun from there, a cool sky from
+above and the trail, and the earth's bounce. The ground shadow falls to the
+right and toward the camera. The shade end of the ramp is (14,17,20) over 64.
+- **Tint is per triangle on the Falcon**, but per pixel in Blender. A first
+  version with strongly different tint colours showed orange triangle teeth
+  under the tail on Hatari that Blender cannot show. The four ramps were
+  brought closer together, and the viewer now picks the tint per triangle.
+- **Contact shadows:** three more ellipses, a core under the belly and one per
+  foot that shrinks as the foot lifts. The format is 6.6j's. In Blender they
+  are plain multiplies, within a level of the host's integers. Longwords
+  darkened per frame, counted from the rows: 2,408 to 6,565 on average.
+
+**Revised skin for the trail** ([`tools/make_trail_textures.py`](tools/make_trail_textures.py)).
+At 17-28 m a texel is about a pixel: the PS1 scale noise only sparkled, and the
+hide was one flat yellow. The tool writes six pages to `TREX/model/trail/`;
+the PS1 pages in `TREX/textures` are untouched and every other build uses them.
+- **Speckle:** a 0.75-texel blur that never crosses a transparent texel.
+  Texel-to-texel luminance difference falls from 0.051-0.072 to 0.023-0.030.
+- **Ambient occlusion** baked from the rest mesh (48 rays a vertex, 2 m reach,
+  creases keep 84%): armpits, between the legs, under the belly. The DSP's 16
+  light levels cannot show those.
+- **Countershading:** a darker, cooler back with faint bands, a paler belly.
+  Teeth, claws and mouth keep their colours.
+- **Format:** same UVs, same transparency (palette word 0), a new 255-colour
+  palette per page; mean luminance per page changes by -0.05 to 0.00.
+- **Build:** `BACKDROP_PAGES` puts `-I$(MODEL_DIR)/trail` ahead of the model's
+  pages in the six backdrop builds, if the directory exists. `page_file` does
+  the same for the Blender seed and the viewer. `make blender_seed` runs the tool.
+- **Light, revised with it:** sun 0.62 to 0.82 and a little higher, sky 0.58 to
+  0.50 and more from above, bounce 0.16 to 0.20; shade (14,17,20), brighter tops.
+  With the form now in the texture, the top of the back is lit and the flanks
+  fall off, instead of a flat front fill.
+- **Cost:** none measured. 464.4 ms/frame with gestures on (460.3 and
+  463.9 before), same Hatari and settings as the table below.
+- **Checked on Hatari:** the viewer's frame differs from Hatari's in fewer
+  pixels than with the PS1 pages (idle frames: 11,041 against 14,554 by more than
+  16 of 255), since less speckle means less affine-texturing noise.
+
+**Engine and texture share the shading.** Counted over the lap from the
+exported lights: the DSP uses levels 0-15 of 16, a brightness factor of 0.40-1.34
+between the 5th and 95th percentile of corners (3.4 to 1; it was 2.5 to 1 with
+more shading baked), and corners of one triangle differ by 3.3 levels on average. The direction of the light is all the
+engine's. The texture adds what it cannot compute: occlusion (down to 0.84 in a
+crease; 0.64 in a first version, baked in the rest pose, so it does not follow the legs) and pigment.
+
+**Rig check in Blender** ([`tools/blender_check_rig.py`](tools/blender_check_rig.py),
+read-only, 138 frames). It fits rigid parts to every evaluated frame and solves
+each leg with Blender's IK from the same hip, bones and hock.
+- Rigid to 0.5 cm: skull, metatarsus, toes. Shank 3.8 cm on average (6.9 worst).
+- Planted sole vertices slip 0.05 cm on average, 0.14 at worst.
+- Shank length 135.5-136.5 cm. Thigh 139-145 cm: the hip is read from the pelvis
+  skin, which is itself 9 cm off rigid (PS1 skin plus the hip carriage).
+- Blender's knee lies 15 cm from the baked one on average (25 worst). Blender
+  keeps the rest pose's bend plane; the bake turns it with the foot and hips.
+  Not resolved further.
+
+**Gestures.** Replaces 6.6i's timing.
+- **Head turns:** `head_turn` (`blender_seed_data.py`) authors the two looks:
+  32 degrees, the bend running from the shoulders to the skull, with a 5 degree
+  lean. They were 20 degrees of flat skull yaw. Measured at full weight: 30-31
+  degrees, skull rigid to 1.2 cm, edges at most 27% longer. 666 vertices in 22
+  runs each.
+- **Jaw and look share a channel** (`GESTURE_CHANNEL`): the jaw's deltas are for
+  a head that looks ahead and would leave a head turned 32 degrees by 17 cm.
+  The grin (`snarl`) is off by 0.5 cm there and stays independent.
+- **Sparse and random:** a table row has two more words, the chance of starting
+  when drawn (over 65536) and the least share of the peak (over 256). After its
+  rest a channel draws each sample and starts on that chance, so gaps are
+  geometric. `gesture_ease` turns the linear ramps into smooth ones.
+- **Rates**, from 720,000 simulated samples: a look every 115 (left) and 114 (right), a grin every 254, a roar every 534 samples; a lap is 96.
+- **One-time cues:** a scene marker `cue <gesture> <hold>` plays that gesture once,
+  at full peak, when its sample first comes. `backdrop_gestures.inc` lists them
+  after the label `gesture_cues` (sample, row, hold; -1 ends); a model exported
+  without them gets an empty list. `gesture_cue` starts them, and a channel
+  starts nothing random in the 32 samples before its cue. The trail has two:
+  `look right` at 40 and `snarl` at 44, so in the first close pass it turns to
+  the camera and bares its teeth. Later laps are random only.
+
+**Timing**, Hatari `b2d65b04`, cycle-exact, contention on, 160 frames, DSP image
+`trex_dsp-00001101sin-60277da9.lod` (emulator only, no Falcon):
+
+| | ms/frame | FPS |
+|---|---:|---:|
+| Committed version, gestures off (recorded: 391.8) | 391.5 | 2.55 |
+| The same walk on the earlier circle, gestures on | 402.6 | 2.48 |
+| This version, gestures off | 460.3 | 2.17 |
+| This version, gestures on, default seed | 463.9 | 2.16 |
+
+The closer route is most of it: 51,478 pixels a frame instead of 39,821 for the
+committed version, and the shadow ellipses grow too (framebuffer clear stage 51.0 to 70.4 ms,
+packet build 261.2 to 288.7, rasterizer 66.1 to 88.6). The stream share was not re-swept.
+
+**DSP profile of this scene** (2.8's PC-range profile, Hatari `b2d65b04`, 160
+frames, gestures off, 460.9 ms/frame; raw counters in
+[`docs/performance/dsp-pcprof-trail-2026-11-29.txt`](docs/performance/dsp-pcprof-trail-2026-11-29.txt)).
+Of 462 ms booked the DSP waits 163 ms:
+- 87.2 ms on the SSI transmitter (69.9 at the pixels, 44 clocks a unit; 79,760
+  units a frame, up from about 64,000 on the 6.6i route);
+- 72.3 ms for the host to send: `BUILD_TRIANGLES` 26.1, `GET_TRIANGLES` 17.1 and
+  `PREPASS` 16.9 (8.2 on the 6.6i route: the longer shadow pass delays the
+  frame's start).
+It computes: walker 108.3, span setup 59.2, sort key and lighting 50.4, area and
+bounds 27.2, order keys 15.6, transform 11.6.
+`span_stream_share` re-swept on this route, gestures on: 599.3 at 192, 524.9 at
+224, 490.4 at 240, **464.4 at 256**. No change made.
+
+**The shadow pass hands chunks over: 461.5 -> 455.3 ms** (`shadow_service_enabled`,
+host only, no DSP word changes). `draw_ground_shadow` tests RXDF once per row
+and calls `clear_service_chunk`, as the clear does since 2.8a. With four
+ellipses the DSP finished chunks during the shadows and waited.
+- **Measured:** one linked executable, the flag patched 1 and 0, 160 frames,
+  Hatari `b2d65b04`, cycle-exact, contention on, gestures off: 455.3 against
+  461.5 ms/frame (2.20 against 2.17 FPS).
+- **Gate:** the frame-sequence probe's `fbseq.res` is byte-identical for all 160
+  frames with the flag on and off.
+- **DSP waits** ([raw counters](docs/performance/dsp-pcprof-trail-shadow-service-2026-11-29.txt)):
+  `BUILD_TRIANGLES` 26.1 -> 19.2 ms and `GET_TRIANGLES` 17.3 -> 8.5 ms, but
+  `PREPASS` 17.8 -> 27.9 ms. The DSP now finishes the frame earlier and idles
+  until the 68030 has drawn its tail (raster stage 90.5 -> 106.4 ms; the
+  stages shift as in 2.8a, compare frames). The hypothesis that the shadows
+  delay the frame's start was wrong: they delayed hand-overs.
+- **Left:** the 27.9 ms before `PREPASS`. The next frame's pose is already
+  projected then (FINISH goes out before the tail), so the order keys and the
+  first chunk could be computed during the tail if the tail read the keys.
+  Not built.
+
+**Frame time along the walk, and what 4 fps would take.** Prefix runs of the
+`shadow_service_enabled` build (42 to 138 frames, same Hatari and settings,
+gestures off), differenced:
+
+| Samples | ms/frame | Pixels/frame |
+|---|---:|---:|
+| 0-41 (approach) | 372.4 | 28,348 |
+| 42-55 | 576.8 | 75,893 |
+| 56-65 (closest pass) | 660.0 | 100,982 |
+| 66-77 | 470.4 | 58,350 |
+| 78-89 (far side) | 352.9 | 30,927 |
+| 90-137 | 376-413 | 37,000-46,800 |
+
+- A line through the nine stretches: **226 ms + 4.33 ms per 1,000 pixels**.
+- 250 ms a frame would allow 5,500 pixels; the far side alone draws 31,000.
+  A steady 4 fps is out of reach for this picture at 640x400, whatever the
+  waits: the 226 ms that do not depend on pixels are mostly the DSP's
+  per-triangle work (FINISH culls and lights every survivor, then span setup).
+- Estimate, not measured: at 256x224 (4.46 times fewer pixels) the closest
+  pass would still take about 324 ms.
+- The notes' `HATARI_DSP_SPEED` what-if hook (2.8d) is in no Hatari build on
+  this machine, so the 68030's own floor for this scene was not measured.
+- The DSP's remaining idle before `PREPASS` (27.9 ms) sits in the 68030's
+  tail, while FINISH's transform and prelight have already run. Reading the
+  keys there needs the tail to poll the port; estimated worth under 10 ms.
+  Not built. The DSP program has about five free P words (2.8d).
+
+**The walk follows the clock** (`trail_advance`, `pace_enabled`; host only).
+4 fps cannot be held (above), so the viewing build keeps the walk's pace
+instead of the frame rate: a sample is due every `PACE_TICKS` (50 ticks of
+`_hz_200`, 250 ms, twelve samples to the 3.03 s stride of the reference). A
+frame that took longer skips samples; one that was quicker waits for its
+sample, so a scene that renders in under 250 ms runs at exactly 4 fps.
+- **Gestures and cues** step once per sample, skipped ones included, so their
+  timing is the walk's and a cue's sample cannot be jumped.
+- **Flag:** 1 in `TREX_RUN`, 0 in the measured and probe builds, which still
+  show every sample. More than `PACE_MAX_STEPS` (16) samples late restarts the
+  clock.
+- **Gate:** the frame-sequence probe patched to 1 (gestures off) writes 160
+  frames; each is byte-identical to the unpaced capture's frame of one sample,
+  in rising order, 1 to 4 samples apart (2.34 on average at that build's
+  587 ms a frame): 372 samples in 93.96 s, 252.6 ms a sample including start-up.
+- **Speed:** the measured build patched to 1 averages 434.3 ms (2.30 FPS) over
+  160 frames; it shows a different, shorter stretch of the walk than the
+  unpaced 456.6 ms, so the two are not a comparison.
+- **After the legs were skinned** the unpaced measured build takes 448.1 ms
+  (2.23 FPS), and the viewing build was recorded again.
+- **Layout:** the first version put the routine in front of the gesture code
+  and shortened the frame loop; 50 of 90 text symbols moved and the unpaced
+  measured build went from 455.3 to 467.6 ms at an identical picture (2.1's
+  effect). Now the routine is the last thing in the text section and
+  `TRAIL_ADVANCE_PAD` (26 bytes behind an unconditional branch) keeps the frame
+  loop's size: no symbol moves, 456.6 ms. **Re-derive the pad if the call site
+  changes.**
+- **The viewing build on Hatari:** the `TREX_RUN` executable (pacing and
+  timer-seeded gestures on) recorded with Hatari's AVI capture
+  (`--avirecord true --avi-vcodec png --avi-fps 50`, `b2d65b04`, cycle-exact),
+  58 s after the boot. The picture changes 2.25 times a second (16 to 35 VBLs
+  apart, median 20), and the lap repeats best at a lag of 1,200 VBLs: 24.0 s for
+  96 samples, 250 ms a sample. The cue plays in the first close pass only.
+  `--avirecord` without its `true` leaves this Hatari hanging with no output.
+
+**A scene authored at another sample rate** (2026-12-12). `PACE_TICKS` must
+equal 200 / the scene's samples a second. A model directory sets it with
+`MODEL_PACE_TICKS` in `stream.mk` (`-DPACE_TICKS`, part of the model stamp's
+name); unset, it stays 50 and the Whiteout 256x224 pair is byte-identical
+(`ecf3908c…` viewing, `50f3dc42…` measured).
+
+First use: the Whiteout glacier scene
+([`falcon.py`](three-patrol/whiteout/falcon.py)) with only the near walker.
+Its release has two walkers, 64 samples at 4 a second. One walker is 890
+triangles and 983 vertices against 1,331 and 1,398, and renders fast enough
+for 5 samples a second (80 samples, the same 16 s lap, shots at the same
+times).
+
+| Whiteout 256x224, unpaced | ms/frame | set_frame | Packet | Clear | Raster |
+|---|---:|---:|---:|---:|---:|
+| Two walkers, 64 frames | 242.1 (4.13 FPS) | 12.1 | 198.9 | 20.8 | 9.8 |
+| Near walker, 80 frames | 172.3 (5.80 FPS) | 8.8 | 139.1 | 13.7 | 10.0 |
+
+- Hatari `07e3c713…`, cycle-exact with Videl contention, 14 MiB; emulator
+  figures only.
+- Viewing builds recorded with `--avirecord true --frameskips 0`: the near
+  walker at 5 a second changes its picture every 10 VBLs (104 of 107
+  intervals; 5.00 a second), the two-walker release every 12 or 13 (4.00).
+  All seven shots of a lap show, 20 VBLs each.
+- A `hatari.cfg` with `nFrameSkips = 5` shows every sixth VBL only, which
+  turned the same build into steps of 6, 12, 12 VBLs. Pass `--frameskips 0`
+  to judge motion.
+
+```sh
+# from the repository root; the scene script writes to WHITEOUT_OUT
+WHITEOUT_SOLO=1 WHITEOUT_RATE=5 WHITEOUT_OUT="$PWD/blender/swbf/whiteout-solo5" \
+  blender -b blender/swbf/patrol/afterglow_lod4_lo.blend --python-exit-code 1 --python three-patrol/whiteout/falcon.py
+make model_export BLEND=blender/swbf/whiteout-solo5/Whiteout.blend MODEL_OBJECT=Whiteout \
+  MODEL_DIR=./blender/swbf/whiteout-solo5/model MODEL_BACKDROP=backdrop_256x224.bin
+echo MODEL_PACE_TICKS=40 > blender/swbf/whiteout-solo5/model/stream.mk
+make MODEL_DIR=./blender/swbf/whiteout-solo5/model trex_m68030_lores_backdrop_run
+```
+
+**A scene too heavy for its pace: 640x400** (2026-12-12). The near walker
+takes about 345 ms a frame there, and its two data knobs are already at their
+best, so the frame rate stays:
+
+| Whiteout 640x400, near walker, 64 frames | ms/frame |
+|---|---:|
+| `span_stream_share` 256 (default), no size limit | 348.1 |
+| share 240 / 224 / 208 | 384.7 / 416.8 / 448.5 |
+| size limit 1024 / 2048 / 4096 | 356.6 / 350.3 / 347.8 |
+
+What was uneven was the motion. Paced at 4 samples a second, a 345 ms frame
+moves on by one sample or two (250 or 500 ms of walk). `PACE_NO_SKIP`
+(`MODEL_PACE_NOSKIP=1` in `stream.mk`) advances exactly one sample a frame,
+at least `PACE_TICKS` apart; a late frame moves the clock instead of dropping
+a sample, so the walk runs slightly slow there. With `MODEL_PACE_TICKS=72`
+and the scene authored at 200/72 samples a second
+(`WHITEOUT_RATE=2.7777777778`, 44 samples, 886 triangles):
+
+- Unpaced frames of the near walker spread from 15 to 22 VBLs, mean 17
+  (300-440 ms; 64-sample scene), so 18 VBLs holds most of them.
+- Recorded viewing build: 99 intervals, 18.39 VBLs mean (2.72 updates a
+  second): 8 of 17 VBLs, 58 of 18, 21 of 19, 10 of 20, 2 of 21.
+- One sample a picture: the pictures between shot starts equal the scene's
+  sample gaps (5, 4, 6, 6, 6, 8, 9) over two laps.
+- Measured build, 44 frames: 345.5 ms (set_frame 8.9, packet 213.6, clear
+  50.3, raster 71.8). Hatari `07e3c713…`, cycle-exact with Videl contention,
+  14 MiB; emulator figures only.
+- A higher rate at 640x400 needs less to draw (not tried).
+- Default builds: the Whiteout two-walker pairs at both sizes are
+  byte-identical after the change.
+
+```sh
+WHITEOUT_HIRES=1 WHITEOUT_SOLO=1 WHITEOUT_RATE=2.7777777778 WHITEOUT_OUT="$PWD/blender/swbf/whiteout-solo-hi" \
+  blender -b blender/swbf/patrol/afterglow_lod4_lo.blend --python-exit-code 1 --python three-patrol/whiteout/falcon.py
+make model_export BLEND=blender/swbf/whiteout-solo-hi/Whiteout-HD.blend MODEL_OBJECT=Whiteout \
+  MODEL_DIR=./blender/swbf/whiteout-solo-hi/model MODEL_BACKDROP=backdrop_640x400.bin
+printf 'MODEL_PACE_TICKS=72\nMODEL_PACE_NOSKIP=1\n' > blender/swbf/whiteout-solo-hi/model/stream.mk
+make MODEL_DIR=./blender/swbf/whiteout-solo-hi/model trex_m68030_hires_backdrop_run
+```
+
+**The near walker's legs and chin** (2026-12-23, `falcon.py`). The near walker's
+legs were brighter and warmer than its armour, and seven faces under the chin
+carried the leg texture. The leg page now gets the armour's cool grade
+(0.64, 0.73, 0.86), and the hull's limit at the head moved down to 14.4 so that
+it includes those faces. Times are in 2.8h. The four viewing pairs in
+`blender/swbf/whiteout*/FALCON` and `RGB` are these builds.
+
+**Assembling the DSP on Windows.** DOSBox Staging installs to
+`%LOCALAPPDATA%\Programs\DOSBox Staging\dosbox.exe` and is not on PATH, so
+`make` reports it missing; pass `DOSBOX=` with that path. Assembled in a scratch
+copy with the T-Rex sizes, the image equals `trex_dsp-00001101sin-60277da9.lod`
+byte for byte.
+
+**A stale DSP image hangs every run.** `TREX/m68030/TREXBGND.LOD` is whatever
+model was built last. With the X-wing's image the T-Rex host writes no
+frame and no error; `hatari.log` ends at the VBL limit. Run
+`make trex_m68030_hires_backdrop` or copy the image without a model tag first.
+
+**Viewer** ([`three-trail/`](three-trail/README.md)): plays the exported
+files with the DSP's light model, the 5-bit colour arithmetic, the shadow spans
+and the run-time gestures, plus side, front, back and top views over a metre
+grid. Against Blender renders of frames
+43, 60, 90 and 110, 0.6-1.6% of the pixels differ by more than 16 of 255 (2.7-4.8%
+by more than 2); most of it is the per-triangle tint, where the viewer follows
+the Falcon. The viewer uses a depth buffer
+and perspective-correct texturing, so it does not show the
+Falcon's sorting or affine texturing.
+
+**Validation:**
+- **Reproducibility:** the seed pipeline reproduced the previous tracked
+  binaries byte for byte before the change.
+- **Export:** the exporter's per-vertex check passed on all 114 samples.
+- **Loop:** the largest vertex step across the lap seam is 1.14 m, equal to
+  the same phase half a lap away (a swinging foot).
+- **Hatari frames:** a 160-frame capture with the default seed shows the cue and
+  the random gestures the viewer's copy of the state machine predicts, the cue
+  once only. Of the silhouette pixels that depend on a gesture, Hatari agrees on
+  94% (look right, 19 frames), 96% (grin, 12), 93% (look left, 20) and 90% (brow, 3).
+  The roar was compared on an earlier route: 92% (9 frames).
+- **Not done:** physical Falcon. The viewing build has run since (above).
 
 ### 6.7 Texture and CLUT reads
 

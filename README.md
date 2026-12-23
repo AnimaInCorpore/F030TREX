@@ -200,16 +200,25 @@ Emulator only; no Falcon has run the stream yet.
 The **dinosaur trail** is a fixed-camera, 640×400 live 3D scene from a
 standing human's eye height.
 The T-Rex walks in on the camera's left, eases into a turn over one and a
-half strides and then circles a 5.8 m patrol, six strides to the lap. The tail
-sways with the steps and trails through the turn. The walk itself leaves the
+half strides and then walks an oval patrol, eight 3.9 m strides to the lap, passing
+about 17 m from the camera. The tail
+sways with the steps and trails through the turn. The PS1 gait is evened out
+and its feet stay planted ([6.6m](OPTIMIZATION.md#66m-a-balanced-planted-walk-and-the-threejs-trail-viewer-2026-11-29),
+[three.js viewer](three-trail/README.md)). The walk itself leaves the
 head alone: in the viewing build the Falcon makes it glance left and right,
 bare its teeth and open its mouth at random, so no two laps look alike.
+In the first close pass it turns to the camera and bares its teeth, once.
+The viewing build keeps the walk at its real pace by the clock (one sample
+every 250 ms) and skips samples when a frame takes longer.
 The clay trail recedes toward the middle of the jungle at the camera's eye
 level. Tall tree ferns, coral fronds and turquoise moss line its edges.
-The full 2,724-triangle model and its six native texture pages are lit by the
-canopy opening and reflected light from the bare earth. See the
-[performance reference](OPTIMIZATION.md#66i-wider-lap-secondary-motion-and-random-gestures) for
-the current Hatari measurements.
+The full 2,724-triangle model, with its six texture pages revised for this
+distance (smoothed, countershaded, baked occlusion), is lit by the
+canopy opening and reflected light from the bare earth. The current
+[640×400 trail benchmark](OPTIMIZATION.md#28g-live-640x400-t-rex-trail-packed-spans-and-survivor-setup-2026-12-12)
+on cycle-exact Hatari `07e3c713…` improved from 483.7 to **458.9 ms/frame**
+(2.07 to 2.18 FPS). With fixed-seed gestures it improved from 487.3 to
+**462.3 ms/frame**. These are unpaced emulator runs over 160 samples.
 
 Build it with `make trex_m68030_hires_backdrop_run`. Run `trex_hires_bg_run.tos`
 beside `TREXBGND.LOD` on a Falcon with 14 MiB ST-RAM and an RGB/TV display.

@@ -8,18 +8,19 @@ counts how many of the thresholds 1.378 / 1.529 / 1.649 the ratio
 (R + ambient_r) / (G + ambient_g) reaches.  Only the numbers the host sends
 and the colours the host shades its CLUT banks with are new.
 
-The trail has a bright canopy opening at camera left and bare earth underfoot.
-Three broad light sources shape the animal through its turn. The two weights
-select the tint for each face:
+The directions follow the painting (OPTIMIZATION.md 6.6m). Its sun stands at
+the upper left behind the scene: the tree trunks are warmest on their left
+edges, the ferns at the upper left are backlit, and the haze glows there. The
+open sky above the trail fills the side that faces the camera.
 
-  sky     from above and camera left                 R = G    -> ratio falls to 1
-  sun     diffuse fill from the open foreground      R = G
-  bounce  from the exposed earth, below               R = 4 G  -> ratio rises
+  sun     upper left, behind the animal   R = 1.9 G  -> ratio rises
+  sky     above and from the trail        R = G      -> ratio falls to 1
+  bounce  from the exposed earth, below   R = 4 G    -> ratio rises
 
-  tint 0  lit by sky or sun           daylight
+  tint 0  lit by the sky              cool daylight
   tint 1  ambient only (ratio 1.45)   shade
-  tint 2  a little bounce
-  tint 3  lit by the bounce           muted earth reflection from below
+  tint 2  sun and sky together
+  tint 3  the sun (bright levels), the earth's reflection (dim levels)
 
 Each tint's sixteen levels run from the shade colour to that light's colour.
 The image this build pairs with applies no depth cue (NOFOG=1), so a level
@@ -33,13 +34,13 @@ from make_backdrop_path import pitch_view
 
 LIGHTS = [
     # name, level-world direction (+X right, +Y down, +Z away), luminance, R/G
-    ("sky", (-0.58, -0.76, -0.30), 0.72, 1.0),
-    ("sun", (0.18, -0.22, -0.96), 0.36, 1.0),
-    ("bounce", (0.05, 0.95, -0.28), 0.16, 4.0),
+    ("sun", (-0.66, -0.64, 0.40), 0.82, 1.9),
+    ("sky", (0.10, -0.86, -0.50), 0.50, 1.0),
+    ("bounce", (0.05, 0.95, -0.28), 0.20, 4.0),
 ]
 AMBIENT = (0.29, 0.20)                    # ratio 1.45: an unlit face is tint 1
-SHADE = (24, 28, 32)                      # level 0 of every tint, over 64
-TOP = [(49, 53, 55), (42, 46, 50), (46, 46, 43), (49, 45, 39)]   # level 15 per tint
+SHADE = (14, 17, 20)                      # level 0 of every tint, over 64
+TOP = [(58, 60, 60), (46, 48, 50), (62, 61, 56), (63, 60, 52)]   # level 15 per tint
 SHADE_BIAS = [(0, 0, 0), (0, 0, 0), (1, 0, -1), (2, 0, -2)]     # level 0 leans to the tint
 
 

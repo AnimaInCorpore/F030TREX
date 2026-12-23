@@ -45,7 +45,7 @@ def read_listing(path):
     return labels, last
 
 
-def plan(path):
+def plan(path, packed=False):
     """Return (ranges, start, callers, cmd): ranges is a list of (key, lo, hi)."""
     labels, last = read_listing(path)
     at = labels.__getitem__
@@ -55,8 +55,12 @@ def plan(path):
         ranges.append((key, lo, hi))
 
     # A ring image (2.8d) has none of these waits: its units leave by interrupt.
-    waits = [name for name in ("ss_wait_end", "ss_pixel_wait", "ss_header_wait0",
-                               "ss_header_wait1", "ss_header_wait2") if name in labels]
+    # Hatari has 24 ranges. Select the active header path, never both.
+    prefix = "ss_short_wait" if packed else "ss_header_wait"
+    if packed and prefix + "0" not in labels:
+        raise SystemExit("listing does not contain the packed 640x400 header")
+    waits = [name for name in ("ss_wait_end", "ss_pixel_wait", prefix + "0",
+                               prefix + "1", prefix + "2") if name in labels]
     for name in waits:
         add(name + ".jclr", at(name), at(name) + 1)
         add(name + ".movep", at(name) + 2, at(name) + 2)
@@ -88,7 +92,7 @@ def plan(path):
 
 
 def cmd_env(args):
-    ranges, start, callers, cmd = plan(args.listing)
+    ranges, start, callers, cmd = plan(args.listing, args.packed)
     print("export HATARI_DSP_PCPROF_START=%04X" % start)
     print("export HATARI_DSP_PCPROF_CALLERS=%04X-%04X" % callers)
     print("export HATARI_DSP_PCPROF_CMD=%04X,%04X" % cmd)
@@ -96,7 +100,7 @@ def cmd_env(args):
 
 
 def cmd_report(args):
-    ranges, _, _, _ = plan(args.listing)
+    ranges, _, _, _ = plan(args.listing, args.packed)
     total, rows, commands = None, [], []
     for line in open(args.profile):
         part = line.split()
@@ -124,7 +128,7 @@ def cmd_report(args):
     print("SSI transmitter, waiting = JCLR clocks beyond the one poll per unit:")
     ssi_wait = units = 0
     for name in ("ss_pixel_wait", "ss_header_wait0", "ss_header_wait1", "ss_header_wait2",
-                 "ss_wait_end"):
+                 "ss_short_wait0", "ss_short_wait1", "ss_short_wait2", "ss_wait_end"):
         if name + ".jclr" not in data:
             continue
         sent = data[name + ".movep"][1]
@@ -182,6 +186,9 @@ def main():
     report.add_argument("listing")
     report.add_argument("profile")
     report.add_argument("--frames", type=int, default=265)
+    for mode in (env, report):
+        mode.add_argument("--packed", action="store_true",
+                          help="profile the negotiated two-word 640x400 span headers")
     report.set_defaults(run=cmd_report)
     args = parser.parse_args()
     args.run(args)

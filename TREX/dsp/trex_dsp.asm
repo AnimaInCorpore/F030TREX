@@ -120,6 +120,9 @@ PRELIGHT_SEQ	equ	PRELIGHT-ORDERED
 ; which the host has routed into a DMA record window.  ORDERED_PLAIN is
 ; "ORDERED without SPANSTREAM", in the flat style of the switches above.
 ORDERED_PLAIN equ ORDERED-SPANSTREAM
+; The backdrop BUILD (640x400 and LORES) receives only prelit survivors. Its stream
+; needs XY and the left-edge levels, not the record's depth or dL/dx.
+FASTBUILD equ SPANSTREAM*NOFOG*HIRES*(1-PHASEPROBE)
 	IF	SPANSTREAM*(1-ORDERED)
 	FAIL	'SPANSTREAM extends the ORDERED image'
 	ENDIF
@@ -136,8 +139,8 @@ ORDERED_PLAIN equ ORDERED-SPANSTREAM
 ; pixels cover the screen width 320 square ones used to.
 ; HIRES=1 (OPTIMIZATION.md 6.6a) renders 640x400 for the Videl's 640x400
 ; interlaced true-colour RGB mode.  Its spans can be longer than 256 pixels
-; and its rows longer than 256 bytes, so the span stream sends three header
-; units instead of two (ss_header).
+; and its rows longer than 256 bytes. The original ss_header uses three
+; units, the negotiated ss_short_header uses two plus a long-span escape.
 ; LORES=1 (OPTIMIZATION.md 6.6l) is the same image for the host's 256x224
 ; backdrop build: the three-unit span header and the band table, at 256x224.
 	IF	LORES*(1-HIRES)
@@ -285,10 +288,10 @@ SHADE_FIELD_BITS	= SHADE_BITS+TINT_BITS
 ; (0,0,0) as it recedes, via NCDS/NCDT/DPCS reading control registers RFC/GFC/
 ; BFC=black, DQA=-5000, DQB=$1400000, H=1000 (verified by hand-decoding
 ; TREX.EXE's fog-setup call chain at 0x80127700-0x80127744, which feeds
-; 0x80139c18; see trex_analysis.md).  Those constants are calibrated to the
-; PS1 GTE's own SZ=H/z divide, which this DSP does not compute -- reusing them
-; verbatim against a different depth measure would be numerically meaningless,
-; not more faithful.  make_triangle_zkey already sums the triangle's three
+; 0x80139c18; see trex_analysis.md).  With the GTE's H/SZ they mean
+; brightness = clamp(19531.25/SZ - .25, 0, 1); the PS1 demo's own program
+; (TREX/ps1/ps1_dsp.asm) does that.  This one approximates it without a
+; divide: make_triangle_zkey already sums the triangle's three
 ; un-divided camera-space Z words for painter's-algorithm sorting, so this
 ; refits the same "black beyond a distance, unattenuated up close" behaviour
 ; onto THAT key instead: read from the extracted choreography track, the
@@ -1127,6 +1130,7 @@ command_build_triangles
 	; index list, while the survivor keys the host gets back stay chunk-local.
 	jsr	<receive_word
 	move	x0,y:triangle_base
+	IF	!FASTBUILD
 	; BUILD chunks arrive in ascending global order.  Reset the streaming
 	; kill-bitmap cursor at the first chunk of each armed frame; the cursor is
 	; kept in the otherwise-unused prepass status cells across commands.
@@ -1141,6 +1145,7 @@ command_build_triangles
 	move	#>1,x1
 	move	x1,x:prepass_status+1
 build_no_kill_cursor_reset
+	ENDIF
 
 	; The chunk's UV pairs follow the command since the corner normals
 	; displaced the resident table from X: two packed words per triangle in
@@ -1176,6 +1181,7 @@ build_no_uvs
 	move	a1,y:triangle_out_count
 	move	#triangle_out,r1
 
+	IF	!FASTBUILD
 	; r2 -> triangle_indices + 3 * triangle_base
 	move	y:triangle_base,a
 	move	a1,x0
@@ -1195,6 +1201,7 @@ build_no_uvs
 	; BUILD's callees leave N2 alone.  A rejected entry can skip the
 	; three resident index words with one AGU update instead of unpacking.
 	move	#3,n2
+	ENDIF
 	ENDIF
 	IF	ORDERED
 	; R3 survives every callee and triangle_advance steps it once per
@@ -1221,6 +1228,7 @@ triangle_count_loop
 	jsr	<prepass_unpack_indices
 	ENDIF
 
+	IF	!FASTBUILD
 	; The armed prepass has already classified and bucket-ordered this frame.
 	; Its kill bitmap is conservative and is indexed by the GLOBAL triangle
 	; number, not this chunk-local survivor key.  An unarmed DSP never reads
@@ -1260,6 +1268,7 @@ build_prepass_kill_advance_store
 	jne	<triangle_culled
 	ENDIF
 build_triangle_not_killed
+	ENDIF
 	IF	ORDERED
 	; The host lists survivors only, so there is no reject test: reload R2
 	; from the listed global number and unpack through the shared routine.
@@ -1268,7 +1277,7 @@ build_triangle_not_killed
 	move	x:(r3),x0
 	ENDIF
 	IF	SPANSTREAM
-	; Bit 12 of a listed number is the host's stream mark, not part of it.
+	; Strip the stream flag (12) and optional packed-header request (13).
 	move	x:(r3),a
 	move	#>TRI_INDEX_MASK,x0
 	and	x0,a
@@ -1286,6 +1295,7 @@ build_triangle_not_killed
 	jsr	<prepass_unpack_indices
 	ENDIF
 
+	IF	!FASTBUILD
 	IF	PHASEPROBE
 	jclr	#PHASE_BIT_AREA,y:<phase_mask,triangle_advance
 	ENDIF
@@ -1322,6 +1332,7 @@ build_triangle_not_killed
 	jclr	#PHASE_BIT_ZKEY,y:<phase_mask,triangle_advance
 	ENDIF
 	jsr	<make_triangle_zkey
+	ENDIF
 	IF	PHASEPROBE
 	jclr	#PHASE_BIT_SHADE,y:<phase_mask,triangle_advance
 	ENDIF
@@ -1392,6 +1403,10 @@ build_triangle_not_killed
 	jgt	<build_size_escape
 	ENDIF
 	jsr	<span_stream_walk
+	IF	FASTBUILD
+	; Preserve CMD_GET_STATUS even though no record key was needed.
+	jsr	<count_triangle
+	ENDIF
 	jmp	<triangle_advance
 	IF	HIRES
 build_size_escape
@@ -1399,6 +1414,14 @@ build_size_escape
 	movep	#$fffe00,x:m_tx		; "this one is a record"
 	ENDIF
 build_keeps_record
+	IF	FASTBUILD
+	; Both unmarked triangles and the size escape need a complete record.
+	; The walker has not run, so the sorted slots, k's and cross are live.
+	jsr	<make_triangle_zkey
+	move	y:span_k0,y0
+	move	y:span_k1,y1
+	jsr	<span_level_gradient
+	ENDIF
 	ENDIF
 
 	IF	PHASEPROBE
@@ -2026,6 +2049,7 @@ make_triangle_zkey
 make_zkey_lookups
 
 	move	b1,y:triangle_zkey
+count_triangle
 
 	move	y:<triangles_processed,a
 	move	#>1,x0
@@ -2657,6 +2681,24 @@ make_triangle_span
 	; Sorted working copy.  The slot ids ride along so the UV fetch reads
 	; the right vertex's bytes; the three compare-and-swap steps mirror the
 	; host's BLE-stable sort exactly, ties included.
+	IF	FASTBUILD
+	; prelight_run checked near flags, winding and bounds. Fetch XY
+	; straight into the sortable pairs, skipping Z and the flag word.
+	move	#triangle_i0,r5
+	move	#span_sx0,r6
+	move	#projected_vertices,x1
+	do	#3,span_xy_done
+	move	y:(r5)+,a
+	asl	a
+	asl	a
+	add	x1,a
+	move	a1,r0
+	nop
+	move	x:(r0)+,a
+	move	x:(r0),x0	a,y:(r6)+
+	move	x0,y:(r6)+
+span_xy_done
+	ELSE
 	move	y:tri_x0,x0
 	move	x0,y:span_sx0
 	move	y:tri_y0,x0
@@ -2669,6 +2711,7 @@ make_triangle_span
 	move	x0,y:span_sx2
 	move	y:tri_y2,x0
 	move	x0,y:span_sy2
+	ENDIF
 	clr	a
 	move	a1,y:span_slot0
 	move	#>1,x0
@@ -2886,6 +2929,10 @@ span_sl_low_store
 	jsr	<span_div
 	move	a1,y:span_dvdx
 
+	IF	FASTBUILD
+	jmp	<span_left_steps
+span_level_gradient
+	ENDIF
 	; Span level gradient: the same barycentric expression over the three
 	; sorted corner levels, so the result is level units in Q4.8.
 	move	y:span_sl0,x0
@@ -2897,6 +2944,10 @@ span_sl_low_store
 	asl	a
 	jsr	<span_div
 	move	a1,y:span_dldx
+	IF	FASTBUILD
+	rts
+span_left_steps
+	ENDIF
 
 	; Left-chain UV steps, Q8.8.  Middle vertex on the right: the left
 	; chain is the long edge and both half slots carry the same step.
@@ -3349,8 +3400,12 @@ ss_half_end
 ; A span's two header units.  R0 = pixel count, R6 = y << 8 | x.
 ; HIRES sends three: length - 1, (tint << 4 | level) << 9 | y, then x;
 ; R7 = y, R6 = x.
-; Clobbers A, X0 and X1; leaves B, Y0 and Y1 alone.
+; Clobbers A, X0 and X1, also R6 on the packed path. Keeps B, Y0 and Y1.
 ss_header
+	IF	FASTBUILD
+	; R3 still points to this listed id. Older hosts never set bit 13.
+	jset	#13,x:(r3),ss_short_header
+	ENDIF
 	IF	HIRES
 	move	r0,a
 	move	#>1,x1
@@ -3395,6 +3450,69 @@ ss_header_wait2
 	jclr	#m_tde,x:m_sr,ss_header_wait2
 	movep	a0,x:m_tx
 	rts
+
+	IF	FASTBUILD
+; OPTIMIZATION.md 2.8g. Two 16-bit units for spans of 1..128 pixels:
+;   bank<<9 | (length-1)<<2 | position>>16, then position & $ffff.
+; A longer span prefixes $8000 | (length-1) and zeros the length field.
+; R0 (the DO count), B and Y0/Y1 must survive, as for ss_header above.
+ss_short_header
+	; Absolute pixel index y*SCREEN_WIDTH+x shifted to the SSI register's top bits.
+	move	r7,x0
+	move	#>SCREEN_WIDTH*128,x1	; fractional MPY doubles the product
+	mpy	x0,x1,a	r6,x0
+	move	#>$80,x1
+	mac	x0,x1,a
+	move	a0,y:ss_position
+	move	a1,r6
+	move	r0,a
+	move	#>1,x1
+	sub	x1,a
+	move	#>127,x1
+	cmp	x1,a
+	jle	<ss_len_ok
+	move	#>$8000,x1
+	add	x1,a
+	move	a1,x0
+	move	#>$80,x1
+	mpy	x1,x0,a
+ss_short_wait0
+	jclr	#m_tde,x:m_sr,ss_short_wait0
+	movep	a0,x:m_tx
+	clr	a
+ss_len_ok
+	asl	a
+	asl	a	r6,x1
+	add	x1,a
+	move	a1,r6
+	move	y:<ss_lvl,a
+	tst	a
+	jpl	<ss_short_level_low
+	clr	a
+ss_short_level_low
+	move	#>$0fff,x1
+	cmp	x1,a
+	jle	<ss_short_level_high
+	tfr	x1,a
+ss_short_level_high
+	move	#>$0f00,x1
+	and	x1,a	y:<ss_tint,x1	; level << 8
+	add	x1,a
+	asl	a		; (tint << 4 | level) << 9
+	move	r6,x1
+	add	x1,a		; length and two high address bits
+	move	a1,x0
+	move	#>$80,x1
+	mpy	x1,x0,a		; aligned to the transmitter's top sixteen bits
+ss_short_wait1
+	jclr	#m_tde,x:m_sr,ss_short_wait1
+	movep	a0,x:m_tx
+	move	y:ss_position,a0
+ss_short_wait2
+	jclr	#m_tde,x:m_sr,ss_short_wait2
+	movep	a0,x:m_tx
+	rts
+	ENDIF
 
 ; Left edge off screen: the span starts at column zero and U/V advance by
 ; the clipped distance as well as by the prestep.
@@ -3593,7 +3711,11 @@ order_keys_end
 order_keys_done
 	move	y:<project_temp_x,x0
 	move	x0,y:<triangles_processed
+	IF	FASTBUILD
+	move	#$800001,x0		; bit 0 offers the bit-13 packed header
+	ELSE
 	move	#$800000,x0
+	ENDIF
 	jsr	<send_word
 	jmp	<main_loop
 	ENDIF
@@ -4237,6 +4359,10 @@ prepass_load_triangle
 	add	x0,a
 	move	a1,r2
 	nop
+	IF	FASTBUILD
+	; ORDERED has no kill sweep and never consumes the occluder bit.
+	jmp	<prepass_unpack_indices
+	ELSE
 	jsr	<prepass_unpack_indices
 	clr	a
 	jclr	#TRI_OCCLUDER_BIT,x1,prepass_load_not_occluder
@@ -4247,6 +4373,7 @@ prepass_load_not_occluder
 prepass_load_done
 	move	a1,y:<prepass_occl_mode
 	rts
+	ENDIF
 
 ; Convert triangle_count (a global triangle number) to a kill-word pointer
 ; and one-hot bit, in constant time.  The old repeated-subtraction walk paid
@@ -5208,6 +5335,9 @@ ss_rows equ corner_levels+1
 ss_y equ corner_levels+2
 ss_dv equ project_temp_y  ; dv/dx << 8
 ss_tint equ project_temp_z  ; (tint << 12) - 1
+	IF	FASTBUILD
+ss_position equ tri_dx01 ; XY-only BUILD has no live area deltas
+	ENDIF
 ss_clip equ prepass_cnt_lo
 ss_tmp equ prepass_cnt_lo+1
 	ENDIF

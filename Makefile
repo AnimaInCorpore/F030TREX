@@ -13,10 +13,13 @@ MODEL_DIR=./TREX/model
 #   MODEL_SPAN_LIMIT=512   y:span_size_limit, twice the screen area in pixels
 #                          above which a marked triangle keeps its record
 #                          (8388607, i.e. off, if unset)
+#   MODEL_PACE_TICKS=40    200 Hz ticks a sample in the paced viewing builds,
+#                          200 / the scene's samples a second (50, 4/s, if unset)
+#   MODEL_PACE_NOSKIP=1    never skip a sample: a late frame moves the clock
 -include $(MODEL_DIR)/stream.mk
-VASM_MODEL=-I$(MODEL_DIR) -I$(MODEL_TEXTURES) $(if $(MODEL_SPAN_SHARE),-DSPAN_STREAM_SHARE=$(MODEL_SPAN_SHARE))
+VASM_MODEL=-I$(MODEL_DIR) -I$(MODEL_TEXTURES) $(if $(MODEL_SPAN_SHARE),-DSPAN_STREAM_SHARE=$(MODEL_SPAN_SHARE)) $(if $(MODEL_PACE_TICKS),-DPACE_TICKS=$(MODEL_PACE_TICKS)) $(if $(MODEL_PACE_NOSKIP),-DPACE_NO_SKIP)
 SPAN_SIZE_LIMIT=$(if $(MODEL_SPAN_LIMIT),$(MODEL_SPAN_LIMIT),8388607)
-MODEL_KEY=$(if $(MODEL_TAG),$(MODEL_TAG),trex)$(if $(MODEL_SPAN_SHARE),-s$(MODEL_SPAN_SHARE))
+MODEL_KEY=$(if $(MODEL_TAG),$(MODEL_TAG),trex)$(if $(MODEL_SPAN_SHARE),-s$(MODEL_SPAN_SHARE))$(if $(MODEL_PACE_TICKS),-p$(MODEL_PACE_TICKS))$(if $(MODEL_PACE_NOSKIP),-ns)
 # Names the DSP image of a non-T-Rex model; it carries the sizes, so a re-exported
 # model with other counts gets a fresh dspconf.inc and image.  A size limit
 # from stream.mk is part of the image too, so it is part of the name.
@@ -678,6 +681,10 @@ trex_m68030_hires_fbseq: create_dirs $(VASM) $(VLINK) ./TREX/m68030/trex_hires_f
 # probe that gates the band restore.  They load TREXBGND.LOD and no other
 # image: the HIRES=1 image without the depth cue (NOFOG=1).
 BACKDROP_BIN=$(MODEL_TEXTURES)/backdrop_640x400.bin
+# Texture pages revised for the trail (tools/make_trail_textures.py,
+# OPTIMIZATION.md 6.6m): a model directory's trail/ is searched before the
+# model's own pages, in the backdrop builds only.
+BACKDROP_PAGES=$(addprefix -I,$(wildcard $(MODEL_DIR)/trail))
 BACKDROP_LOD=./TREX/dsp/build/trex_dsp-00001101sin$(MODEL_ID)-$(DSPSRC_ID).lod
 .PHONY: trex_m68030_hires_backdrop trex_m68030_hires_backdrop_run trex_m68030_hires_backdrop_fbseq backdrop trex_dsp_backdrop
 trex_dsp_backdrop: create_dirs
@@ -699,7 +706,8 @@ BACKDROP_SCENE=./TREX/scene/trex_trail.blend
 BACKDROP_SEED=./blender/seed
 BACKDROP_ASSETS=$(BACKDROP_BIN) $(MODEL_DIR)/backdrop_path.bin $(MODEL_DIR)/backdrop_shadow.bin \
 	$(MODEL_DIR)/backdrop_poses.bin $(MODEL_DIR)/backdrop_targets.bin \
-	$(MODEL_DIR)/backdrop_lights.inc $(MODEL_DIR)/backdrop_ramp.inc $(MODEL_DIR)/backdrop_gestures.inc
+	$(MODEL_DIR)/backdrop_lights.inc $(MODEL_DIR)/backdrop_ramp.inc $(MODEL_DIR)/backdrop_gestures.inc \
+	$(wildcard $(MODEL_DIR)/trail/*.tim)
 backdrop:
 	$(BLENDER) -b $(BACKDROP_SCENE) --python ./tools/blender_export_falcon.py -- ./TREX/model $(BACKDROP_BIN)
 
@@ -747,7 +755,9 @@ blender_pillow:
 blender_seed:
 	mkdir -p $(BACKDROP_SEED)
 	python3 ./tools/make_backdrop.py ./TREX/textures/jungle_eye_level.png $(BACKDROP_SEED)/backdrop_640x400.bin --trail-camera
+	$(BLENDER) -b --factory-startup --python-exit-code 1 --python ./tools/blender_skin_weights.py
 	python3 ./tools/make_backdrop_path.py $(BACKDROP_SEED)/backdrop_path.bin $(BACKDROP_SEED)/backdrop_shadow.bin $(BACKDROP_SEED)/backdrop_poses.bin
+	python3 ./tools/make_trail_textures.py
 	python3 ./tools/blender_seed_data.py $(BACKDROP_SEED) $(BACKDROP_SEED)/data
 	$(BLENDER) -b --factory-startup --python ./tools/blender_build_scene.py -- $(BACKDROP_SEED)/data ./TREX/scene
 	$(BLENDER) -b ./TREX/scene/trex_trail.blend --python ./tools/blender_natural_motion.py -- $(abspath $(BACKDROP_SEED))/trex_trail.blend
@@ -758,7 +768,7 @@ trex_m68030_hires_backdrop_run: create_dirs $(VASM) $(VLINK) ./TREX/m68030/trex_
 trex_m68030_hires_backdrop_fbseq: create_dirs $(VASM) $(VLINK) ./TREX/m68030/trex_hires_bg_fbseq.tos trex_dsp_backdrop
 
 ./TREX/m68030/build/trex_hires_bg.o: ./TREX/m68030/trex_m68030.s ./src/gemdos.s ./src/xbios.s $(TREX_MESH_DEPS) ./TREX/model/trex_animation.bin $(BACKDROP_ASSETS)
-	$(VASM) $(VASM_MODEL) ./TREX/m68030/trex_m68030.s -quiet -Felf -m68030 -DTREX_HIRES -DTREX_DELTA_DSP -DTREX_BACKDROP -o $@ -L ./TREX/m68030/build/trex_hires_bg.lst
+	$(VASM) $(BACKDROP_PAGES) $(VASM_MODEL) ./TREX/m68030/trex_m68030.s -quiet -Felf -m68030 -DTREX_HIRES -DTREX_DELTA_DSP -DTREX_BACKDROP -o $@ -L ./TREX/m68030/build/trex_hires_bg.lst
 
 # Three-access probe (OPTIMIZATION.md 3.18): the measured trail build plus a
 # stream consumer that reads pre-shaded 16-bit texels.  Diagnostic only; the
@@ -767,16 +777,16 @@ trex_m68030_hires_backdrop_fbseq: create_dirs $(VASM) $(VLINK) ./TREX/m68030/tre
 trex_m68030_hires_backdrop_direct: create_dirs $(VASM) $(VLINK) ./TREX/m68030/trex_hires_bg_direct.tos trex_dsp_backdrop
 
 ./TREX/m68030/build/trex_hires_bg_direct.o: ./TREX/m68030/trex_m68030.s ./src/gemdos.s ./src/xbios.s $(TREX_MESH_DEPS) ./TREX/model/trex_animation.bin $(BACKDROP_ASSETS)
-	$(VASM) $(VASM_MODEL) ./TREX/m68030/trex_m68030.s -quiet -Felf -m68030 -DTREX_HIRES -DTREX_DELTA_DSP -DTREX_BACKDROP -DTREX_DIRECT_PROBE -o $@ -L ./TREX/m68030/build/trex_hires_bg_direct.lst
+	$(VASM) $(BACKDROP_PAGES) $(VASM_MODEL) ./TREX/m68030/trex_m68030.s -quiet -Felf -m68030 -DTREX_HIRES -DTREX_DELTA_DSP -DTREX_BACKDROP -DTREX_DIRECT_PROBE -o $@ -L ./TREX/m68030/build/trex_hires_bg_direct.lst
 
 ./TREX/m68030/trex_hires_bg_direct.tos: ./TREX/m68030/build/trex_hires_bg_direct.o ./TREX/m68030/build/ssi_dma4.o
 	$(VLINK) $^ -tos-fastload -b ataritos -s -e start -o $@
 
 ./TREX/m68030/build/trex_hires_bg_run.o: ./TREX/m68030/trex_m68030.s ./src/gemdos.s ./src/xbios.s $(TREX_MESH_DEPS) ./TREX/model/trex_animation.bin $(BACKDROP_ASSETS)
-	$(VASM) $(VASM_MODEL) ./TREX/m68030/trex_m68030.s -quiet -Felf -m68030 -DTREX_HIRES -DTREX_DELTA_DSP -DTREX_BACKDROP -DTREX_RUN -o $@ -L ./TREX/m68030/build/trex_hires_bg_run.lst
+	$(VASM) $(BACKDROP_PAGES) $(VASM_MODEL) ./TREX/m68030/trex_m68030.s -quiet -Felf -m68030 -DTREX_HIRES -DTREX_DELTA_DSP -DTREX_BACKDROP -DTREX_RUN -o $@ -L ./TREX/m68030/build/trex_hires_bg_run.lst
 
 ./TREX/m68030/build/trex_hires_bg_fbseq.o: ./TREX/m68030/trex_m68030.s ./src/gemdos.s ./src/xbios.s $(TREX_MESH_DEPS) ./TREX/model/trex_animation.bin $(BACKDROP_ASSETS)
-	$(VASM) $(VASM_MODEL) ./TREX/m68030/trex_m68030.s -quiet -Felf -m68030 -DTREX_HIRES -DTREX_FB_SEQUENCE -DTREX_BACKDROP -o $@ -L ./TREX/m68030/build/trex_hires_bg_fbseq.lst
+	$(VASM) $(BACKDROP_PAGES) $(VASM_MODEL) ./TREX/m68030/trex_m68030.s -quiet -Felf -m68030 -DTREX_HIRES -DTREX_FB_SEQUENCE -DTREX_BACKDROP -o $@ -L ./TREX/m68030/build/trex_hires_bg_fbseq.lst
 
 ./TREX/m68030/trex_hires_bg.tos ./TREX/m68030/trex_hires_bg_run.tos ./TREX/m68030/trex_hires_bg_fbseq.tos: ./TREX/m68030/%.tos: ./TREX/m68030/build/%.o ./TREX/m68030/build/ssi_dma4.o
 	$(VLINK) $^ -tos-fastload -b ataritos -s -e start -o $@
@@ -795,10 +805,10 @@ trex_m68030_lores_backdrop: create_dirs $(VASM) $(VLINK) ./TREX/m68030/trex_lore
 trex_m68030_lores_backdrop_run: create_dirs $(VASM) $(VLINK) ./TREX/m68030/trex_lores_bg_run.tos trex_dsp_backdrop_lores
 
 ./TREX/m68030/build/trex_lores_bg.o: ./TREX/m68030/trex_m68030.s ./src/gemdos.s ./src/xbios.s $(TREX_MESH_DEPS) ./TREX/model/trex_animation.bin $(BACKDROP_LORES_ASSETS)
-	$(VASM) $(VASM_MODEL) ./TREX/m68030/trex_m68030.s -quiet -Felf -m68030 -DTREX_HIRES -DTREX_LORES -DTREX_DELTA_DSP -DTREX_BACKDROP -o $@ -L ./TREX/m68030/build/trex_lores_bg.lst
+	$(VASM) $(BACKDROP_PAGES) $(VASM_MODEL) ./TREX/m68030/trex_m68030.s -quiet -Felf -m68030 -DTREX_HIRES -DTREX_LORES -DTREX_DELTA_DSP -DTREX_BACKDROP -o $@ -L ./TREX/m68030/build/trex_lores_bg.lst
 
 ./TREX/m68030/build/trex_lores_bg_run.o: ./TREX/m68030/trex_m68030.s ./src/gemdos.s ./src/xbios.s $(TREX_MESH_DEPS) ./TREX/model/trex_animation.bin $(BACKDROP_LORES_ASSETS)
-	$(VASM) $(VASM_MODEL) ./TREX/m68030/trex_m68030.s -quiet -Felf -m68030 -DTREX_HIRES -DTREX_LORES -DTREX_DELTA_DSP -DTREX_BACKDROP -DTREX_RUN -o $@ -L ./TREX/m68030/build/trex_lores_bg_run.lst
+	$(VASM) $(BACKDROP_PAGES) $(VASM_MODEL) ./TREX/m68030/trex_m68030.s -quiet -Felf -m68030 -DTREX_HIRES -DTREX_LORES -DTREX_DELTA_DSP -DTREX_BACKDROP -DTREX_RUN -o $@ -L ./TREX/m68030/build/trex_lores_bg_run.lst
 
 ./TREX/m68030/trex_lores_bg.tos ./TREX/m68030/trex_lores_bg_run.tos: ./TREX/m68030/%.tos: ./TREX/m68030/build/%.o ./TREX/m68030/build/ssi_dma4.o
 	$(VLINK) $^ -tos-fastload -b ataritos -s -e start -o $@
