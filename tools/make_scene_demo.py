@@ -133,6 +133,9 @@ class Scene:
         self.lights = 0                 # lit texels for so many light levels, each: a page's
                                         # colour tables follow the triangles' one
         self.most = 0                   # pixels in a picture, so far
+        self.stream = 0                 # bytes a picture streams, about
+        self.steps = None               # how long each picture stays, in blanks of 1/50 s, if
+                                        # not all the same: a heavy one gets the time it takes
         self.sets = []
         self.new_set()
 
@@ -298,7 +301,7 @@ class Scene:
 
     def covered(self, f):
         """The pixels ps1_dsp.asm draws in picture f: its arithmetic, to the bit."""
-        x, y, bad, at = (np.zeros(self.vertex_count, np.int64) for _ in range(4))
+        x, y, deep, bad = (np.zeros(self.vertex_count, np.int64) for _ in range(4))
         at = 0
         for m, rest, count in zip(f["matrices"], self.rest, self.counts):
             v = np.asarray(f["pose"][1] if rest is None else rest, np.int64) << 9
@@ -314,16 +317,16 @@ class Scene:
             no |= (np.abs(sx) >= 1024 << 24) | (np.abs(sy) >= 1024)
             wide = self.width > 256
             x[at:at + count] = (sx >> 24) * (4096 if wide else 1638) + 4095 - 2048
-            y[at:at + count], bad[at:at + count] = sy, no
+            y[at:at + count], bad[at:at + count], deep[at:at + count] = sy, no, vz
             at += count
         t = np.array(self.tri)
         t = t[~(bad[t] > 0).any(1)]
-        tx, ty = x[t], y[t]
+        tx, ty, far = x[t], y[t], deep[t].sum(1)
         t = (tx[:, 1] - tx[:, 0]) * (ty[:, 2] - ty[:, 0]) > (tx[:, 2] - tx[:, 0]) * (ty[:, 1] - ty[:, 0])
         t &= (tx.max(1) >= 0) & (tx.min(1) < self.width * 4096) & (tx.min(1) >> 12 != tx.max(1) >> 12)
         order = np.argsort(ty, 1, kind="stable")
         t &= (ty.max(1) > 0) & (ty.min(1) < self.height) & (ty.max(1) > ty.min(1))
-        tx, ty, order = np.take_along_axis(tx, order, 1)[t], np.take_along_axis(ty, order, 1)[t], order[t]
+        tx, ty, order, far = np.take_along_axis(tx, order, 1)[t], np.take_along_axis(ty, order, 1)[t], order[t], far[t]
         left = (order[:, 1] - order[:, 0]) % 3 == 2         # an odd order: the middle corner is on the left
         (x0, x1, x2), (y0, y1, y2) = tx.T, ty.T
 
@@ -345,7 +348,16 @@ class Scene:
         edge = np.zeros((self.height, self.width + 1), int)
         np.add.at(edge, (line[ok], a[ok]), 1)
         np.add.at(edge, (line[ok], b[ok]), -1)
-        return edge.cumsum(1)[:, :-1] > 0
+        cover = edge.cumsum(1)[:, :-1] > 0
+        if cover.mean() > .5:           # a full stream: count its spans, the farthest triangles first
+            own, first = -np.ones(cover.size, np.int32), np.argsort(-far[k[ok]], kind="stable")
+            row = line[ok] * self.width
+            for p, q, n in zip((row + a[ok])[first].tolist(), (row + b[ok])[first].tolist(), k[ok][first].tolist()):
+                own[p:q] = n
+            own = np.pad(own.reshape(cover.shape), ((0, 0), (1, 0)), constant_values=-1)
+            spans = ((own[:, 1:] != own[:, :-1]) & (own[:, 1:] >= 0)).sum()
+            self.stream = max(self.stream, int(2 * cover.sum() + 2.75 * spans + 4.7 * (len(np.unique(own)) - 1)))
+        return cover
 
     def cells(self, f):
         """What picture f does to its page, a bit per CELL: first where anything
@@ -588,12 +600,17 @@ class Scene:
                         store("cells", None, f["cells"])]
             records += f["at"]
         o.add("PD_FRAME", "L", records)
+        if self.steps is not None:
+            if len(self.steps) != len(self.frames):
+                fail("%d pictures, but %d steps" % (len(self.frames), len(self.steps)))
+            o.add("PD_STEPS", "H", [round(n * 200 / 50 * 256) for n in self.steps])
         points = live or any(len(f["behind"]) or len(f["front"]) for f in self.frames)
         more = live(o, raw) if live else []
-        # A picture's stream: two bytes a pixel, and more for every span and triangle.
+        # A picture's stream: two bytes a pixel, and more for every span and triangle
+        # (measured: 2.3 to 2.7, and 4.2 to 4.6).  Too small a buffer hangs the program.
         # The program doubles this for wide films.
         stream = 64
-        while self.most * 2.3 + 8192 > stream * 1024 * (1 + wide):
+        while max(self.most * 2.3 + 8192, self.stream + 2048) > stream * 1024 * (1 + wide):
             stream *= 2
         o.write(out / "scene.bin", out / "scene.i",
                 [("WIDTH", self.width), ("HEIGHT", self.height), ("OBJECTS", len(self.counts)),

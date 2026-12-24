@@ -1,7 +1,8 @@
 ; -----------------------------------------------------------------------------
 ; Scenes of tools/make_scene_demo.py for ps1_demo.s (OPTIMIZATION.md 1.6)
 ;
-; A film of SAMPLES pictures in a loop, STEP_TIME apart.  PD_FRAME has a record
+; A film of SAMPLES pictures in a loop, STEP_TIME apart, or each as long as
+; PD_STEPS says.  PD_FRAME has a record
 ; per picture: offsets in the scene's data, 0 = none.  If LIVE chase.s makes the
 ; records instead, one ahead of the picture that the DSP is at.
 ; -----------------------------------------------------------------------------
@@ -46,13 +47,21 @@ engine_start
 	rts
 
 engine_step
+	ifnd	PD_STEPS
 	add.l	#STEP_TIME,due
+	endc
 	move.w	step,d0
 	addq.w	#1,d0
 	cmpi.w	#SAMPLES,d0
 	blo.s	.lap
 	moveq	#0,d0
 .lap	move.w	d0,step
+	ifd	PD_STEPS			; each picture has its own time
+	lea	data+PD_STEPS,a0
+	moveq	#0,d1
+	move.w	(a0,d0.w*2),d1
+	add.l	d1,due
+	endc
 	tst.b	keys+1				; Esc
 	beq.s	.stay
 	st	quit

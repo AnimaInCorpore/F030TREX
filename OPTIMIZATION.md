@@ -357,7 +357,7 @@ real pacing and logs each picture's step and blank.
 
 `SCENE` turns the programs of 1.5 into a player: for prepared films, a loop of
 pictures a fixed time apart, or (`LIVE`) for a scene that the 68030 makes up as it
-goes. All of them but `frost` and `keep` use local game data, so programs and tables stay out of
+goes. All of them but `frost`, `keep` and `church` use local game data, so programs and tables stay out of
 the repository (`blender/films/`).
 
 | `make FILM=... film` | Picture | Content |
@@ -370,6 +370,7 @@ the repository (`blender/films/`).
 | `frost` | 256x136 | Frostline: gliders attack two walking ice-drilling rigs, endless, never the same twice; all of it made in this repository |
 | `keep` | 256x200 | Gloamkeep: a run through a castle's seven rooms, 24 s, every pixel from a polygon; a benchmark, made in this repository |
 | `keep_lit` | 256x200 | the same with light and shadows painted into the textures; needs 14 MiB |
+| `church` | 256x176 | Sunfall Minster: a slow flight through a church with coloured windows, 46 s, light from traced rays; needs 14 MiB, made in this repository |
 
 | Part | File |
 |---|---|
@@ -382,9 +383,10 @@ the repository (`blender/films/`).
 | The chase: tables; the same model in Python | [`tools/make_chase_film.py`](tools/make_chase_film.py), [`tools/chase_model.py`](tools/chase_model.py) |
 | Frostline: tables and landscape; the model; machines and their page | [`tools/make_frost_film.py`](tools/make_frost_film.py), [`tools/frost_model.py`](tools/frost_model.py), [`tools/frost_meshes.py`](tools/frost_meshes.py) |
 | Gloamkeep: rooms, textures, light, route, tiles | [`tools/make_keep_film.py`](tools/make_keep_film.py) |
+| Sunfall Minster: mesh, glass, flight, tiles, timing; its light | [`tools/make_church_film.py`](tools/make_church_film.py), [`tools/bake_light.py`](tools/bake_light.py) |
 | Sizes for the DSP program | `model.inc`; the T-Rex's is [`TREX/ps1/model.inc`](TREX/ps1/model.inc) |
 
-**Measured** in cycle-exact Hatari as a stock machine: 16 MHz, 4 MiB (`chase_hires`, `keep_lit`: 14), RGB, Videl
+**Measured** in cycle-exact Hatari as a stock machine: 16 MHz, 4 MiB (`chase_hires`, `keep_lit`, `church`: 14), RGB, Videl
 contention ([raw figures](docs/performance/films-2026-12-24.json)). No physical
 Falcon. "Unpaced" shows every picture as soon as it is ready; "DSP alone" is the
 mean of sampled pictures in the simulator rig.
@@ -399,6 +401,7 @@ mean of sampled pictures in the simulator rig.
 | `chase_hires` | 2,246, about 450 drawn | 81.7 ms, 12.2 FPS; 74.6 without the cuts | 270 | 8.2 | 22.4 | 11.5 | 36.9 | 62.1 to 70.7 | 10 a second |
 | `keep` | 958 to 1,638 a room, 227 drawn | 150.2 ms, 6.7 FPS | 187 | 7.9 | 1.5 | | 140.6 | 142.5 | 6.24 a second |
 | `keep_lit` | 952 to 1,630 a room, 224 drawn | 146.0 ms, 6.8 FPS | 182 | 7.9 | 1.5 | | 136.4 | 140.7 | 6.23 a second |
+| `church` | 289 to 1,344 a stretch, 478 drawn | 163.3 ms, 6.1 FPS | 233 | 9.0 | 2.8 | | 151.3 | 161 | 5.8 a second |
 
 The older renderer takes 322 ms for the lone walker and 448 ms for both at 640x400
 (2.8h). That is not an A/B: its picture is larger and lit at run time. The slowest
@@ -638,6 +641,37 @@ and 140.7 ms (25 pictures of the simulator rig), so the faster texels save littl
 paced programs 273 of 287 (`keep`) and 199 of 211 (`keep_lit`) pictures stay exactly eight
 blanks. 24 and 16 of the 148 take longer than the 160 ms of a step.
 
+#### Sunfall Minster (`church`, 14 MiB)
+
+A closed flight of 46 s through one church of 5,844 vertices and 7,302 triangles at its finest. At
+most 1,544 and 1,344 of them are on the DSP at a time. Mesh, glass, textures and light
+are computed by the tools; there is no backdrop. New against Gloamkeep:
+
+- **Stretches instead of rooms.** Everything can be seen from everywhere, so the flight is cut
+  into 14 stretches, each a set (`SETS`) of what shows there. Arches, piers, pews, chandeliers
+  and pipes exist in a fine and a plain version, chosen by their distance, and so do their textures.
+- **Light from traced rays** (`bake_light.py`), painted into the texels: the sun, followed back
+  through the coloured glass; the sky in the windows, lamps and candles, with soft shadows; four bounces.
+  Computed on the PC in linear light, on 8 cm cells. It costs the Falcon
+  nothing but memory: 4,018 pieces, 10.2 MB of texels.
+- **Every picture has its own duration** (`Scene.steps`, table `PD_STEPS`, `engine_step`). Pictures
+  take 119 to 233 ms, and a fixed step would have to fit the slowest. The tool estimates each
+  picture from its spans and triangles, places the pictures so that the camera's speed stays constant,
+  and gives each the 6 to 11 blanks it needs. A film without `Scene.steps` is assembled as before.
+- **Spans set the pace.** Every picture has the same 45,056 pixels, but 5,400 to 14,500 spans.
+  Fitted to Hatari's times: 0.0066 ms a span, 0.022 ms a triangle and 94 ms
+  a picture. It is a cost model with an error of 5 ms, not a profile. The DSP alone needs 161 ms, as long as
+  the whole picture, so here too it is the DSP and its link that limit.
+- **The stream buffer is sized by spans** (`Scene.covered`). 2.3 bytes a pixel, the older rule, gave
+  128 KB. Picture 21 streamed 130, and the program hung without a message.
+- **Flat things hide what lies under them.** A step's top goes on only as far as the next step
+  does not cover it: with whole slabs, up to 807 pixels of the hidden part were sorted before the upper one.
+  Walls likewise end where a vault begins. At most 178 pixels of a picture are left in the wrong order; none is missing.
+
+**Checked:** all 268 pictures equal the simulator rig's in every pixel. In the recording of a lap
+every picture appears within three blanks of its planned time, 5.8 a second on average. 14.3 MB of tables did not start on 14 MiB,
+12.0 MB did.
+
 #### Limits and checks
 
 **Limits**, checked by `Scene.check()` and `write()`: 3 T + 4 V words below X:$3EA9
@@ -646,7 +680,7 @@ from X:$0800 (`WIDE`: $0C00), at most 1,999 triangles at 312 rows, and depth wit
 puts a hidden object 30,000 behind the camera. The DSP program ends at P:$06EA,
 `WIDE` P:$070A, `LIVE` P:$0720, both P:$0743, of $07A9. The film player's stream buffers
 have 64 KB (`WIDE`: 128) unless the tool sees that the fullest picture needs more (`STREAM_KB`,
-`keep`: 128): too small a buffer hangs the program.
+`keep`: 128, `church`: 256): too small a buffer hangs the program.
 
 **Checked:** 200 pictures of `hoth`, 60 of `hoth_hires` and 100 of `destroyer`, dumped in
 Hatari, equal the DSP program's pictures in the simulator rig in every pixel, and
@@ -666,7 +700,7 @@ joints. The larger leg texture shows more and costs nothing.
 two walkers at 256x176 **67.9 ms / 14.7 FPS**, one at 640x312 **113.8 ms / 8.8
 FPS**, a Star Destroyer at 640x256 **106.3 ms / 9.4 FPS**, the endless asteroid chase
 at 256x136 **40.1 ms / 24.9 FPS**, the endless battle on the ice at the same size
-**52.0 ms / 19.2 FPS**, all unpaced.
+**52.0 ms / 19.2 FPS**, a church at 256x176, every pixel a polygon, **163.3 ms / 6.1 FPS**, all unpaced.
 
 **Release (2026-12-23), section 1.5.** The PS1 demo at 256x240, 330 steps on
 Hatari `862b3eb6…`: **93.9 ms / 10.65 FPS** with music, **93.2 ms / 10.73 FPS**

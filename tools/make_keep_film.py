@@ -621,7 +621,7 @@ def depth_of(q, own):
 
 
 BEND = 5.
-SHARP = (3.2, 8.) if LIT else (6.5, 1e9)    # metres up to which a texture has all its detail, and half
+SHARP = (3.2, 8.) if LIT else (6.5, 2e9)    # metres up to which a texture has all its detail, and half
 TEXTURES = textures()
 METRES = {k: m for k, (_, m) in TEXTURES.items()}
 
@@ -760,7 +760,7 @@ def main(out, rate=7.142857, sheet=None):
                 for (t, near), corners in zip(those, index):
                     base = np.floor(t.uv.min(0) + 1e-6)
                     less = 0 if (t.uv.max(0) - base <= 1.001).all() and near < SHARP[0] else 1 if near < SHARP[1] else 2
-                    if near > 1e8:              # never seen from here
+                    if LIT and near > 1e8:      # never seen from here: a corner of one is enough
                         base, corners_uv = base * 0, np.zeros((4, 2))
                     else:
                         corners_uv = t.uv - base

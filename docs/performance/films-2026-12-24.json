@@ -444,6 +444,47 @@
    "paced_mean_a_second": 6.23,
    "pictures_compared": 148,
    "different_pixels": 0
+  },
+  "church": {
+   "size": "256x176",
+   "memory_mb": 14,
+   "triangles": 1344,
+   "vertices": 1544,
+   "objects": 6,
+   "sets": 14,
+   "pictures": 268,
+   "tables_sha256": "4c97c7a42e238420d5964ec6dd0773592cd8657fdd706f468befb06d0a52ec0c",
+   "program_sha256": "f1d83a1220ad4a32b0efb5995c7ad7e1dcf07711b4aa94a489a5452d32d2fedb",
+   "unpaced": {
+    "pictures": 268,
+    "ms": 163.3,
+    "slowest_ms": 233,
+    "fastest_ms": 119,
+    "stages_ms": {
+     "motion": 0.1,
+     "upload": 9.0,
+     "clear": 2.8,
+     "model": 0,
+     "draw": 151.3,
+     "rest": 0.1
+    }
+   },
+   "dsp": {
+    "picture_ms": 161,
+    "slowest_ms": 215,
+    "pictures": 54
+   },
+   "paced": {
+    "6": 6,
+    "7": 70,
+    "8": 50,
+    "9": 67,
+    "10": 51,
+    "11": 24
+   },
+   "paced_mean_a_second": 5.82,
+   "pictures_compared": 268,
+   "different_pixels": 0
   }
  },
  "hires_steps": [
