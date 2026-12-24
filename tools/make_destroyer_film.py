@@ -19,12 +19,15 @@ glide.  So
   DSP's order by mean depth would let a far one hide a near one.
 """
 import math
+import os
 import sys
 from multiprocessing import Pool
 from pathlib import Path
 
-import numpy as np
-from PIL import Image
+for name in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS"):       # or numpy takes 4 GB in every process
+    os.environ.setdefault(name, "1")
+import numpy as np  # noqa: E402
+from PIL import Image  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from make_scene_demo import BUCKET, Scene, dither565, rgb565  # noqa: E402

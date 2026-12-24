@@ -68,7 +68,7 @@ the music, to put beside it. Without that file the demo is silent. It needs
 `make trex_ps1_bench` builds the measuring version.
 
 **The same demo with all of the original's 640 columns:** `make trex_release_hires`
-builds `TREXHI.TOS` (640x240, about 6 pictures a second in cycle-exact Hatari, for an
+builds `TREXHI.TOS` (640x240, about 7 pictures a second in cycle-exact Hatari, 6.3 with music, for an
 RGB monitor or a TV; 14 MB recommended, a 4 MB machine must have nothing else
 resident) and `TREXTOUR.TOS`, where the show goes on as a camera tour around the
 animal, two minutes in all. `TREX.SND` belongs beside them, too.
@@ -87,10 +87,10 @@ so neither models nor programs are in this repository. `FILM=frost` needs no gam
 *Frostline*, gliders attacking two walking ice-drilling rigs on a frozen sea, also endless
 and never the same twice (256 columns, 12.5 a second, 4 MB), is made entirely by the
 tools here. So is `FILM=keep`, a benchmark: a run through a castle's seven rooms, all of it
-textured polygons (256x200, 6.2 a second, 4 MB; `keep_lit` has smooth light and shadows
-and needs 14 MB). `FILM=church` is a slow flight through a church with coloured windows, its
-light computed by radiosity (256x176, 6.7 a second, 14 MB); `church_hires` shows it at 640x216
-in five minutes, also from behind the pillars (2.73 a second, 14 MB). Esc ends a film.
+textured polygons (256x200, 6.9 a second, 4 MB; `keep_lit` has smooth light and shadows,
+9.3 a second, and needs 14 MB). `FILM=church` is a slow flight through a church with coloured windows, its
+light computed by radiosity (256x176, 8.8 a second, 14 MB); `church_hires` shows it at 640x216
+in five minutes, also from behind the pillars (3.76 a second, 14 MB). Esc ends a film.
 [How they work](OPTIMIZATION.md#16-films-on-the-same-renderer-2026-12-24).
 
 **The release up to v1.3** is `make trex_release_old`. The rest of this file

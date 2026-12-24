@@ -17,7 +17,8 @@ F_LEVEL		equ	24			; distance in pixels and colour
 F_CELLS		equ	28			; F_LEVEL: colour table per triangle
 F_SIZE		equ	32			; F_CELLS: a bit per 8 x 4 pixels, first
 						; where anything is on the backdrop, then
-						; where the model hides all of it
+						; where the model hides all of it; if
+						; FILLED only this, a picture is everywhere
 CELL_BYTES	equ	CELL_ROWS*CELL_LONGS*4		; of either
 
 ; Colour table and texture page per triangle: offsets in the scene's data
@@ -217,12 +218,17 @@ clear_page
 	if	BLACK
 	moveq	#0,d2
 	endc
+	if	FILLED				; the last picture was everywhere
+	lea	data,a4
+	add.l	F_CELLS(a6),a4
+	else
 	lea	data,a1
 	move.l	a1,a5
 	add.l	F_CELLS(a4),a1
 	add.l	F_CELLS(a6),a5
 	if	LIVE=0
 	lea	CELL_BYTES(a5),a4
+	endc
 	endc
 	move.w	#CELL_ROWS-1,d7
 .cells	move.l	a0,a6
@@ -233,7 +239,9 @@ clear_page
 	else
 	move.l	(a4)+,d0
 	not.l	d0
+	if	FILLED=0
 	and.l	(a1)+,d0
+	endc
 	endc
 	beq.s	.done
 	move.l	a6,a2
@@ -511,5 +519,4 @@ draw_levels	ds.l	1			; of the one being drawn
 draw_table	ds.l	1			; triangle_table of its meshes
 dsp_set		ds.l	1			; the DSP's meshes
 	endc
-col_base	ds.w	1			; bytes from a row to column 0 of spans
 	text

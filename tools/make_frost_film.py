@@ -16,12 +16,15 @@ World: x left, y up, z ahead, where the rigs walk to.  The camera stands still i
 shot, so that the ice can be a painted backdrop too; shadows are flat dark shapes on it.
 """
 import math
+import os
 import sys
 from multiprocessing import Pool
 from pathlib import Path
 
-import numpy as np
-from PIL import Image
+for name in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS"):       # or numpy takes 4 GB in every process
+    os.environ.setdefault(name, "1")
+import numpy as np  # noqa: E402
+from PIL import Image  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import frost_meshes as meshes  # noqa: E402

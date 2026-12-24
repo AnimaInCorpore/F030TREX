@@ -372,72 +372,125 @@ driven through the original's own control channels. Both come from the same two
 sources: `HIRES` in `ps1_dsp.asm` means `SCREEN_W` 640 without `SCENE`
 ([`model640.inc`](TREX/ps1/model640.inc)), `-DHIRES` selects it in `ps1_demo.s`.
 
+The drawing loop is in a file of its own, [`draw640.s`](TREX/ps1/draw640.s).
+
 **Speed.** Hatari `a305097b`, cycle-exact, 16 MHz, Videl contention, RGB, TOS 4.02;
-steps 0 to 329, each shown ([raw figures](docs/performance/ps1-demo-hires-2026-12-24.json)).
+steps 0 to 329, each shown ([raw figures](docs/performance/ps1-demo-hires-steps-2026-12-24.json),
+[of the version before](docs/performance/ps1-demo-hires-2026-12-24.json)).
 Emulator only, no physical Falcon.
 
 | | ms/picture | FPS | Slowest | Clear | Music | Draw |
 |---|---:|---:|---:|---:|---:|---:|
-| 640x240 | 166.3 | 6.01 | 288 | 0.1 | - | 155.7 |
-| With music | 182.6 | 5.48 | 348 | 0.1 | 17.2 | 154.7 |
-| First version, without | 174.4 | 5.73 | 345 | 16.9 | - | 147 |
-| 256x240 on the same build | 93.2 | 10.73 | 145 | 5.6 | - | 77.2 |
+| 640x240 | 142.4 | 7.02 | 259 | 0.1 | - | 132.0 |
+| With music | 159.2 | 6.28 | 306 | 0.1 | 13.7 | 135.0 |
+| Version before | 166.3 | 6.01 | 288 | 0.1 | - | 155.7 |
+| Version before, with music | 182.6 | 5.48 | 348 | 0.1 | 17.2 | 154.7 |
+| First version, without music | 174.4 | 5.73 | 345 | 16.9 | - | 147 |
+| 256x240, with music | 93.8 | 10.66 | 148 | 6.5 | 6.7 | 70.3 |
 
-4 and 14 MiB give the same figures. The program needs 3,885,826 bytes, so on a
-4 MB Falcon it starts only without other resident programs. Music costs its full
-time here: the 68030 has none to spare, unlike at 256 columns.
-In real time, with music, a recording of `TREXTOUR.TOS` shows 563 pictures in 121 s,
-4.65 a second: its camera stays closer than the show's.
+4 and 14 MiB give the same figures. The program needs 3,624,202 bytes (3,885,826
+before), so on a 4 MB Falcon there is little room for resident programs.
 
-**What 640 columns cost.** A picture has 2.5 times the pixels. In 640x240 at 50 Hz
-the Videl also reads 2.5 times as much a line, and the drawing loop needs about
-47.5 clocks a pixel plus 112 a span instead of about 32 a pixel (fitted to
-measured pictures). Both chips are now about equally loaded: over steps 170 to 210
-the 68030 draws for 252 ms and the DSP makes it wait 1.5.
+| Steps | Picture before | Now | DSP alone now | With music now |
+|---|---:|---:|---:|---:|
+| 0-59 | 68 | 60 | 58 | 60 |
+| 60-109 | 106 | 89 | 87 | 89 |
+| 110-144 | 172 | 137 | 131 | 154 |
+| 145-169 | 262 | 231 | 190 | 266 |
+| 170-209 | 267 | 241 | 193 | 278 |
+| 210-244 | 237 | 191 | 188 | 214 |
+| 245-329 | 163 | 142 | 133 | 162 |
+
+(ms; "DSP alone" is the simulator rig at 68 clocks a unit, all 330 pictures.) From far away the
+DSP sets the pace and music costs nothing. In the close-ups (145 to 209) it is the
+68030, so music costs more than its average there: 35 to 37 ms a picture.
+In real time, with music, a recording of `TREXTOUR.TOS` shows 646 pictures in 121 s, 5.34 a second
+(563, 4.65 a second, before): its camera stays closer than the show's.
+
+**What made it faster:**
+
+- **The mask fits the model.** 240 rows of 27 words do not fit, so the first two versions
+  went through the list three times, for 80 rows each. But the model rarely
+  reaches over all columns. Now the mask has only the columns and rows that a vertex of this
+  picture or of the page's last one lies in, and as many rows at a time as fit in Y:$800 to
+  $11F8 (2,552 words; the depth buckets are there before). One pass is enough up to step 110
+  and mostly up to 145, close up it takes two. A second pass is a second look at every
+  triangle that reaches into it. A vertex the DSP rejects is put at the middle of the
+  picture, so that it does not widen the outline.
+- **Long runs in steps.** A run of more than 6 pixels (8 in pairs) is no longer sent texel by texel but as its
+  start and length (four units), after the triangle's steps (three units, once). The 68030
+  adds them up as the DSP did, bit for bit: `add.l` for U's fraction and V, `addx.b` for U.
+  V's step may be negative, then its carry into U's fraction is taken off beforehand.
+  A picture is 23,700 units on average instead of about 38,000 (111 pictures of both), at most 35,330.
+- **A short way for rows within one word.** In wide triangles two of three rows lie in one word of the
+  mask, and half of all are hidden. They no longer go through the loop over words, and U and V are only computed
+  for a row of which something shows. 135.7 to 129.3 ms for the DSP alone.
+- **Places instead of rows.** Rows and triangles start with (row * 640 + column) / 4 in one unit, which the
+  68030 turns into an address with one `lea`. See-through triangles have a code of their
+  own, so the table needs no flag, and only triangles, rows and fills look how far the DMA is.
+- **Music:** two samples a turn and both channels in one register, 15.1 to 13.7 ms. The rest is
+  the bus: each sample is written to eight words, as the ring has four tracks.
+
+Measured on the way, without music: mask and stream 166.3 to 144.6 ms, the short way to
+142.6. The 68030's loop alone, with the whole stream in memory, went from 155.0 to 144.6 ms
+over eight pictures.
+
+**What 640 columns cost.** A picture has 2.5 times the pixels, and in 640x240 at 50 Hz
+the Videl also reads 2.5 times as much a line.
 
 **What is different from 256 columns:**
 
-- **Three slices.** The coverage mask of 240 rows x 27 words does not fit. The
-  sorted list is walked three times for 80 rows each. A triangle that reaches into
-  the next slice stays in the list, the others leave it.
 - **Pixels in pairs.** Where neighbouring pixels of a large triangle are at most
   half a texel apart (|dU/dx| and |dV/dx|, no see-through texels), one texel, that of
   the pair's middle, serves both. `C_ODD` and `C_PAIR` are the entries of a second
   row of drawing code.
 - **The DSP clears.** It knows the free pixels when it is through with a slice and
-  sends those that the page's old picture had covered (`C_FILL | y`, column, count),
-  330 to 430 runs a picture. The page is not cleared before: 16.9 ms less.
+  sends those that the page's old picture had covered (`C_FILL`), so the page is not
+  cleared before: 16.9 ms less. For this it keeps the outline of each page's last picture
+  next to its bands (`KEPT`).
 - **Codes count words**, half the jump distance, to have room for these kinds in
-  one byte. `C_BASE` moves the column that the 8-bit x counts from, and `C_TRI` is
-  followed by one more unit with that column.
+  one byte.
 - **Program in X memory.** The new code does not fit below the mask. X:$2828 to
   $2A7B is P:$6828 to $6A7B, so it is loaded with the DSP program's own LOADX
-  after the start (`DI_HIGH`).
+  after the start (`DI_HIGH`). 2 words are free below $800 and 42 there.
+- **PICTURE answers with one word** instead of 60: the host does not need the bands.
 
-| Unit | Meaning (LOOP = 60) |
+| Unit | Meaning (LOOP = 30) |
 |---|---|
-| code \| x | 1 to 12 pixels, 60 - 5n |
-| 70 \| 0 | C_BASE: next unit = column |
-| 82 \| bank, 89 \| y | C_BANK, C_ROW |
-| 104 \| 0 | C_TRI: number * 8, y<<8 \| bank, column |
-| 106 \| y | C_FILL: column, count |
-| 108 \| x, 110 \| x | C_LONG2 (pairs), C_LONG: next unit = pixels |
-| 194 - 6p \| x, 250 - 7p \| x | p pairs after one pixel, p pairs |
+| 30 - 5n \| x | n = 1 to 6 pixels, a unit V<<8 \| U each |
+| 166 - 6p \| x, 194 - 7p \| x | C_ODD: p = 1 to 3 pairs after one pixel; C_PAIR: p = 1 to 4 pairs; a unit each |
+| 50 \| x | C_LONG: -2 * pixels, U's fraction << 8 \| U, V in Q8.8 |
+| 236 \| x | C_LONG2, the same in pairs: -2 * pairs, + 1 if a pixel comes first, which is the next unit then |
+| 139 \| u | C_STEP: steps for these, U's fraction << 8, V's in Q8.8 |
+| 39 \| bank, 115 \| 0 | C_BANK; C_ROW: place |
+| 104 \| bank, 203 \| bank | C_TRI, C_HOLES (may be see-through): number * 8, place |
+| 207 \| x | C_FILL: place, pixels |
+| 205 \| 0 | C_END |
+
+A place is (row * 640 + column) / 4. A span's x counts from it, and the next span is a row further down.
 
 **Validation.**
 
-- **Rig:** coverage against exact edges in 240 random views, many from close by:
-  apart from one view (34 pixels), at most a few pixels each at the edges, nothing
-  left over from an old picture, no stream breaks, longest 111,768 units of 163,840.
-  Six wire speeds give the same spans.
+- **Rig, against the version before:** every pixel belongs to the same triangle and
+  has the same light, and the fills are the same (111 pictures). 45,192 pixels in 202 of all 330 pictures show the texel
+  next to the one before, never one further off: a triangle that a slice cuts goes the way for wide ones, which rounds its
+  edge differently.
+- **An error this comparison found:** after a row over several mask words (`wl_wide`) R6 came back from `Y:savr6`, but
+  `wl_left` may have moved it since. 8,258 pixels in 15 pictures got wrong texels, too few to see at a glance. The first
+  build with steps had it. All figures here are from the repaired one, which is as fast.
+- **Rig, random views:** coverage against exact edges in 540, many from close by: at most a few pixels
+  each at the edges, nothing left over from an old picture, no stream breaks, longest 42,699 units
+  of 98,304. Six wire speeds give the same spans.
 - **Hatari:** all 330 pictures against the rig: 316 are identical, 14 differ in 1
   to 16 pixels by one light level. The 256-column version does the same (13 of
   330), so it is the rig's rounding.
-- **In real time:** 12 pictures out of a recording of the tour are those of their step
-  in the rig (10 exact, two differ in 2 and 3 pixels). The tour ends by itself, and
-  this program twice and then the 256-column one start in one session, at 4 and 14 MiB.
-- **Against the original's capture:** steps 130, 175 and 250 look the same side by
-  side. There is no measured difference as at 256 columns yet.
+- **In one session** the program, the program again, the 256-column one and this one start and run, at 4 and 14 MiB.
+- **The demo at 256 columns is untouched:** its DSP program and `TREX.TOS` are the same to the byte, and so are its 330
+  pictures.
+- **Against the original's capture:** checked side by side with the first version (steps 130, 175 and 250).
+  There is no measured difference as at 256 columns yet.
+
+**The films use the same two ideas** since the same day, with other codes: 1.6, "How the pixels travel".
 
 ### 1.6 Films on the same renderer (2026-12-24)
 
@@ -462,6 +515,7 @@ the repository (`blender/films/`).
 | Part | File |
 |---|---|
 | Playing a film, 68030 side | [`TREX/ps1/scene.s`](TREX/ps1/scene.s), included by `ps1_demo.s` |
+| Its drawing loop | [`TREX/ps1/draw_film.s`](TREX/ps1/draw_film.s), the same |
 | The endless chase, 68030 side | [`TREX/ps1/chase.s`](TREX/ps1/chase.s), included by `scene.s` |
 | Frostline, 68030 side | [`TREX/ps1/frost.s`](TREX/ps1/frost.s), the same |
 | What both share: steps ahead, records for the DSP, random numbers, vectors, matrices | [`TREX/ps1/live.s`](TREX/ps1/live.s), `live_macros.s`, `live_seen.s`, `live_matrix.s` |
@@ -474,22 +528,23 @@ the repository (`blender/films/`).
 | Sizes for the DSP program | `model.inc`; the T-Rex's is [`TREX/ps1/model.inc`](TREX/ps1/model.inc) |
 
 **Measured** in cycle-exact Hatari as a stock machine: 16 MHz, 4 MiB (`chase_hires`, `keep_lit`, `church`, `church_hires`: 14), RGB, Videl
-contention ([raw figures](docs/performance/films-2026-12-24.json)). No physical
+contention ([raw figures](docs/performance/films-steps-2026-12-24.json),
+[of the version before](docs/performance/films-2026-12-24.json)). No physical
 Falcon. "Unpaced" shows every picture as soon as it is ready; "DSP alone" is the
-mean of sampled pictures in the simulator rig.
+mean of all pictures in the simulator rig (`chase`, `chase_hires`, `frost`: of samples, with the version before).
 
-| | Triangles | Unpaced | Slowest | Upload | Clear | Model | Draw | DSP alone | Shown |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| `hoth` | 1,589 | 67.9 ms, 14.7 FPS | 81 | 13.0 | 9.6 | | 45.2 | 63.8 | 12.5 a second |
-| `hoth_hires` | 896 | 113.8 ms, 8.8 FPS | 248 | 8.1 | 34.8 | | 70.7 | 98.0 | 8.3 a second, 4 after a cut |
-| `destroyer` | 945 | 106.3 ms, 9.4 FPS | 224 | 4.8 | 12.5 | | 88.8 | 101.4 | 8.3 a second, 4 to 5 after a cut |
-| `chase` | 2,440, about 340 drawn | 40.1 ms, 24.9 FPS | 128 | 8.1 | 4.7 | 9.6 | 17.3 | 33.4 to 39.9 | 16.7 a second |
-| `frost` | 1,879, 270 to 620 drawn | 52.0 ms, 19.2 FPS | 105 | 9.2 | 6.6 | 16.9 | 18.9 | 40.4 | 12.5 a second |
-| `chase_hires` | 2,246, about 450 drawn | 81.7 ms, 12.2 FPS; 74.6 without the cuts | 270 | 8.2 | 22.4 | 11.5 | 36.9 | 62.1 to 70.7 | 10 a second |
-| `keep` | 958 to 1,638 a room, 227 drawn | 150.2 ms, 6.7 FPS | 187 | 7.9 | 1.5 | | 140.6 | 142.5 | 6.24 a second |
-| `keep_lit` | 952 to 1,630 a room, 224 drawn | 146.0 ms, 6.8 FPS | 182 | 7.9 | 1.5 | | 136.4 | 140.7 | 6.23 a second |
-| `church` | 159 to 953 a stretch, 338 drawn | 142.2 ms, 7.0 FPS | 192 | 6.6 | 2.5 | | 132.9 | 139.6 | 6.7 a second |
-| `church_hires` | 124 to 1,191 a stretch, 361 drawn | 353.6 ms, 2.8 FPS | 406 | 8.7 | 4.5 | | 340.2 | 344.4 | 2.73 a second |
+| | Triangles | Unpaced | Before | Slowest | Upload | Clear | Model | Draw | DSP alone | Shown |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `hoth` | 1,589 | 67.3 ms, 14.9 FPS | 67.9 | 82 | 13.0 | 9.6 | | 44.6 | 63.3 | 12.5 a second |
+| `hoth_hires` | 896 | 110.6 ms, 9.0 FPS | 113.8 | 244 | 8.1 | 34.7 | | 67.6 | 90.0 | 8.3 a second, 4 after a cut |
+| `destroyer` | 945 | 91.0 ms, 11.0 FPS | 106.3 | 224 | 4.8 | 12.5 | | 73.6 | 74.8 | 8.3 a second, 4 to 5 after a cut |
+| `chase` | 2,440, about 340 drawn | 39.5 ms, 25.3 FPS | 40.1 | 127 | 8.1 | 4.7 | 9.5 | 16.9 | 33.4 to 39.9 | 16.7 a second |
+| `frost` | 1,879, 270 to 620 drawn | 52.4 ms, 19.1 FPS | 52.0 | 105 | 9.2 | 6.6 | 17.0 | 18.6 | 40.4 | 12.5 a second |
+| `chase_hires` | 2,246, about 450 drawn | 78.0 ms, 12.8 FPS | 81.7 | 268 | 8.2 | 22.4 | 11.6 | 34.8 | 62.1 to 70.7 | 10 a second |
+| `keep` | 948 to 1,640 a room, 227 drawn | 139.9 ms, 7.1 FPS | 150.2 | 169 | 7.9 | 0.8 | | 131.1 | 78.1 | 6.9 a second |
+| `keep_lit` | 942 to 1,660 a room, 224 drawn | 101.3 ms, 9.9 FPS | 146.0 | 129 | 7.6 | 0.7 | | 92.8 | 78.6 | 9.3 a second |
+| `church` | 157 to 966 a stretch, 338 drawn | 106.8 ms, 9.4 FPS | 142.2 | 161 | 6.4 | 2.2 | | 98.0 | 94.3 | 8.8 a second |
+| `church_hires` | 124 to 1,209 a stretch, 361 drawn | 258.1 ms, 3.9 FPS | 353.6 | 305 | 8.4 | 2.1 | | 247.4 | 188.9 | 3.76 a second |
 
 The older renderer takes 322 ms for the lone walker and 448 ms for both at 640x400
 (2.8h). That is not an A/B: its picture is larger and lit at run time. The slowest
@@ -513,7 +568,7 @@ the DSP only knows shape.
 - **Lit texels** (`DIRECT`). Without changing light a texel's colour is known
   beforehand. The rectangles the triangles use are packed into one strip of
   screen words, and a pixel costs 6 bytes of code and one lookup, not 10 bytes
-  and two. The short spans then reach 24 pixels instead of 12. It also frees the
+  and two. It also frees the
   textures from 256 colours and 256x256 texels: the legs use 512x512 at 640
   columns, where a texel used to cover about 3x3 pixels.
 - **Rigid parts.** A walker is one mesh in many poses. `rigid_parts()` finds the
@@ -533,12 +588,52 @@ the triangles' outlines instead of their boxes, neighbours on a texture sharing
 theirs. For the hull's long, slanted triangles that is 0.84 MB instead of 2.23,
 which would not fit 4 MiB beside three pages.
 
-**640 columns** (`WIDE`). A column no longer fits a byte: the stream sends a base
-for the columns and the row in words of their own (`LOOP+18`, `+42`, `+66`, `+70`).
-The transmit ring is 1,024 words. Screen X is rounded to whole pixels. Every
-drawn pixel takes a unit on the SSI link, about 2 us each. That is roughly 70 of
-the DSP's 98 ms (`hoth_hires`) and an estimate from the unit count, so at this size
-the link sets the limit, not the geometry. It suits slow scenes whose detail counts.
+**640 columns** (`WIDE`). Screen X is rounded to whole pixels. A span's column no longer fits a byte, so it
+counts from a place (below).
+
+**How the pixels travel** (`ps1_dsp.asm` with `SCENE`, `draw_film.s`). Every 16-bit unit takes 68 DSP
+clocks on the SSI link, 2 us. Until the evening of 2026-12-24 each pixel was a unit, and in the castle and the church everything
+waited for that. Now, as in 1.5a:
+
+- **Long runs in steps.** Up to 8 pixels (6 with indexed texels) still go as one texel address each. A longer run goes as
+  its start, the triangle's steps once before it, and the 68030 adds them up exactly as the DSP did.
+- **A short way for rows within one mask word**, where U and V are computed only if something of the row shows.
+- **Places.** A triangle and a row begin with (row * width + column) / 4 in one unit, at all widths. It replaces the row, and at 640 columns the base in
+  a word of its own. The next span is a row further down.
+- **How much may come is announced.** Only triangles and rows look how far the DMA is. The low byte of their unit
+  says how many rows can follow until the next look, in steps of 11. Without it the 68030 had to keep a triangle
+  of full height behind the DMA, which cost 2 to 4 ms at the end of a picture.
+- **A larger transmit ring.** Triangles in steps come faster than the link takes them. The tool gives the ring what X memory is left:
+  2,048 words, `hoth` and `chase_hires` 1,024, `chase` 512 (`RING` in `model.inc`).
+- **The order of the 68030's code** (`SMALL`). Its instruction cache has 256 bytes, one place for each address. With small triangles the code for
+  triangles and rows has to stay in it beside the short spans; in a full picture the code for runs. With the wrong one of the two orders
+  `church_hires` takes 282 ms instead of 271 (150 pictures, 68030 alone), and `frost` and `chase` were slower than before.
+
+| Unit (LOOP = 24, indexed 30) | Full picture | `SMALL` | Meaning |
+|---|---:|---:|---|
+| LOOP - 3n \| x, indexed LOOP - 5n | 0 to 21, 0 to 25 | the same | n = 1 to 8 (6) pixels, a unit V<<8 \| U each |
+| C_LONG \| x | LOOP + 8 | LOOP + 69 | more pixels than a block (10, indexed 7): those that do not fill one as in C_STEPS, full blocks, V in Q8.8, U's fraction << 8 \| U |
+| C_STEPS \| x | LOOP + 15 | LOOP + 76 | up to a block: (SHORT - n) * 12 or 16, V, U |
+| C_ROW \| r | LOOP + 91, indexed 87 | LOOP + 8 | place |
+| C_STEP \| u | C_ROW + 17 | C_ROW + 18 | the triangle's steps: U's fraction << 8, V's in Q8.8 |
+| C_END \| 0 | C_STEP + 9 | the same | |
+| C_TRI \| r | C_END + 2 | the same | number * 8, place |
+
+r: at most (r + 1) * 11 rows come before the next C_ROW or C_TRI. The step of U's fraction is one less if V's step is negative,
+which takes off the carry beforehand.
+
+The same pictures with the old stream and the new one:
+
+| | Units a picture | DSP alone, ms | Picture, ms | 68030 alone, ms |
+|---|---:|---:|---:|---:|
+| `keep` | 58,300 to 23,000 | 149 to 78 | 150.3 to 140.7 | 140.7 |
+| `keep_lit` | 57,400 to 24,100 | 147 to 78 | 145.9 to 102.1 | 101.7 |
+| `church` | 53,900 to 32,300 | 143 to 95 | 142.2 to 107.9 | 99.5 |
+| `church_hires` | 156,100 to 60,100 | 361 to 189 | 353.6 to 262.5 | 271 (150 pictures) |
+
+So the 68030 sets the pace now; only `church`, with its many short spans, still waits about 8 ms a picture for the DSP. What is left is
+copying texels: `keep` looks each one up in a colour table and takes 38 % longer than `keep_lit` with the same walls. Pixels in pairs (1.5a) would help where textures are
+magnified, but change the picture; not built.
 
 #### The endless chase (`LIVE`)
 
@@ -592,11 +687,11 @@ appears in view, all numbers keep their ranges. In 0.07 % of the pictures the ne
 plane cuts a rock. Pictures dumped in Hatari equal the
 model's in every pixel: 1,500 from three flights and 400 across the point where
 the distance flown exceeds 31 bits, after 4.8 days (`LIVE_LATE=20484`). In a
-recording of five minutes 4,879 of 5,007 pictures stay exactly three blanks, 16.65 a second.
+recording of five minutes 4,879 of 5,007 pictures stay exactly three blanks, 16.65 a second (with the stream before).
 
 **How busy the three are** (emulator; the link's share is an estimate from its units
 at 2 us each). `chase`: DSP 33 to 40 ms and 68030 about 40 ms a picture, SSI link
-about a quarter of it. `destroyer`: 101 and 106 ms, link about three quarters. The two processors are
+about a quarter of it. `destroyer`: 75 and 91 ms, with the stream before 101 and 106 and the link about three quarters. In `chase` the two are
 well balanced. What still blocks both is the hand-over of the vertices through
 the host port, 5 to 13 ms.
 
@@ -716,23 +811,25 @@ and cellar. Nothing is a backdrop: 51,156 of 51,200 pixels come from polygons, o
 - **Order by scaling.** Everything is seen from the eye, so an object made smaller and nearer by
   the same factor looks alike but sorts earlier: furniture 0.85, what hangs on a wall 0.93, a
   room behind a passage 1.02 per step. A carpet lying on the floor still failed (863 pixels in
-  the worst picture); it is a part of the floor now. What is left is at most 145 pixels.
-- **Light.** `keep` has 160 colour tables for 22 textures in two sizes, a level per tile.
-  `keep_lit` has 2,037 pieces of wall as screen words, each with its own smooth light and soft
-  shadows, in three sizes by distance: 11.3 MB of texels. It draws 4 ms faster.
+  the worst picture); it is a part of the floor now. What is left is at most 123 pixels.
+- **Light.** `keep` has 159 colour tables for 22 textures in two sizes, a level per tile.
+  `keep_lit` has 2,065 pieces of wall as screen words, each with its own smooth light and soft
+  shadows, in three sizes by distance: 11.4 MB of texels. It draws 38 ms faster, as a texel is one lookup and not two.
   At 13.6 MB the program did not start on 14 MiB, without a message.
 
-**Pixels set the pace again:** a picture is 57,000 to 58,000 units on the SSI link. The DSP alone needs 142.5
-and 140.7 ms (25 pictures of the simulator rig), so the faster texels save little.
+- **Every picture has its own duration**, like the church's (`Scene.steps`): `keep` 162 pictures of 6 to 8 blanks, `keep_lit` 220 of 5 or 6.
+  The tool tries the route at an even rate first. Fitted to Hatari's times a picture takes 125.3 ms, 0.0019 a span and 0.0235 a triangle that show
+  (`keep_lit`: 89.3, 0.0012 and 0.0266), a cost model with an error of 5 ms, not a profile. Before, both had 148 pictures of eight blanks.
+- **Only one map of cells** (`FILLED`). If every picture is drawn on all of the page, the map of what the last one touched says
+  nothing, so the tables have only the map of what the new one hides. The tool finds this out by itself; it holds for the castle and the church.
 
-**Checked:** all 148 pictures of each equal the simulator rig's in every pixel. In recordings of the
-paced programs 273 of 287 (`keep`) and 199 of 211 (`keep_lit`) pictures stay exactly eight
-blanks. 24 and 16 of the 148 take longer than the 160 ms of a step.
+**Checked:** all 162 and 220 pictures equal the simulator rig's in every pixel. In a recording of the paced
+programs every picture of a lap comes within one blank (`keep`) or two (`keep_lit`) of its planned time.
 
 #### Sunfall Minster (`church`, 14 MiB)
 
 A closed flight of 46 s through one church of 4,566 vertices and 5,690 triangles at its finest. At
-most 1,144 and 953 of them are on the DSP at a time. Mesh, glass, textures and light
+most 1,144 and 966 of them are on the DSP at a time. Mesh, glass, textures and light
 are computed by the tools; there is no backdrop. New against Gloamkeep:
 
 - **Stretches instead of rooms.** Everything can be seen from everywhere, so the flight is cut
@@ -744,7 +841,7 @@ are computed by the tools; there is no backdrop. New against Gloamkeep:
   160,000 patches of 20 cm, with 96 rays each (256 for the final light on the texels). Metal scatters
   half the light. Candles have soft shadows but only about a fifteenth of their first power: they had
   outshone the daylight, 0.43 to 0.21 on the altar's cross. Computed on the PC in linear light, on 8 cm cells. It costs the Falcon
-  nothing but memory: 1,634 versions of 1,401 pieces, 6.1 MB of texels.
+  nothing but memory: 1,642 versions of 1,400 pieces, 6.2 MB of texels.
   The sun stands to the right of the choir, 37 degrees high. All windows on that side throw their picture into the
   church, in parallel, and those in the shade shine less. It first stood 12 degrees off the nave's axis, so only the choir's
   windows had an image on the floor. The baked patches agree with exact rays against all facets: 64.9 m2 of sunlit floor against 75.2, 62.7 of it the same; the
@@ -754,7 +851,7 @@ are computed by the tools; there is no backdrop. New against Gloamkeep:
   texels and not many. One version of a piece serves all stretches; where it is seen from far away there is
   one of half or a quarter the size. If the sum is more than there is room for, surfaces that few pixels show lose most.
   Before, the distance alone decided, texels were square, and every stretch kept its own, slightly different copy.
-  Now `church` has one texel a pixel in 6.1 MB, where it took 10.2 MB for less. `Scene.close_fit` also packs the
+  Now `church` has one texel a pixel in 6.2 MB, where it took 10.2 MB for less. `Scene.close_fit` also packs the
   rectangles without gaps (`gapless`): 7.26 MB for 7.20 of texels, not 8.45.
 - **Picture or mesh?** What stays flat is painted. The light is still computed with the real shape (`use`: "light" or "eye"):
 
@@ -768,24 +865,24 @@ are computed by the tools; there is no backdrop. New against Gloamkeep:
   | Arches, pillars, pews, chandeliers, altar | mesh | one sees through or past them, and they move against what is behind |
 
   By the fitted cost model all geometry took 73.7 ms of a picture and now takes 55.4; at 640x216 103.0 and
-  91.8, over every other stretch. Measured, a picture of `church` went from 163.6 to 142.2 ms, one of
+  91.8, over every other stretch. Measured with the stream of that time, a picture of `church` went from 163.6 to 142.2 ms, one of
   `church_hires` from 368.6 to 353.6.
 - **Every picture has its own duration** (`Scene.steps`, table `PD_STEPS`, `engine_step`). Pictures
-  take 109 to 192 ms, and a fixed step would have to fit the slowest. The tool estimates each
+  take 82 to 161 ms, and a fixed step would have to fit the slowest. The tool estimates each
   picture from its spans and triangles, places the pictures so that the camera's speed stays constant,
-  and gives each the 5 to 10 blanks it needs. A film without `Scene.steps` is assembled as before.
-- **Spans set the pace.** Every picture has the same 45,056 pixels, but 2,400 to 13,400 spans.
-  Fitted to Hatari's times: 0.0063 ms a span, 0.017 ms a triangle and 92.5 ms
-  a picture. It is a cost model with an error of 4 ms, not a profile. The DSP alone needs 140 ms, as long as
-  the whole picture, so here too it is the DSP and its link that limit.
-- **The stream buffer is sized by spans** (`Scene.covered`). 2.3 bytes a pixel, the older rule, gave
-  128 KB. Picture 21 streamed 130, and the program hung without a message.
+  and gives each the 4 to 9 blanks it needs (`timetable`). A film without `Scene.steps` is assembled as before.
+- **What a picture costs.** Every one has the same 45,056 pixels, but 2,400 to 13,400 spans.
+  Fitted to Hatari's times: 0.0050 ms a span, 0.0262 ms a triangle and 64.0 ms
+  a picture. It is a cost model with an error of 5 ms, not a profile.
+- **The stream buffer is sized by spans** (`Scene.covered`). Of a full picture the tool counts them: 5 units for a run in steps, 1 + n for a short
+  one, 8 a triangle, and half a byte a span on top for rows that begin anew. In samples of 41 to 55 pictures of the castle and the church that is 1.00 to 1.17 times
+  the real stream. Before, a rule by pixels gave a picture too little, and the program hung without a message.
 - **Flat things hide what lies under them.** A step's top goes on only as far as the next step
   does not cover it: with whole slabs, up to 807 pixels of the hidden part were sorted before the upper one.
   Walls likewise end where a vault begins. At most 113 pixels of a picture are left in the wrong order; none is missing.
 
-**Checked:** all 310 pictures equal the simulator rig's in every pixel. In the recording of a lap
-every picture appears within three blanks of its planned time, 6.7 a second on average. 14.3 MB of tables did not start on 14 MiB,
+**Checked:** all 405 pictures equal the simulator rig's in every pixel. In the recording of a lap
+every picture comes within five blanks of its planned time, 359 of them within three, 8.8 a second. 14.3 MB of tables did not start on 14 MiB,
 12.0 MB did.
 
 #### The church at 640x216 (`church_hires`, 14 MiB)
@@ -795,43 +892,44 @@ across the nave, up the other aisle past the pillars, along the choir's windows,
 a 4 : 3 monitor and save a sixth of the pixels of 256. Windows at the aisles' ends, hangings, candles, a font and a shrine
 stand only here.
 
-- **41 stretches**, 124 to 1,191 triangles each. 6,562 vertices and 7,950 triangles at its finest,
-  at most 1,528 and 1,191 on the DSP. 819 pictures of 16 to 21 blanks.
-- **Texels: 7.6 MB in 2,876 versions of 2,770 pieces, on average 0.66 texel a pixel along a line, for a tenth of the
+- **41 stretches**, 124 to 1,209 triangles each. 6,562 vertices and 7,950 triangles at its finest,
+  at most 1,536 and 1,209 on the DSP. 1,127 pictures of 11 to 15 blanks (819 of 16 to 21 before).
+- **Texels: 7.6 MB in 2,902 versions of 2,790 pieces, on average 0.66 texel a pixel along a line, for a tenth of the
   picture less than 0.30.** The first version of this film had
   coarse walls, a texel on five by five pixels. See "How fine a texture is" above.
-- **Pixels and the link set the pace**: 138,240 pixels a picture take the DSP and its link 344 ms, of 354 in all; the 68030 waits
-  for them. Fitted to Hatari's times: 265 ms a picture, 0.0010 ms a span that shows, and 0.00285 ms a row and
-  0.000118 ms a pixel of every triangle the DSP tries. A cost model with an error of 8 ms, not a
-  profile. The hidden triangles must count here, for the pillars stand before much: without them the model was up to 66 ms
-  off, and the film would have fallen 2.2 s behind its table (now 0.10 s at one place, 0.01 on average).
+- **The 68030 sets the pace**: it takes 247 ms to draw 138,240 pixels, the DSP and its link 189. Fitted to Hatari's times:
+  218.7 ms a picture, 0.0024 ms a span and 0.0306 ms a triangle that show. A cost model with an error of 4 ms, not a
+  profile. While the DSP set the pace, the triangles hidden behind the pillars had to be counted too; now they make no difference.
 - **What lies near the eye** decides the way: a layer drawn at 0.87 of its distance is refused by the DSP from
   0.73 m on, not 0.63, and what is behind shows for a picture. The way keeps 1 m from the pillars.
-- **Two buffers of 384 KB** (`Scene.close_fit`): the longest picture streams 325 KB, and steps of 64 KB instead of
-  doubling leave a quarter of a megabyte to the texels.
-- **Memory**: program, tables and buffers take 14.17 MB. 14.35 MB still loaded on 14 MiB, 14.71 MB did not
-  ("Program too large").
+- **Two buffers of 256 KB** (384 before): the longest picture streams 173 KB.
+- **Memory**: program, tables and buffers take 14.12 MB. 14.35 MB still loaded on 14 MiB, 14.71 MB did not
+  ("Program too large"). A picture has 1.3 KB of dust, 0.3 of matrices and 0.6 of cells. With 1,127 of them the program
+  only fits because the second map of cells is gone (`FILLED`, 0.67 MB).
 
-**Checked:** all 819 pictures equal the simulator rig's in every pixel, compared in six parts side by side
-(`FILM_FIRST`). No pixel is missing; at most 385 of a picture are in the wrong order, slivers of mouldings before a pillar. In the recording
-of a lap 660 of 818 pictures stay exactly as long as planned, 155 one blank more or less, three two more. A late picture moves the
-ones after it too, so the film runs up to 16 blanks (0.32 s) behind its table and catches up again.
+**Checked:** all 1,127 pictures equal the simulator rig's in every pixel, compared in 14 parts side by side
+(`FILM_FIRST`). No pixel is missing; at most 205 of a picture are in the wrong order, slivers of mouldings before a pillar. In the recording
+of a lap 95 % of the pictures come within 3.4 blanks of their planned time; only the program's first three take 20 blanks, and
+that is caught up in the first 20 seconds. A lap takes 14 blanks longer than planned (0.09 %), as the player goes by the 200 Hz timer and the Videl's
+refresh is a little faster than 50 Hz.
 
 #### Limits and checks
 
 **Limits**, checked by `Scene.check()` and `write()`: 3 T + 4 V words below X:$3EA9
-from X:$0800 (`WIDE`: $0C00), at most 1,999 triangles at 312 rows, and depth within
+from X:$0800 (with the larger rings $0C00 or $1000), at most 1,999 triangles at 312 rows, and depth within
 2,048 buckets of 48 (`chase`, `frost`: 16, up to 327 m). The near plane is at 500 units; a film
-puts a hidden object 30,000 behind the camera. The DSP program ends at P:$06EA,
-`WIDE` P:$070A, `LIVE` P:$0720, both P:$0743, of $07A9. The film player's stream buffers
+puts a hidden object 30,000 behind the camera. The DSP program ends at P:$073B,
+`WIDE` P:$076F, `LIVE` P:$0771, both P:$07A8, of $07A9: `chase_hires` has one word left. The film player's stream buffers
 have 64 KB (`WIDE`: 128) unless the tool sees that the fullest picture needs more (`STREAM_KB`,
-`keep`: 128, `church`: 256, `church_hires`: 2 x 192): too small a buffer hangs the program. `FILM_FIRST=n` lets a test begin with picture n,
+castle and church: 128, `church_hires`: 2 x 128): too small a buffer hangs the program. `FILM_FIRST=n` lets a test begin with picture n,
 so that a long film can be compared in parts side by side.
 
-**Checked:** 200 pictures of `hoth`, 60 of `hoth_hires` and 100 of `destroyer`, dumped in
+**Checked:** all pictures of `hoth` (200), `hoth_hires` (133) and `destroyer` (210), dumped in
 Hatari, equal the DSP program's pictures in the simulator rig in every pixel, and
-those draw no pixel twice. The rig's pictures of all films were also looked at.
-In recordings of the paced programs 198 of 199 changes of `hoth` come exactly every
+those draw no pixel twice. 100 pictures each of `chase`, `chase_hires` and `frost` equal those of the program before the new
+stream. For the castle and the church the rig also compared the old stream with the new one pixel by pixel: the same triangle and
+the same texel everywhere (148, 148, 312 and 816 pictures). The rig's pictures of all films were also looked at.
+In recordings of the paced programs (stream before) 198 of 199 changes of `hoth` come exactly every
 fourth blank. The two at 640 columns hold six blanks, except for about four
 pictures after each cut, which take ten to twelve.
 
@@ -843,10 +941,11 @@ joints. The larger leg texture shows more and costs nothing.
 ## 2. Current measured baseline
 
 **Films (2026-12-24), section 1.6.** On the release's renderer, Hatari only:
-two walkers at 256x176 **67.9 ms / 14.7 FPS**, one at 640x312 **113.8 ms / 8.8
-FPS**, a Star Destroyer at 640x256 **106.3 ms / 9.4 FPS**, the endless asteroid chase
-at 256x136 **40.1 ms / 24.9 FPS**, the endless battle on the ice at the same size
-**52.0 ms / 19.2 FPS**, a church at 256x176, every pixel a polygon, **142.2 ms / 7.0 FPS**, and at 640x216 **353.6 ms / 2.8 FPS**, all unpaced.
+two walkers at 256x176 **67.3 ms / 14.9 FPS**, one at 640x312 **110.6 ms / 9.0
+FPS**, a Star Destroyer at 640x256 **91.0 ms / 11.0 FPS**, the endless asteroid chase
+at 256x136 **39.5 ms / 25.3 FPS** and at 640x256 **78.0 ms / 12.8 FPS**, the endless battle on the ice at 256x136
+**52.4 ms / 19.1 FPS**. Every pixel a polygon: a castle at 256x200 **139.9 ms / 7.1 FPS**, with lit textures **101.3 ms / 9.9 FPS**, a
+church at 256x176 **106.8 ms / 9.4 FPS**, and at 640x216 **258.1 ms / 3.9 FPS**. All unpaced.
 
 **Release (2026-12-23), section 1.5.** The PS1 demo at 256x240, 330 steps on
 Hatari `862b3eb6…`: **93.9 ms / 10.65 FPS** with music, **93.2 ms / 10.73 FPS**

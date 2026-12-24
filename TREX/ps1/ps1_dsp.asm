@@ -14,12 +14,14 @@
 ; one bit per pixel that is still free, so only what stays visible is lit,
 ; textured and sent.  The picture is the same, pixel for pixel.
 ;
-; HIRES: 640 columns need 27 words a row, and the model leaves room for 97 rows
-; of them.  So the list is gone through three times, for 80 rows each, with a
-; fresh mask.  What does not reach below a slice leaves the list there.  Where a
-; texel is at least two pixels wide, a large triangle's pixels go out in pairs.
-; And the DSP says what has to become black: the free pixels of a slice where
-; the picture three before, the last one on the same page, may have drawn.
+; HIRES: a mask for all of 640 x 240 does not fit.  So it only covers the columns
+; that the model can reach, this picture's or the last one's on the same page,
+; and as many rows of them as there is room for.  If that is not all, the list
+; is gone through again with a fresh mask; what does not reach below a slice
+; leaves the list there.  Where a texel is at least two pixels wide, a large
+; triangle's pixels go out in pairs.  Of a long run only the start and the steps
+; go out.  And the DSP says what has to become black: the free pixels of a slice
+; where the page's last picture may have drawn.
 ;
 ; The program owns the whole DSP: Dsp_ExecBoot loads P:$0-$1FF, everything
 ; else arrives through commands 1 and 2 (P:$200 up is the same RAM as Y).
@@ -35,6 +37,7 @@
 ;   5 PICTURE      the span stream over SSI, then
 ;                                -> 60 words, first and last pixel << 12 that
 ;                                   was drawn in each band of eight rows
+;                                   (HIRES: one word, the picture is complete)
 ;                                   (LIVE: per four rows a word for each 192
 ;                                   columns and one for the rest, a bit per eight
 ;                                   pixels if any of the 8 x 4 was drawn)
@@ -43,6 +46,7 @@
 ; A packed XYZ triple is two words: x<<8 | y>>8 & $ff, z<<8 | y & $ff.
 ;
 ; Span stream, 16-bit units over SSI; the first one of a frame is padding.
+; HIRES and films (SCENE) have their own, described in draw640.s and draw_film.s.
 ;   code | x      a span of the next row; code = (SHORT-n)*PIXEL for n =
 ;                 1..SHORT pixels, or C_LONG with n in a unit of its own; then one
 ;                 V<<8 | U per pixel
@@ -51,12 +55,6 @@
 ;                 another span
 ;   C_TRI | 0     a new triangle: its number * 8, then y<<8 | b; or $FFFF for
 ;                 the number: end of the frame
-;                 HIRES: one more unit, the column its spans count from
-;   C_BASE | 0    HIRES and wide scenes: they count from another one, next unit
-; HIRES: codes are half the distance, and there are three more kinds:
-;   code | x      1 to 16 pixels in pairs, an odd one first on its own
-;   C_LONG2 | x   the same with any number of pixels, in the next unit
-;   C_FILL | y    black: first column and number of pixels in two units
 ; The codes are jump distances in ps1_demo.s's drawing loop.  Triangles come
 ; front to back and no pixel twice, but for those with see-through texels:
 ; they are clipped by what is in front of them, hide nothing, and have to be
@@ -70,20 +68,22 @@
 WIDE		equ	SCREEN_W/512		; 1: columns do not fit a byte
 BIG		equ	WIDE*SCENE		; 1: nor do rows, and there are no banks
 HIRES		equ	WIDE-BIG		; 1: the T-Rex with 640 columns
-SLICE		equ	80			; its rows at a time
-RUN		equ	240			; and its longest span
+STEPS		equ	HIRES+SCENE		; 1: long runs go out as start and steps
+MASKW		equ	$11f9-$800		; words of its mask, and one behind it
 HIGH		equ	$4000			; X memory as program memory
 	IF	SCENE
 BANDS		equ	1			; the host knows what is covered
 	ELSE
 BANDS		equ	SCREEN_H/8
 	ENDIF
-	IF	DIRECT				; ps1_demo.s's drawing loop: bytes of code per
-PIXEL		equ	6			; pixel, and pixels in it
-SHORT		equ	24
+	IF	SCENE				; the drawing loop: words of code per pixel,
+PIXEL		equ	5-2*DIRECT		; and pixels in it
+SHORT		equ	6+2*DIRECT
+BLOCK		equ	7+3*DIRECT		; pixels at a time in steps, and the bytes
+STEP_BYTES	equ	16-4*DIRECT		; of code for one
 	ELSE
-PIXEL		equ	10/(1+HIRES)		; HIRES: codes count words
-SHORT		equ	12
+PIXEL		equ	10/(1+HIRES)		; bytes; HIRES: words
+SHORT		equ	12-6*HIRES
 	ENDIF
 SHADES		equ	44			; light levels of a tint: 24.4 leave a texel as
 						; it is, no view needs more than 41.01
@@ -95,36 +95,60 @@ SCREEN_H0	equ	240
 	ENDIF
 FLUSH		equ	32
 OVER		equ	18
-RING		equ	512+512*BIG	; transmit ring, and what stays in it
-MARGIN		equ	64		; until the next look at it
+	IF	SCENE==0
+RING		equ	512		; transmit ring, and what stays in it
+	ENDIF				; (a film's is in its model.inc)
+MARGIN		equ	64+64*SCENE	; until the next look at it
 HEADS		equ	2048		; depth buckets, more than the model is deep
 COLS		equ	(SCREEN_W+23)/24	; words of 24 pixels in a row
 PIECE		equ	28		; rows the quick way does at a time
+ROOM		equ	PIECE*(SHORT+4)+8	; STEPS: most units of these
 SOME		equ	11		; rows booked at a time if BOOK is not enough
 BOOK		equ	356		; and most units it books at a time
 	IF	HIRES
-C_BASE		equ	LOOP+10
-C_BANK		equ	LOOP+22
-C_ROW		equ	LOOP+29
-C_TRI		equ	LOOP+44
-C_FILL		equ	LOOP+46
-C_LONG2		equ	LOOP+48
-C_LONG		equ	LOOP+50
-C_ODD		equ	LOOP+134		; less 6 for each pair after the first pixel
-C_PAIR		equ	LOOP+190		; less 7 for each pair
+C_BANK		equ	LOOP+9
+C_LONG		equ	LOOP+20
+C_TRI		equ	LOOP+74
+C_ROW		equ	LOOP+85
+C_STEP		equ	LOOP+109
+C_ODD		equ	LOOP+136		; less 6 for each pair after the first pixel
+C_PAIR		equ	LOOP+164		; less 7 for each pair
+C_HOLES		equ	LOOP+173
+C_END		equ	LOOP+175
+C_FILL		equ	LOOP+177
+C_LONG2		equ	LOOP+206
+PAIRS		equ	8			; pixels of the longest run sent pair by pair
 	ELSE
-	IF	WIDE
-C_BASE		equ	LOOP+18
-C_ROW		equ	LOOP+42
-C_TRI		equ	LOOP+66
-C_LONG		equ	LOOP+70
-C_BANK		equ	C_BASE			; never sent
+	IF	SCENE
+	IF	SMALL			; as draw_film.s is laid out
+C_ROW		equ	LOOP+8
+C_STEP		equ	C_ROW+18
+C_END		equ	C_STEP+9
+C_TRI		equ	C_END+2
+C_LONG		equ	C_TRI+32
+C_STEPS		equ	C_LONG+7
+	ELSE
+C_LONG		equ	LOOP+8
+C_STEPS		equ	C_LONG+7
+C_ROW		equ	C_STEPS+16+BLOCK*STEP_BYTES/2
+C_STEP		equ	C_ROW+17
+C_END		equ	C_STEP+9
+C_TRI		equ	C_END+2
+	ENDIF
 	ELSE
 C_BANK		equ	LOOP+18
 C_ROW		equ	LOOP+32
 C_TRI		equ	LOOP+48
 C_LONG		equ	LOOP+52
 	ENDIF
+	ENDIF
+
+	IF	HIRES				; words of the mask in a row
+	DEFINE	NCOLS	'x:<kcols'
+	DEFINE	LCOLS	'x:<kcols'
+	ELSE
+	DEFINE	NCOLS	'#COLS'
+	DEFINE	LCOLS	'#>COLS'
 	ENDIF
 
 ; ---- X memory ($0-$FF is on chip) -------------------------------------------
@@ -138,8 +162,16 @@ lv		equ	$00da		; L, PIECE+1: columns : those still free
 tv		equ	$00f8		; the vertex being transformed
 xgrad		equ	$00ff		; 2^22/d - 1, d = 0..1024, d = 8*cross
 xinv		equ	$0500		; 2^23/n, n = 0..255
-xring		equ	$0600+$200*BIG	; transmit ring, modulo: a boundary of its size
-xnode		equ	$0800+$400*BIG	; per triangle that is a survivor: address of
+	IF	SCENE
+	IF	RING>512
+xring		equ	$0800		; transmit ring, modulo: a boundary of its size
+	ELSE
+xring		equ	$0600
+	ENDIF
+	ELSE
+xring		equ	$0600
+	ENDIF
+xnode		equ	xring+RING	; per triangle that is a survivor: address of
 					; the next one's
 xbands		equ	xnode+N_TRI	; BANDS * (xmin,xmax), pixels<<12
 xuv		equ	xbands+2*BANDS	; U0<<16|U1<<8|U2, V0<<16|V1<<8|V2
@@ -148,14 +180,19 @@ xproj		equ	xuv+2*N_TRI	; x<<12, y<<12, H/(2z), z; bit 23 = reject
 	ELSE
 xproj		equ	$2a7c		; the same
 xfirst		equ	xuv+2*N_TRI	; HIRES: the next slice's first survivor
-xrest		equ	xfirst+1	; and pixels of a run that are left
-xpage		equ	xfirst+2	; this page's last bands, in xbefore
-xbefore		equ	xfirst+3	; the last three pictures' xbands
+xpage		equ	xfirst+1	; this page's last picture, in xbefore
+xrows		equ	xfirst+2	; rows the mask has room for
+xend		equ	xfirst+3	; the row after the last slice
+xword		equ	xfirst+4	; the mask's first word in the screen's rows
+xspare		equ	xfirst+5	; pixels of its last word that are off screen
+xbefore		equ	xfirst+6	; the last three pictures: their xbands, first
+					; word << 12 | the one after the last, and
+KEPT		equ	BANDS+4		; columns and rows of the model's outline
 	ENDIF
 					; -- between pictures: the morph's offsets
 ; ---- Y memory ($0-$FF is on chip) -------------------------------------------
 	IF	HIRES
-mask		equ	$11fa-1-SLICE*COLS	; and a word behind it
+mask		equ	$800			; MASKW-1 words and one behind them
 	ELSE
 mask		equ	$07aa		; COLS words per row, bit 23 = left pixel,
 	ENDIF				; 1 = still free
@@ -210,6 +247,10 @@ khdrn		dc	-PIXEL*32768
 kv		dc	$ff0000
 k24th		dc	349526		; 2^23/24, rounded up
 kdiff		dc	tabe-tabs
+	IF	SCENE
+kloop		dc	LOOP*65536
+ktabe24		dc	tabe+24
+	ENDIF
 ; Constants of one command only, from the lists at P:over_frame and
 ; P:over_picture
 over		ds	OVER
@@ -252,6 +293,9 @@ pb		ds	1
 mptr		ds	1		; mask word of the first or the next row
 flags		ds	1		; F_... below
 booked		ds	1		; ring units booked for the rows to come
+	IF	STEPS
+cx		equ	booked		; a run's first column
+	ENDIF
 xoff		ds	1		; screen column of table entry 0
 cn		ds	1
 sx		ds	1
@@ -270,6 +314,7 @@ F_LEFT		equ	3		; the middle corner is on the left
 F_ODD		equ	4		; no upper half, or tall
 F_TALL		equ	5		; more than PIECE rows
 F_PAIR		equ	6		; HIRES: two pixels to a unit
+F_STEP		equ	7		; STEPS: the steps of its long spans are out
 F_HOLE		equ	20		; may hold see-through texels
 
 	org	y:$7
@@ -528,7 +573,13 @@ object_end
 vertex_reject
 	move	#$80,x0
 	move	x0,x:(r1)-
+	IF	HIRES			; it must not count for the outline
+	move	#$07,x0			; row 112
+	move	x0,x:(r1)-
+	move	#$14,b			; column 320
+	ELSE
 	move	(r1)-
+	ENDIF
 	jmp	<vertex_last
 
 ; =============================================================================
@@ -649,7 +700,11 @@ ring_wait
 	move	r3,a
 	move	r7,x0
 	sub	x0,a	x:<kring,x0
+	IF	SCENE
+	and	x0,a	#>MARGIN,x0
+	ELSE
 	and	x0,a	x:<kmargin,x0
+	ENDIF
 	move	a1,a
 	cmp	x0,a
 	jlt	<ring_low
@@ -818,7 +873,7 @@ sorted
 	mpy	x1,y0,a	x:<kmap,y1
 	asr	a
 	move	a0,a
-	add	x0,a	#COLS,n2
+	add	x0,a	NCOLS,n2
 	add	y1,a	y:(r1),y0
 	move	a1,r2
 	move	a1,x:<mptr
@@ -914,7 +969,7 @@ cover
 	move	x:<mptr,r2
 	move	#lse,r0
 	move	#lv,r6
-	move	#COLS,n2
+	move	NCOLS,n2
 	move	x:(r0)+,r1
 	move	x:(r0)+,r5
 	do	y:<rows,cover_end
@@ -945,6 +1000,17 @@ look
 	; four units more in each
 	jsr	<shade
 	jsr	<chain_upper
+	IF	SCENE
+	move	y:<rows,x0
+	move	#>SHORT/2+2,y0
+	mpy	x0,y0,a	#>8,x0
+	move	a0,a
+	add	x0,a
+	move	a1,x1
+	ELSE
+	IF	HIRES
+	move	#>ROOM,x1
+	ELSE
 	move	y:<bmax,a
 	move	y:<bmin,x1
 	sub	x1,a	#>6*4096,x1
@@ -956,6 +1022,8 @@ look
 	add	x0,a	#>BOOK,x0
 	cmp	x0,a	a1,x1
 	jgt	<rows_many
+	ENDIF
+	ENDIF
 	jsr	<ring_wait
 	move	#lv,r0
 	move	#lse,r2
@@ -978,6 +1046,40 @@ rows_lower
 	jsr	<rows_out
 	jmp	<tri_next
 
+; Where a run X:runk pixels after the edge starts in the texture, X1 = the edge's
+; fraction / 2: R4 = U, B1 = X0 = V
+PARTUV	macro
+	move	r5,a
+	move	y:<dudx,y0
+	mac	-x1,y0,a	x:<runk,x0
+	mpy	x0,y0,b
+	asr	b	y:<dvdx,y0
+	move	b0,b
+	add	b,a
+	move	r6,b
+	mac	-x1,y0,b	a1,r4
+	mpy	x0,y0,a
+	asr	a	x:<k16,y0
+	move	a0,a
+	add	a,b
+	move	b1,x0
+	endm
+
+; Start of a run of Y1 pixels in steps: A0 = its header if it were a short one.
+; Changes a, b, x0, y0; keeps x1.
+LONGHEAD	macro
+	IF	SCENE
+	jsr	<long_head
+	ELSE
+	move	x:<khdrn,x0
+	mac	-x0,y1,a	#>(C_LONG-LOOP)<<16,x0
+	move	a0,a
+	add	x0,a	#>$100,x0
+	mpy	-x0,y1,b	a1,x:(r3)+
+	move	b0,x:(r3)+		; -2 * pixels
+	ENDIF
+	endm
+
 ; The spans of B1 rows up to row X:yend; R0 and R2 at their columns and edges,
 ; R1, R5 and R6 one step behind with level, U and V.
 rows_out
@@ -986,12 +1088,19 @@ rows_out
 	tfr	x0,a	(r5)+n5
 	tst	a	(r6)+n6
 	jeq	<row_skip
+	IF	SCENE
+	cmp	x1,a
+	jne	<row_part
+	move	l:(r2)+,x		; X1 = first column, X0 = fraction
+	jsset	#23,x:<lastbank,newrow
+	ELSE
 	cmp	x1,a	x:<kbank,y1
 	jne	<row_part
 	move	r1,a
 	and	y1,a	x:<lastbank,y1
 	cmp	y1,a	l:(r2)+,x	; X1 = first column, X0 = fraction
 	jsne	<newbank
+	ENDIF
 	tfr	x0,b	x:(r2)+,a
 	sub	x1,a	x:<kdiff,y0
 	sub	y0,a	x:<k16,y0
@@ -1025,6 +1134,18 @@ row_skip
 	bset	#23,x:<lastbank		; the next span needs its row
 	move	(r2)+n2
 	jmp	<row_next
+	IF	STEPS
+row_long				; in steps
+	jsclr	#F_STEP,x:<flags,steps_out
+	LONGHEAD
+	move	r5,a
+	move	y:<dudx,y0
+	mac	-x1,y0,a	y:<dvdx,y0
+	move	r6,b
+	mac	-x1,y0,b	a1,r4
+	jsr	<long_uv
+	jmp	<row_next
+	ELSE
 row_long				; 13 to 24 pixels
 	mac	-x0,y1,a	#>(C_LONG-LOOP)<<16,x0
 	move	a0,a
@@ -1032,6 +1153,7 @@ row_long				; 13 to 24 pixels
 	mpy	x0,y1,b	a1,x:(r3)+
 	move	b0,x:(r3)+
 	jmp	<row_uv
+	ENDIF
 
 ; A row that is partly covered: A1 = the columns to be seen.  They are turned
 ; until bit 23 is the row's first one; a row in two words goes on at the left.
@@ -1061,11 +1183,15 @@ part_length
 	move	x,l:<xr
 	move	a1,y:<pnew		; and what follows them
 	move	r4,y:<pk
+	IF	SCENE
+	jsset	#23,x:<lastbank,newrow
+	ELSE
 	move	r1,a
 	move	x:<kbank,y1
 	and	y1,a	x:<lastbank,y1
 	cmp	y1,a
 	jsne	<newbank
+	ENDIF
 	tfr	x0,b	x:<runk,y0
 	lsr	b	x1,a
 	add	y0,a	b1,x:<sx
@@ -1078,21 +1204,12 @@ part_length
 	mac	x0,y1,a	x:<sx,x1	; X1 = fraction / 2
 	jmi	<part_long
 	move	a0,x:(r3)+
+	IF	STEPS
+	jsr	<part_uv
+	ELSE
 part_uv
-	move	r5,a
-	move	y:<dudx,y0
-	mac	-x1,y0,a	x:<runk,x0
-	mpy	x0,y0,b
-	asr	b	y:<dvdx,y0
-	move	b0,b
-	add	b,a
-	move	r6,b
-	mac	-x1,y0,b	a1,r4
-	mpy	x0,y0,a
-	asr	a	x:<k16,y0
-	move	a0,a
-	add	a,b
-	move	b1,x0
+	PARTUV
+	ENDIF
 	mpy	x0,y0,b	x:<kv,y0
 	move	b0,b
 	move	y:<dvdx8,x0
@@ -1106,12 +1223,32 @@ part_end
 	tst	a
 	jeq	<row_next
 	bset	#23,x:<lastbank		; the same row once more
+	IF	SCENE
+	move	y:<rows,x0		; and the rows to come
+	move	#>SHORT/2+2,y0
+	mpy	x0,y0,a	#>20,x0
+	move	a0,a
+	add	x0,a
+	move	a1,x1
+	ELSE
 	move	#>BOOK+32,x1
+	ENDIF
 	jsr	<ring_wait
 	move	l:<xr,x
 	move	y:<pnew,a
 	move	y:<pk,r4
 	jmp	<part_skip
+	IF	STEPS
+part_long
+	jsclr	#F_STEP,x:<flags,steps_out
+	LONGHEAD
+	jsr	<part_uv
+	jsr	<long_uv
+	jmp	<part_end
+part_uv
+	PARTUV
+	rts
+	ELSE
 part_long
 	mac	-x0,y1,a	#>(C_LONG-LOOP)<<16,x0
 	move	a0,a
@@ -1119,10 +1256,54 @@ part_long
 	mpy	x0,y1,b	a1,x:(r3)+
 	move	b0,x:(r3)+
 	jmp	<part_uv
+	ENDIF
 
 ; The level has changed, or rows were skipped, or this is the triangle's first
 ; span.  A1 = tint and level << 8, Y1 = the last one: negative after skipped
 ; rows, -1 at the start.  Keeps x, y0, r0; call it from the row loop itself.
+	IF	SCENE
+; Rows were skipped, or this is the triangle's first span (X:lastbank -1).  Keeps
+; x, y0, r0; call it from the row loop itself.  The first unit's low byte is the
+; most rows until the next such unit, * 24 / 256.
+newrow
+	move	x,l:<savx
+	move	x:<yend,a
+	move	lc,x0
+	move	y:<h2,b
+	add	x0,b	x:<kn12,y1
+	sub	x0,a	b1,x1
+	mpy	x1,y1,b	#>SCREEN_W*32,y1
+	move	a1,x0
+	IF	WIDE
+	mpy	x0,y1,a	x:<xoff,x0
+	move	#>32,y1
+	mac	x0,y1,a	#>4096,x0	; (640 * row + X:xoff + 64) / 4, << 8
+	move	a0,a
+	add	x0,a	b0,x1
+	ELSE
+	mpy	x0,y1,a	b0,x1		; 256 * row / 4, << 8
+	move	a0,a
+	ENDIF
+	bclr	#0,x:<lastbank		; C = the first span
+	move	#0,x0
+	move	x0,x:<lastbank
+	jcs	<newtri
+	move	#>C_ROW<<16,b
+	add	x1,b
+	move	b1,x:(r3)+
+	move	a1,x:(r3)+
+	move	l:<savx,x
+	rts
+newtri
+	move	#>C_TRI<<16,b
+	add	x1,b	x:<tri,x0
+	move	#>1024,y1
+	mpy	x0,y1,b	b1,x:(r3)+
+	move	b0,x:(r3)+		; number * 8
+	move	a1,x:(r3)+
+	move	l:<savx,x
+	rts
+	ELSE
 newbank
 	tfr	y1,b	a1,x:<lastbank
 	tst	b	#>C_BANK<<16,y1
@@ -1130,6 +1311,135 @@ newbank
 	or	y1,a
 	move	a1,x:(r3)+
 	rts
+	IF	HIRES
+newrow
+	move	x,l:<savx
+	move	x:<yend,a
+	move	lc,x0
+	sub	x0,a	#>20480,y1
+	move	a1,x0
+	mpy	x0,y1,a	x:<xoff,x0
+	move	#>32,y1
+	mac	x0,y1,a	#>4096,x0	; (640 * row + X:xoff + 64) / 4, << 8
+	move	a0,a
+	add	x0,a	#>-1,x1
+	cmp	x1,b	#>C_ROW<<16,x0
+	jeq	<newtri
+	move	x0,x:(r3)+
+	move	a1,x:(r3)+
+	move	#>$7fff00,x0
+	and	x0,b	x:<lastbank,a
+	move	b1,x0
+	cmp	x0,a	#>C_BANK<<16,y1
+	jeq	<newrow_done
+	or	y1,a
+	move	a1,x:(r3)+
+newrow_done
+	move	l:<savx,x
+	rts
+newtri
+	move	#>C_TRI<<16,x0
+	jclr	#F_HOLE,x:<flags,newtri_solid
+	move	#>C_HOLES<<16,x0
+newtri_solid
+	move	x:<lastbank,b
+	or	x0,b	x:<tri,x0
+	move	#>1024,y1
+	mpy	x0,y1,b	b1,x:(r3)+
+	move	b0,x:(r3)+		; number * 8
+	move	a1,x:(r3)+
+	move	l:<savx,x
+	rts
+	ENDIF
+	ENDIF
+	IF	STEPS
+
+; The triangle's first span in steps: say how long they are.  Changes b, x0, y0.
+steps_out
+	bset	#F_STEP,x:<flags
+	move	y:<dudx,b
+	IF	HIRES
+	jclr	#F_PAIR,x:<flags,steps_single
+	asl	b
+steps_single
+	ENDIF
+	move	b1,x0
+	move	x:<k16,y0
+	mpy	x0,y0,b	y:<dvdx8,x0
+	move	b0,b			; U's in Q8.8, << 8; the host adds V's
+	jclr	#23,x0,steps_down	; below it, and that carries if negative
+	move	#>1,x0
+	sub	x0,b
+steps_down
+	move	b1,x0
+	mpy	x0,y0,b			; B1 = whole texels, B0 = what is below
+	move	b1,x0
+	move	b0,y:<rdiv
+	mpy	x0,y0,b	#>$00ff00,x0
+	move	b0,b
+	and	x0,b	#>C_STEP<<16,x0
+	or	x0,b	y:<rdiv,x0
+	move	b1,x:(r3)+
+	move	x0,x:(r3)+
+	move	y:<dvdx8,b
+	IF	HIRES
+	jclr	#F_PAIR,x:<flags,steps_v
+	asl	b
+steps_v
+	ENDIF
+	move	b1,x:(r3)+
+	rts
+
+; U = R4 and V = B1 where the steps start: U's fraction << 8 | U, V in Q8.8;
+; a film has V first
+long_uv
+	move	r4,x0
+	move	x:<k8,y0
+	mpy	x0,y0,a	b1,x1
+	move	a0,a
+	or	x0,a	x:<k16,y0
+	IF	HIRES
+	mpy	x1,y0,b	a1,x:(r3)+
+	move	b0,x:(r3)+
+	ELSE
+	mpy	x1,y0,b
+	move	b0,x:(r3)+
+	move	a1,x:(r3)+
+	ENDIF
+	rts
+	IF	SCENE
+
+; LONGHEAD of a film: up to BLOCK pixels are a jump into the block's code, more
+; are that for what is over and then the number of full blocks.
+long_head
+	move	x:<khdrn,x0
+	mac	-x0,y1,a	#>(C_STEPS-LOOP)<<16,x0
+	move	a0,a
+	add	x0,a	#>BLOCK,b
+	cmp	y1,b	#>STEP_BYTES*128,x0
+	jlt	<long_blocks
+	clr	b	a1,x:(r3)+
+	move	#>STEP_BYTES*SHORT*256,b0
+	mac	-x0,y1,b
+	move	b0,x:(r3)+		; (SHORT - pixels) * STEP_BYTES
+	rts
+long_blocks
+	move	#>(C_LONG-C_STEPS)<<16,x0
+	add	x0,a	#>1,x0
+	tfr	y1,b	a1,x:(r3)+
+	sub	x0,b	#>(8388607+BLOCK)/BLOCK,x0
+	move	b1,y0
+	mpy	x0,y0,b	#>STEP_BYTES*128*BLOCK,x0
+	move	b1,y0			; Y0 = full blocks
+	clr	b
+	move	#>STEP_BYTES*SHORT*256,b0
+	mac	x0,y0,b	#>STEP_BYTES*128,x0
+	mac	-x0,y1,b	x:<k16,x0
+	mpy	x0,y0,a	b0,x:(r3)+
+	move	a0,x:(r3)+
+	rts
+	ENDIF
+	ELSE
 newrow
 	move	x,l:<savx
 	move	x:<yend,a
@@ -1139,16 +1449,9 @@ newrow
 	jeq	<newtri
 	move	x:<k16,x1
 	mpy	x1,x0,a	#>C_ROW<<16,x0
-	IF	BIG
-	move	x0,x:(r3)+
-	move	a0,x:(r3)+
-	move	l:<savx,x		; there are no banks
-	rts
-	ELSE
 	move	a0,a
 	or	x0,a	#>$7fff00,x0
 	and	x0,b	a1,x:(r3)+
-	ENDIF
 	move	x:<lastbank,a
 	move	b1,x0
 	cmp	x0,a
@@ -1165,27 +1468,12 @@ newtri
 	move	#>1024,y1
 	mpy	x1,y1,a	x:<k8,x1
 	move	a0,x:(r3)+		; number * 8
-	IF	BIG
-	move	x:<k16,y1
-	mpy	x0,y1,a	x:<xoff,x0
-	move	a0,x:(r3)+		; Y
-	mpy	x0,y1,a	l:<savx,x
-	move	a0,x:(r3)+		; the column its spans count from
-	rts
-	ENDIF
 	mpy	x1,x0,b	x:<lastbank,x0
 	move	b0,a
-	IF	HIRES
-	or	x0,a	x:<xoff,x0
-	move	x:<k16,y1
-	mpy	x0,y1,b	a1,x:(r3)+	; Y<<16 | bank<<8
-	move	l:<savx,x
-	move	b0,x:(r3)+		; the column its spans count from
-	ELSE
 	or	x0,a	l:<savx,x
 	move	a1,x:(r3)+		; Y<<16 | bank<<8
-	ENDIF
 	rts
+	ENDIF
 
 
 ; =============================================================================
@@ -1201,8 +1489,7 @@ build
 	move	a,y:<tint
 	ENDIF
 	IF	HIRES
-	clr	a
-	move	a,x:<ktop
+	jsr	>outline
 	jsr	<slice_open
 	ELSE
 	move	#>mask,r2
@@ -1223,6 +1510,9 @@ build
 	move	#>xbands,r0
 	move	#>$7fffff,x0
 	move	#>$800000,x1
+	IF	HIRES
+	move	#>0,x1
+	ENDIF
 	do	#BANDS,build_bands
 	move	x0,x:(r0)+
 	move	x1,x:(r0)+
@@ -1242,16 +1532,32 @@ slice_open
 	bclr	#14,x:<<m_crb
 	move	#>xfirst,x0
 	move	x0,x:<prev
-	move	#>mask,r2
-	move	#>$ffffff,x0
-	move	#>SLICE*COLS,x1
-	rep	x1
+	move	x:<ktop,x1
+	move	x:>xrows,a
+	add	x1,a	x:>xend,x0
+	cmp	x0,a	x:<kcols,y0
+	tgt	x0,a
+	move	a1,x:<k240
+	sub	x1,a	#>mask,r2
+	move	a1,x0
+	mpy	x0,y0,a	a1,y1		; Y1 = its rows
+	asr	a	#>$ffffff,x0
+	move	a0,a
+	rep	a1
 	move	x0,y:(r2)+
-	move	#>mask+COLS-1,r2	; the last word has 16 pixels
-	move	#COLS,n2
-	move	#>$ffff00,x0
-	rep	#SLICE
+	tfr	x0,b	x:>xspare,x0
+	sub	x0,b	#>mask-1,r2	; the screen's last word has 16 pixels
+	move	y0,n2
+	move	b1,x0
+	move	(r2)+n2
+	rep	y1
 	move	x0,y:(r2)+n2
+	mpy	x1,y0,b	x:>xword,x0
+	asr	b	#>mask,a
+	move	b0,b
+	sub	b,a
+	sub	x0,a
+	move	a1,x:<kmap
 	rts
 	ENDIF
 
@@ -1328,24 +1634,144 @@ cover2_end
 
 
 ; One run of the current row: X:runk pixels after the first one, X:runn long.
+	IF	SCENE
+; A1 = column - X:xoff - 64 does not fit a byte: count from here on.
+	IF	WIDE
+run_base
+	move	x:<xoff,x0
+	add	x0,a	#>3,x0
+	tfr	a,b
+	and	x0,a
+	move	a1,x0
+	sub	x0,b
+	move	b1,x:<xoff
+	bset	#23,x:<lastbank		; the next span says where it is
+	move	x0,a
+	move	#>255,x0
+	rts
+	ENDIF
+; Every fourth run: room for so many.  One takes 20 units at most.
+run_room
+	move	#0,r1
+	move	#>4*20,x1
+	jmp	<ring_wait
+run_out
+	move	(r1)+
+	jsset	#2,r1,run_room
+	move	x:<runk,x0
+	move	x:<sx,a
+	IF	WIDE
+	add	x0,a	x:<xoff,x1
+	sub	x1,a	#>64,x1
+	sub	x1,a	#>255,x0
+	jsmi	<run_base
+	cmp	x0,a
+	jsgt	<run_base
+	ELSE
+	add	x0,a
+	ENDIF
+	move	a1,x:<cx
+	jsset	#23,x:<lastbank,newrow
+	move	x:<runk,x0
+	move	y:<dudx,y1
+	mpy	x0,y1,a	y:<us,x1
+	asr	a	y:<dvdx,y1
+	move	a0,a
+	add	x1,a
+	mpy	x0,y1,b	a1,r4
+	asr	b	y:<vs,x1
+	move	b0,b
+	add	x1,b	x:<cx,x1
+	move	x:<runn,y1
+	; Y1 pixels from column X1 on, U = R4 and V = B1
+run_go
+	clr	a	x:<k16,y0
+	move	x:<kloop,a0
+	mac	x1,y0,a	x:<khdrn,x0
+	mac	x0,y1,a	b1,x1		; X1 = V
+	jmi	<run_long
+	move	a0,x:(r3)+
+	mpy	x1,y0,b	x:<kv,y0
+	move	b0,b
+	move	y:<dvdx8,x0
+	do	y1,run_pixels
+	tfr	b,a	r4,x1
+	and	y0,a	(r4)+n4
+	or	x1,a
+	add	x0,b	a1,x:(r3)+
+run_pixels
+	rts
+run_long
+	jsclr	#F_STEP,x:<flags,steps_out
+	LONGHEAD
+	tfr	x1,b
+	jmp	<long_uv
+	ELSE
 run_out
 	IF	HIRES
-	move	x:<runn,a
-	move	#>RUN,x0
+	move	#>20,x1			; most units
+	jsr	<ring_wait
+	move	x:<runk,x0		; its first column, from X:xoff + 64
+	move	x:<sx,a
+	add	x0,a	x:<xoff,x1
+	sub	x1,a	#>64,x1
+	sub	x1,a	#>255,x0
+	jmi	<run_base
 	cmp	x0,a
-	jle	<run_fits
-	sub	x0,a	x0,x:<runn	; longer than the ring likes: in pieces
-	move	a1,x:>xrest
-	jsr	<run_fits
-	bset	#23,x:<lastbank		; the same row once more
-	move	x:<runk,a
-	move	#>RUN,x0
-	add	x0,a	x:>xrest,x0
-	move	a1,x:<runk
-	move	x0,x:<runn
-	jmp	<run_out
-run_fits
-	ENDIF
+	jgt	<run_base
+run_based
+	move	a1,x:<cx
+	move	r1,a
+	move	x:<kbank,y1
+	and	y1,a	x:<lastbank,y1
+	cmp	y1,a
+	jsne	<newbank
+	move	x:<runk,x0
+	move	y:<dudx,y1
+	mpy	x0,y1,a	y:<us,x1
+	asr	a	y:<dvdx,y1
+	move	a0,a
+	add	x1,a
+	mpy	x0,y1,b	a1,r4
+	asr	b	y:<vs,x1
+	move	b0,b
+	add	x1,b	x:<cx,x1
+	move	x:<runn,y1
+	jset	#F_PAIR,x:<flags,run_pairs
+	clr	a	x:<k16,y0
+	move	#>LOOP*65536,a0
+	mac	x1,y0,a	x:<khdrn,x0
+	mac	x0,y1,a	b1,x1		; X1 = V
+	jmi	<run_long
+	move	a0,x:(r3)+
+	mpy	x1,y0,b	x:<kv,y0
+	move	b0,b
+	move	y:<dvdx8,x0
+	do	y1,run_pixels
+	tfr	b,a	r4,x1
+	and	y0,a	(r4)+n4
+	or	x1,a
+	add	x0,b	a1,x:(r3)+
+run_pixels
+	rts
+run_base				; out of reach: count from here on
+	move	x:<runk,x0
+	move	x:<sx,b
+	add	x0,b	#>3,x0
+	tfr	b,a
+	and	x0,a
+	move	a1,x0
+	sub	x0,b	#>64,x1
+	sub	x1,b
+	move	b1,x:<xoff
+	bset	#23,x:<lastbank		; the next span says where it is
+	jmp	<run_based
+run_long
+	jsclr	#F_STEP,x:<flags,steps_out
+	LONGHEAD
+	tfr	x1,b
+	jmp	<long_uv
+	ELSE
 	move	x:<runn,a
 	move	x:<booked,x0
 	add	x0,a	#>8,x0
@@ -1368,18 +1794,7 @@ run_fits
 	move	b0,b
 	add	x1,b	x:<sx,a
 	add	x0,a	x:<k16,y0
-	IF	WIDE
-	move	x:<xoff,x1
-	sub	x1,a	#>255,x0
-	jmi	<run_base
-	cmp	x0,a
-	jgt	<run_base
-run_based
-	ENDIF
 	move	a1,x1			; first pixel
-	IF	HIRES
-	jset	#F_PAIR,x:<flags,run_pairs
-	ENDIF
 	clr	a	x:<runn,y1
 	move	#>LOOP*65536,a0
 	mac	x1,y0,a	x:<khdrn,x0
@@ -1397,16 +1812,6 @@ run_uv
 	add	x0,b	a1,x:(r3)+
 run_pixels
 	rts
-	IF	WIDE
-run_base				; out of reach: count from here on
-	add	x1,a	#>C_BASE<<16,x0
-	move	a1,x:<xoff
-	move	a1,x1
-	mpy	x1,y0,a	x0,x:(r3)+
-	move	a0,x:(r3)+
-	clr	a
-	jmp	<run_based
-	ENDIF
 run_long
 	mac	-x0,y1,a	#>(C_LONG-LOOP)<<16,x0
 	move	a0,a
@@ -1414,7 +1819,11 @@ run_long
 	mpy	x0,y1,b	a1,x:(r3)+
 	move	b0,x:(r3)+
 	jmp	<run_uv
+	ENDIF
 
+	ENDIF
+
+	IF	STEPS==0
 ; ---- More units than can be booked at once: some rows at a time --------------
 rows_many
 	move	#lv,r0
@@ -1457,6 +1866,7 @@ some_next
 	tst	a
 	jgt	<some_next
 	rts
+	ENDIF
 
 ; ---- Tall triangles: PIECE rows of one half at a time ------------------------
 edges_odd
@@ -1527,7 +1937,7 @@ tall_more
 tall_next
 	move	y:<rowy,a
 	move	y:<rows,x0
-	add	x0,a	#>COLS,y0
+	add	x0,a	LCOLS,y0
 	move	a1,y:<rowy
 	mpy	x0,y0,a	x:<mptr,x1
 	asr	a
@@ -1562,13 +1972,32 @@ tall_lit
 	move	y:<chr5,r5
 	move	y:<chr6,r6
 tall_out
+	IF	STEPS
+	move	#>ROOM,x1
+	jsr	<ring_wait
+	ENDIF
+	IF	SCENE
+	move	#g1,r0
+	move	#2,n2
+	move	y:(r0)+,a		; all rows from this piece on
+	move	y:(r0),x0
+	add	x0,a	#lse,r2
+	move	#lv,r0
+	move	a1,y:<h2
+	ELSE
 	move	#lv,r0
 	move	#lse,r2
 	move	#2,n2
+	ENDIF
 	move	y:<rowy,a
 	move	y:<rows,b
 	add	b,a
+	IF	STEPS
+	move	a1,x:<yend
+	jsr	<rows_out
+	ELSE
 	jsr	<rows_some
+	ENDIF
 	move	r1,y:<chr1
 	move	r5,y:<chr5
 	move	r6,y:<chr6
@@ -1700,7 +2129,7 @@ shade
 	move	#>-1,x0
 	move	x0,x:<lastbank
 	clr	a	x:<xoff,y0	; code of 12 pixels, and column 0
-	move	#>LOOP*65536,a0
+	move	#>LOOP*65536-WIDE*64*256,a0	; (WIDE: 64 is column 0)
 	IF	WIDE			; columns count from X:xoff
 	move	x:<kytri,x0
 	ELSE
@@ -1965,6 +2394,13 @@ level
 	add	x0,b
 	asr	b
 level_top
+	IF	SCENE
+	move	#3,r1			; the first run looks for room
+level_step
+	move	y:<h2,b			; rows below this half
+	sub	y1,b	y1,y:<rows
+	move	b1,y:<h2
+	ELSE
 	move	y:<tint,x0
 	add	x0,b
 	move	b1,r1
@@ -1973,6 +2409,7 @@ level_step
 	asr	b	y:<ltb,x0
 	add	x0,b	y1,y:<rows
 	move	b1,n1
+	ENDIF
 	move	y1,b
 	tst	b
 	rts
@@ -2032,6 +2469,9 @@ large
 large_base
 	move	a1,x0
 	mpy	x0,y1,a
+	move	#>$fffffc,x0		; the stream has them in steps of four
+	and	x0,a	#>64,x0
+	sub	x0,a
 	move	a1,x:<xoff
 	ENDIF
 	jclr	#F_HOLE,x:<flags,large_solid
@@ -2044,7 +2484,7 @@ large_solid
 	move	y:<rowy,a		; mask of the first row in the picture
 	IF	HIRES
 	move	x:<ktop,x0
-	cmp	x0,a	#>COLS,y0
+	cmp	x0,a	LCOLS,y0
 	tlt	x0,a
 	move	a1,x0
 	mpy	x0,y0,a	x:<kmap,x0
@@ -2066,6 +2506,9 @@ large_row
 ; The long edge is the right chain.
 mid_left
 	jsr	<edge
+	IF	SCENE
+	move	y1,y:<h2		; all rows
+	ENDIF
 	asr	b	a1,y:<xr
 	move	y:<efx,x0
 	move	x0,x:<xr
@@ -2096,6 +2539,9 @@ ml_lower
 ; The long edge is the left chain.
 mid_right
 	jsr	<edge
+	IF	SCENE
+	move	y1,y:<h2		; all rows
+	ENDIF
 	asr	b	a1,y:<xl
 	move	y:<efx,x0
 	move	x0,x:<xl
@@ -2125,6 +2571,23 @@ mr_lower
 ; See-through triangles hide nothing, so the coverage mask does not know them:
 ; enter their whole extent in the band table.
 hole_bands
+	IF	HIRES			; first word, the one after the last
+	move	x:<k12,y1
+	move	y:<bmin,a
+	tst	a	x:<k24th,y0
+	jpl	<hole_left
+	clr	a
+hole_left
+	move	a1,x0
+	mpy	x0,y1,a	y:<bmax,x0
+	mpy	x0,y1,b	a1,x0
+	mpy	x0,y0,a	b1,x0
+	mpy	x0,y0,b	#>1,x0
+	add	x0,b	#>COLS,x0
+	cmp	x0,b	a1,n1
+	tgt	x0,b
+	move	b1,n2
+	ENDIF
 	move	x:<pb,r2
 	move	y:<rowy,a
 	move	y:(r2),b
@@ -2144,8 +2607,13 @@ bands_first
 	add	y0,a
 	add	x1,b	a1,r0
 	move	b1,b
+	IF	HIRES
+	move	n1,x0
+	move	n2,x1
+	ELSE
 	move	y:<bmin,x0
 	move	y:<bmax,x1
+	ENDIF
 	do	b1,bands_end
 	move	x:(r0),a
 	cmp	x0,a
@@ -2174,7 +2642,7 @@ ROWSTEP	macro
 ; One half of the triangle: Y:rows rows from row Y:rowy.
 walk_half
 	move	x:<mptr,r2
-	move	#COLS,n2
+	move	NCOLS,n2
 	move	y:<rowy,a
 	IF	HIRES
 	move	x:<ktop,x1
@@ -2204,6 +2672,269 @@ walk_top_ok
 	tfr	y0,b	r5,y:<savr5
 	tst	b	r6,y:<savr6
 	jmi	<wl_left
+	IF	SCENE
+wl_go
+	; A1 = pixels, Y0 = the first one, X0 = the edge's fraction / 2
+	move	a1,x:<cn
+	move	x0,y:<us
+	move	y0,x:<sx
+	move	x:<k24th,x1
+	mpy	x1,y0,a	x:<kn12,x0
+	move	a1,y1
+	mpy	x0,y1,b	r2,a
+	add	y1,a	b0,x1
+	tfr	y0,b	a1,r0		; R0 = its first word
+	sub	x1,b	x:<ktabs,x0
+	add	x0,b	b1,y:<pk	; first pixel's bit
+	move	x:<cn,y0
+	add	y0,b	b1,r4
+	move	x:<kdiff,x0
+	add	x0,b	x:(r4),a
+	move	x:<ktabe24,x0
+	cmp	x0,b	b1,r4		; the bit after the last one
+	jgt	<wl_wide
+	; Most rows lie in one word: take the pixels that are free
+	move	y:(r0),x0
+	move	y:(r4),x1
+	and	x1,a	x0,b
+	move	a1,x1
+	and	x0,a
+	jeq	<wl_hidden
+	move	a1,y0
+	eor	y0,b
+	move	b1,y:(r0)
+	eor	x1,a			; what is not free
+	jne	<wl_part_one
+wl_whole				; all of the row shows
+	move	(r1)+
+	jsset	#2,r1,run_room
+	IF	WIDE
+	move	x:<sx,a
+	move	x:<xoff,x1
+	sub	x1,a	#>64,x1
+	sub	x1,a	#>255,x0
+	jsmi	<run_base
+	cmp	x0,a
+	jsgt	<run_base
+	move	a1,x:<cx
+	ENDIF
+	jsset	#23,x:<lastbank,newrow
+	move	r5,a			; U and V of its first pixel
+	move	y:<us,x0
+	move	y:<dudx,y1
+	mac	-x0,y1,a	y:<dvdx,y1
+	move	r6,b
+	mac	-x0,y1,b	a1,r4
+	IF	WIDE
+	move	x:<cx,x1
+	ELSE
+	move	x:<sx,x1
+	ENDIF
+	move	x:<cn,y1
+	jsr	<run_go
+wl_next
+	move	y:<savr5,r5
+	move	y:<savr6,r6
+wl_step
+	move	(r2)+n2
+wl_end
+	move	r2,x:<mptr
+wl_out
+	rts
+wl_hidden
+	move	y:<savr5,r5
+	move	y:<savr6,r6
+wl_empty
+	bset	#23,x:<lastbank
+	move	r3,a			; many such rows in a row could let the
+	move	r7,x0			; ring run dry
+	sub	x0,a	x:<kqueue,x0
+	and	x0,a
+	jne	<wl_step
+	bclr	#14,x:<<m_crb
+	jmp	<wl_step
+
+; More than one word: A = the first one's pixels, B1 = Y:tabe + the bit after
+; the last one, X0 = Y:tabe + 24, R0 = the first word.  What is free goes to Y:lv.
+WLWORD	macro				; X1 = pixels, Y1 = those that are not free
+	move	y:(r0),x0
+	tfr	x1,a
+	and	x0,a	x0,b
+	move	a1,y0
+	eor	y0,b	a1,y:(r6)+
+	move	b1,y:(r0)+
+	eor	x1,a	x:<runk,b
+	or	y1,a
+	or	y0,b	a1,y1
+	move	b1,x:<runk		; those that are
+	endm
+wl_wide
+	sub	x0,b	a1,x1
+	move	r6,y:<vs
+	move	#lv,r6
+	clr	a	b1,n1		; pixels in the words to come
+	move	a1,x:<runk
+	move	a1,y1
+	WLWORD
+	move	n1,b
+	move	x:<kn24,x0
+	cmp	x0,b	#>1,x0
+	jle	<wl_last
+	sub	x0,b	x:<k24th,y0
+	move	b1,x0
+	mpy	x0,y0,a	x:<kn12,y0
+	move	a1,x0
+	mpy	x0,y0,a	a1,x1		; X1 = words in between
+	move	a0,y0
+	sub	y0,b	#>1,y0
+	add	y0,b	#0,y0
+	clr	b	b1,n1		; pixels in the last one
+	move	#>$ffffff,a
+	do	x1,wl_middle
+	move	y:(r0),x0
+	move	y0,y:(r0)+
+	or	x0,b	x0,y:(r6)+
+	and	x0,a
+wl_middle
+	move	x:<runk,x0
+	or	x0,b
+	not	a	b1,x:<runk
+	or	y1,a
+	move	a1,y1
+wl_last
+	move	n1,b
+	move	x:<ktabe,x0
+	add	x0,b
+	move	b1,r4
+	nop
+	move	y:(r4),x1
+	WLWORD
+	move	y:<vs,r6
+	move	x:<runk,b
+	tst	b	y1,a
+	jeq	<wl_hidden
+	tst	a
+	jne	<wl_part
+	jmp	<wl_whole
+	ELSE
+	IF	HIRES
+wl_go
+	; A1 = pixels, Y0 = the first one, X0 = the edge's fraction / 2
+	move	a1,x:<cn
+	move	x0,y:<us
+	move	y0,x:<sx
+	move	x:<k24th,x1
+	mpy	x1,y0,a	x:<kn12,x0
+	move	a1,y1
+	mpy	x0,y1,b	r2,a
+	add	y1,a	b0,x1
+	tfr	y0,b	a1,r0		; R0 = its first word
+	sub	x1,b	x:<ktabs,x0
+	add	x0,b	b1,y:<pk	; first pixel's bit
+	move	x:<cn,y0
+	add	y0,b	b1,r4
+	move	x:<kdiff,x0
+	add	x0,b	x:(r4),a
+	move	#>tabe+24,x0
+	cmp	x0,b	b1,r4		; the bit after the last one
+	jgt	<wl_wide
+	; Most rows lie in one word.  Take the pixels that are free, unless they
+	; can be seen through, and keep them in Y:lv.
+	move	y:(r0),x0
+	move	y:(r4),x1
+	and	x1,a	x0,b
+	move	a1,x1
+	and	x0,a			; free
+	jeq	<wl_hidden
+	move	a1,y:>lv
+	eor	x1,a	a1,y0
+	eor	y0,b	a1,y:<rdiv	; what is not
+	jset	#F_HOLE,x:<flags,wl_seen
+	move	b1,y:(r0)
+wl_seen
+	move	r5,a			; U and V of its first pixel
+	move	y:<us,x0
+	move	y:<dudx,y1
+	mac	-x0,y1,a	y:<dvdx,y1
+	move	r6,b
+	mac	-x0,y1,b	a1,y:<us
+	move	b1,y:<vs
+	move	y:<rdiv,b
+	tst	b	x:<cn,x0
+	jne	<wl_part
+	move	b,x:<runk
+	move	x0,x:<runn
+	jsr	<run_out
+wl_next
+	move	y:<savr5,r5
+	move	y:<savr6,r6
+wl_step
+	move	(r1)+n1
+	move	(r2)+n2
+wl_end
+	move	r2,x:<mptr
+wl_out
+	rts
+wl_hidden
+	move	y:<savr5,r5
+	move	y:<savr6,r6
+wl_empty
+	bset	#23,x:<lastbank
+	move	r3,a			; many such rows in a row could let the
+	move	r7,x0			; ring run dry
+	sub	x0,a	x:<kqueue,x0
+	and	x0,a
+	jne	<wl_step
+	bclr	#14,x:<<m_crb
+	jmp	<wl_step
+
+; More than one word: A = the first one's pixels, B1 = Y:tabe + the bit after
+; the last one, R0 = the first word.
+wl_wide
+	move	#>tabe,x0
+	sub	x0,b	r6,y:<vs
+	move	#lv,r6
+	move	#0,x1
+	move	b1,x:<runn
+	move	x1,x:<runk		; what is free
+	move	x1,y:<rdiv		; what is not
+wl_word
+	move	x:<runn,b
+	move	x:<kn24,x0
+	cmp	x0,b	#>tabe,x1
+	jge	<wl_inside
+	add	x1,b
+	move	b1,r4
+	move	#>0,b
+	move	y:(r4),x1
+	and	x1,a
+wl_inside
+	sub	x0,b	y:(r0),x0
+	move	b1,x:<runn		; pixels in the words to come
+	move	a1,x1
+	and	x0,a	x:<runk,b
+	move	a1,y0
+	or	y0,b	a1,y:(r6)+
+	eor	x1,a	b1,x:<runk
+	move	y:<rdiv,x1
+	or	x1,a
+	move	a1,y:<rdiv
+	tfr	x0,b
+	eor	y0,b
+	jset	#F_HOLE,x:<flags,wl_through
+	move	b1,y:(r0)
+wl_through
+	move	(r0)+
+	move	#>$ffffff,a
+	move	x:<runn,b
+	tst	b
+	jgt	<wl_word
+	move	y:<vs,r6
+	move	x:<runk,a
+	tst	a
+	jeq	<wl_hidden
+	jmp	<wl_seen
+	ELSE
 wl_go
 	; A1 = pixels, Y0 = the first one, X0 = the edge's fraction / 2
 	move	a1,x:<cn
@@ -2292,6 +3023,8 @@ wl_empty
 	move	#>0,x1			; many such rows in a row could let the
 	jsr	<ring_wait		; ring run dry
 	jmp	<wl_step
+	ENDIF
+	ENDIF
 
 ; Starts left of the picture: B = first pixel (< 0).
 wl_left
@@ -2313,9 +3046,29 @@ wl_left
 
 ; Some of the row's pixels are free: find each run of them.  Y:efl = bit of a
 ; run's start, Y:etl = bit where it ends, both counted from the first word.
+	IF	SCENE
+wl_part_one
+	move	y0,y:>lv
+	ENDIF
 wl_part
+	IF	SCENE
+	move	r5,a			; U and V of its first pixel
+	move	y:<us,x0
+	move	y:<dudx,y1
+	mac	-x0,y1,a	y:<dvdx,y1
+	move	r6,b
+	mac	-x0,y1,b	a1,y:<us
+	move	b1,y:<vs
+	move	x:<cn,x0
+	ENDIF
+	IF	STEPS
+	move	y:<pk,a
+	add	x0,a	a1,y:<etl
+	move	a1,y:<pnew		; bit after the last pixel
+	ELSE
 	move	y:<pk,x0
 	move	x0,y:<etl
+	ENDIF
 wl_run
 	clr	a	y:<etl,x0
 	jsr	<find
@@ -2430,27 +3183,39 @@ walk_top
 ; The extent of what was drawn in each band of eight rows, for the next time
 ; this page is cleared, and the end of the stream.
 build_done
-	IF	SCENE==0
-	move	#>mask,r2
-	move	#7*COLS,n2
-	move	#COLS,n0
 	IF	HIRES
 	move	x:<prev,r0		; the next slice's list ends here
 	move	x:<ktop,a
 	asr	a	#0,x0
 	asr	a	x0,x:(r0)
 	move	#>xbands,x0
-	add	x0,a
+	add	x0,a	x:<kcols,x0
 	move	a1,r5
-	do	#SLICE/8,extent_end
+	move	x0,n0
+	move	#>7,y0
+	mpy	x0,y0,a	#>mask,r2
+	asr	a	x:<ktop,x0
+	move	a0,n2			; seven rows on
+	move	x:<k240,a
+	sub	x0,a
+	lsr	a
+	lsr	a
+	lsr	a
+	do	a1,extent_end
 	ELSE
+	IF	SCENE==0
+	move	#>mask,r2
+	move	#7*COLS,n2
+	move	#COLS,n0
 	move	#>xbands,r5
 	do	#BANDS,extent_end
 	ENDIF
+	ENDIF
+	IF	SCENE==0
 	move	#>0,x1
 	jsr	<ring_wait
 	move	#lv,r4
-	do	#COLS,extent_and
+	do	NCOLS,extent_and
 	move	r2,r0
 	move	(r2)+
 	move	y:(r0)+n0,a
@@ -2460,6 +3225,43 @@ build_done
 	move	a1,y:(r4)+
 extent_and
 	move	(r2)+n2
+	IF	HIRES
+	move	#>0,x0
+	move	x0,y:(r4)		; stops the search
+	move	r4,x1
+	move	(r4)-
+	move	x:>xspare,x0
+	move	y:(r4),a
+	or	x0,a	r4,r0
+	move	a1,y:(r4)
+	move	#lv,r4
+	move	#>$ffffff,x0
+extent_left
+	move	y:(r4)+,a
+	cmp	x0,a	r4,b
+	jeq	<extent_left
+	cmp	x1,b	#>lv+1,x1
+	jgt	<extent_none		; all of it is free
+	sub	x1,b	x:>xword,x1
+	add	x1,b
+extent_right
+	move	y:(r0)-,a
+	cmp	x0,a	r0,x1
+	jeq	<extent_right
+	move	x:(r5),a		; the first word and the one after the last
+	cmp	b,a	#>lv-2,x0
+	tgt	b,a
+	tfr	x1,b	a,x:(r5)+
+	sub	x0,b	x:>xword,x1
+	add	x1,b	x:(r5),x0
+	cmp	x0,b
+	tlt	x0,b
+	move	b,x:(r5)-
+extent_none
+	move	x:<kcols,n0
+	move	(r5)+
+	move	(r5)+
+	ELSE
 	move	#>0,x0
 	move	x0,y:(r4)-		; stops the search
 	move	#>$0000ff,x0
@@ -2512,19 +3314,15 @@ extent_none
 	move	#COLS,n0
 	move	(r5)+
 	move	(r5)+
+	ENDIF
 extent_end
 	ENDIF
 	IF	HIRES
 	jsr	>slice_fill
-	move	x:<kmap,a
-	move	#>SLICE*COLS,x0
-	sub	x0,a	x:<k240,b
-	move	a1,x:<kmap
-	move	b,x:<ktop
-	move	#>SLICE,x0
-	add	x0,b	#>SCREEN_H,x0
-	cmp	x0,b	b1,x:<k240
-	jgt	<slices_end
+	move	x:<k240,a
+	move	x:>xend,x0
+	cmp	x0,a	a1,x:<ktop
+	jge	<slices_end
 	move	x:>xfirst,x0
 	move	x0,x:<node
 	jsr	<slice_open
@@ -2534,7 +3332,11 @@ slices_end
 	ENDIF
 	move	#>FLUSH+8,x1
 	jsr	<ring_wait
+	IF	STEPS
+	move	#>C_END<<16,x0
+	ELSE
 	move	#>C_TRI<<16,x0
+	ENDIF
 	move	x0,x:(r3)+
 	move	#>$ffff00,x0
 	rep	#FLUSH+1
@@ -2583,7 +3385,7 @@ build_drain
 	do	#SCREEN_H/2*(1+WIDE),build_sent
 	ELSE
 	move	#>xbands,r0
-	do	#2*BANDS,build_sent
+	do	#2*BANDS*(1-HIRES)+HIRES,build_sent
 	ENDIF
 	jclr	#m_htde,x:<<m_hsr,*
 	movep	x:(r0)+,x:<<m_htx
@@ -2650,13 +3452,9 @@ over_frame
 	ENDIF
 	dc	CENTRE_Y,1024,64000,$ffff00
 over_picture
-	dc	RING-MARGIN,RING-1,RING-24,MARGIN
+	dc	RING-MARGIN,RING-1,RING-24,64	; and 1/64 of a pixel
 	dc	ytri-3*xnode,SCREEN_W*4096,$fff000,12,24,tabs,tabe,COLS,mask,xinv
-	IF	HIRES
-	dc	SLICE
-	ELSE
 	dc	SCREEN_H
-	ENDIF
 	dc	2796203			; 2^23/3, rounded up
 	dc	23*4096,PIECE
 
@@ -2677,6 +3475,8 @@ cmd_readx
 main_loop_r
 	jmp	<main_loop
 
+; Of the 640-column program this part lies in X memory.
+TARGETS	macro	entry
 ; One packed triple from the host, all three << 8: X1 = x, B0 = y, Y1 = z.
 get_xyz
 	GETW	x0
@@ -2694,7 +3494,7 @@ get_xyz
 
 ; ---- TARGET: offset += (delta * weight) >> 12 -------------------------------
 ; Comes before FRAME; the end of the picture has cleared the offsets.
-cmd_target
+entry
 	GETW	x0
 	move	x0,y:<kr
 	GETW	a
@@ -2704,16 +3504,16 @@ cmd_target
 	move	a1,r0
 	GETW	x0
 	do	x0,target_end
-	jsr	<get_xyz
+	jsr	GET_XYZ
 	move	y1,y:<rdiv
 	move	b0,y:<efx
 	move	y:<kr,y0
 	move	x:<k16,y1
-	jsr	<add_delta
+	jsr	ADD_DELTA
 	move	y:<efx,x1
-	jsr	<add_delta
+	jsr	ADD_DELTA
 	move	y:<rdiv,x1
-	jsr	<add_delta
+	jsr	ADD_DELTA
 	move	(r0)+
 target_end
 	jmp	<main_loop
@@ -2725,24 +3525,139 @@ add_delta
 	add	x0,b
 	move	b1,x:(r0)+
 	rts
+	endm
+
+	IF	HIRES
+	DEFINE	GET_XYZ	'>get_xyz'
+	DEFINE	ADD_DELTA	'>add_delta'
+cmd_target
+	jmp	>target
+	ELSE
+	DEFINE	GET_XYZ	'<get_xyz'
+	DEFINE	ADD_DELTA	'<add_delta'
+	TARGETS	cmd_target
+	ENDIF
 
 	IF	HIRES
 ; =============================================================================
 ; The rest of the program lies in X memory, behind the texture coordinates.
 ; =============================================================================
 	org	p:HIGH+xfirst
-	dc	0,0,xbefore
-	dup	3*BANDS				; nothing drawn yet
-	dc	$7fffff,$800000
+	dc	0,xbefore,0,0,0,0
+	dup	3				; nothing drawn yet
+	dup	BANDS
+	dc	0
+	endm
+	dc	$7fffff,$800000,$7fffff,$800000
 	endm
 
-; Header of 0 to 16 pixels in pairs
+; Header of 0 to PAIRS pixels in pairs
 pair_code
 	dc	0,(LOOP-PIXEL)<<16
 	dc	(C_PAIR-7)<<16,(C_ODD-6)<<16,(C_PAIR-14)<<16,(C_ODD-12)<<16
-	dc	(C_PAIR-21)<<16,(C_ODD-18)<<16,(C_PAIR-28)<<16,(C_ODD-24)<<16
-	dc	(C_PAIR-35)<<16,(C_ODD-30)<<16,(C_PAIR-42)<<16,(C_ODD-36)<<16
-	dc	(C_PAIR-49)<<16,(C_ODD-42)<<16,(C_PAIR-56)<<16
+	dc	(C_PAIR-21)<<16,(C_ODD-18)<<16,(C_PAIR-28)<<16
+
+; ---- The mask's place --------------------------------------------------------
+; It covers the outline of the model and that of the page's last picture, so
+; that it also knows what has to become black: X:xword the first word, X:kcols
+; words a row, X:xrows rows at a time from X:ktop up to X:xend, all in eights.
+outline
+	move	#>xproj,r0
+	jsr	>limits
+	move	x:<kmargin,x0		; 1/64 of a pixel for the edges' rounding
+	sub	x0,a	#>0,x1
+	tmi	x1,a
+	add	x0,b	#>SCREEN_W*4096-1,x0
+	cmp	x0,b	#BANDS,n1
+	tgt	x0,b
+	move	x:>xpage,r1
+	move	x:<k12,y1
+	move	(r1)+n1
+	jsr	>both
+	move	x:<k24th,y0
+	mpy	x0,y1,a
+	move	a1,x0
+	mpy	x0,y0,a	x1,x0		; A1 = first word
+	mpy	x0,y1,b	a1,x:>xword
+	move	b1,x0
+	mpy	x0,y0,b	#>1,x1
+	add	x1,b	a1,x0		; B1 = the one after the last
+	move	b1,b
+	sub	x0,b	b1,a
+	move	b1,x:<kcols
+	move	#>COLS,x0
+	cmp	x0,a	#>0,x1
+	jlt	>outline_whole
+	move	#>$0000ff,x1
+outline_whole
+	move	x1,x:>xspare
+	move	x:<kxinv,r0
+	move	x:<kcols,n0
+	move	#>MASKW-1,x0
+	move	x:(r0+n0),y0
+	mpy	x0,y0,a	#>$fffff8,x0
+	and	x0,a	#>xproj+1,r0
+	move	a1,x:>xrows
+	jsr	>limits
+	tst	a	#>0,x1
+	tmi	x1,a
+	move	#>SCREEN_H*4096,x0
+	cmp	x0,b	x:<k12,y1
+	tgt	x0,b
+	jsr	>both
+	mpy	x0,y1,a	#>$fffff8,x0
+	and	x0,a	#>7,y0
+	move	a1,x:<ktop
+	mpy	x1,y1,b
+	add	y0,b
+	and	x0,b	#>8,x0
+	cmp	a,b
+	jgt	>outline_rows
+	tfr	a,b
+	add	x0,b
+outline_rows
+	move	b1,x:>xend
+	rts
+
+; Least and greatest of all vertices' coordinate X:(R0)
+limits
+	move	#4,n0
+	move	#>$7fffff,a
+	move	#>$800000,b
+	move	x:(r0)+n0,x0
+	do	#N_VERT/2,limits_end
+	cmp	x0,a
+	tgt	x0,a
+	cmp	x0,b	x:(r0)+n0,x1
+	tlt	x0,b
+	cmp	x1,a
+	tgt	x1,a
+	cmp	x1,b	x:(r0)+n0,x0
+	tlt	x1,b
+limits_end
+	rts
+
+; A to B is this picture's, X:(R1)+ the last one's: remember the one, X0 to X1
+; is the least and the greatest of both.
+both
+	move	x:(r1),x0
+	move	a1,x:(r1)+
+	move	x:(r1),x1
+	move	b1,x:(r1)+
+	cmp	x0,a
+	tgt	x0,a
+	cmp	x1,b
+	tlt	x1,b
+	cmp	a,b
+	jge	>both_some
+	clr	a
+	clr	b			; there is nothing at all
+both_some
+	move	a1,x0
+	move	b1,x1
+	rts
+
+	TARGETS	target
 
 ; Are its texels at least two pixels wide?
 pair_test
@@ -2758,34 +3673,24 @@ pair_test
 pair_no
 	rts
 
-; A run in pairs: X1 = its first column, R4 and B1 = U and V there, Y0 = 2^7.
+; A run in pairs: X1 = its first column, R4 and B1 = U and V there, Y1 = pixels.
 ; A pair has the texel of its middle.
 run_pairs
+	move	#>PAIRS,a
+	cmp	y1,a	x:<k16,y0
+	jlt	>pairs_long
+	tfr	y1,a	#>pair_code-HIGH,x0
+	add	x0,a
+	move	a1,r0
 	mpy	x1,y0,a	b1,x1
 	mpy	x1,y0,b	a0,x0
 	move	b0,b			; V<<16
-	move	x:<runn,a
-	move	#>17,y1
-	cmp	y1,a	a1,y1		; Y1 = pixels
-	jge	>pairs_long
-	move	#>pair_code-HIGH,x1
-	add	x1,a
-	move	a1,r0
-	nop
 	move	x:(r0),a
 	or	x0,a
 	move	a1,x:(r3)+
-pairs_first
 	move	x:<kv,y0
 	jclr	#0,y1,pairs_even
-	tfr	b,a	r4,x1
-	and	y0,a
-	or	x1,a	y:<dudx,x1
-	move	a1,x:(r3)+
-	move	r4,a
-	add	x1,a	y:<dvdx8,x0
-	move	a1,r4
-	add	x0,b
+	jsr	>pair_odd
 pairs_even
 	move	y:<dudx,a		; half a pixel on
 	asr	a	r4,x1
@@ -2812,59 +3717,86 @@ pairs_out
 	move	y:<dudx,n4
 pairs_done
 	rts
+pair_odd				; one pixel: B = V<<16, Y0 = $FF0000
+	tfr	b,a	r4,x1
+	and	y0,a	(r4)+n4
+	or	x1,a	y:<dvdx8,x0
+	add	x0,b	a1,x:(r3)+
+	rts
 pairs_long
-	move	#>C_LONG2<<16,a
-	or	x0,a	x:<k16,x1
-	mpy	x1,y1,a	a1,x:(r3)+
-	move	a0,x:(r3)+
-	jmp	>pairs_first
+	tfr	b,a			; keeps V
+	jsclr	#F_STEP,x:<flags,steps_out
+	move	x:<k16,y0
+	mpy	x1,y0,b	#>C_LONG2<<16,x0
+	move	b0,b
+	or	x0,b	a1,x1
+	move	b1,x:(r3)+
+	tfr	y1,b	#>1,x0
+	and	x0,b			; 1 if a pixel comes first
+	asl	b
+	sub	y1,b
+	move	b1,x0
+	mpy	x0,y0,b
+	move	b0,x:(r3)+		; less that, -2 * pairs
+	mpy	x1,y0,b	x:<kv,y0
+	move	b0,b
+	jclr	#0,y1,pairs_steps
+	jsr	>pair_odd
+pairs_steps
+	move	y:<dudx,a
+	asr	a	r4,x1
+	add	x1,a
+	move	a1,r4
+	move	y:<dvdx8,a
+	asr	a
+	add	a,b	x:<k8,y0	; V<<16
+	move	b1,x0
+	mpy	x0,y0,b
+	jmp	<long_uv
 
 ; What of this slice was drawn on the page and is free now becomes black.  From
 ; the last row up, for each row spoils the word behind its last one.
-; Y:us = the row, Y:vs = its header, Y:h1 = first column, Y:h2 = the one after
-; the last, both at a word's edge.
+; Y:us = the row, Y:vs = its place << 8, Y:h1 = first column, Y:h2 = the one
+; after the last, both at a word's edge.
 slice_fill
-	move	x:<ktop,a
+	move	x:<k240,a
 	asr	a	x:>xpage,x0
-	asr	a	#2,n5
-	add	x0,a	#>2*(SLICE/8)-2,x0
-	add	x0,a	#>mask+SLICE*COLS-COLS,x0
+	asr	a
+	asr	a	#>1,x1
+	add	x0,a	x1,x0
+	sub	x1,a
 	move	a1,r5
-	move	x0,y:<us
-	move	x:<ktop,a
-	move	#>SLICE-1,x0
-	add	x0,a	x:<k16,y0
+	move	x:<k240,a
+	sub	x0,a	#>20480,y0
 	move	a1,x0
-	mpy	x0,y0,a	#>C_FILL<<16,x0
+	mpy	x0,y0,b	x:<kcols,y0
+	mpy	x0,y0,a	b0,y:<vs
+	asr	a	x:<kmap,x0
 	move	a0,a
-	or	x0,a
-	move	a1,y:<vs
-	do	#SLICE/8,fill_end
-	move	x:(r5)+,a		; first and last, pixels<<12
-	move	x:(r5)-,b
-	move	(r5)-n5
-	cmp	a,b	#>0,x0
-	jlt	>fill_none
-	tst	a
-	tmi	x0,a
-	move	#>(SCREEN_W-1)*4096,x0
-	cmp	x0,b	x:<k12,y1
-	tgt	x0,b
-	move	a,x0
-	mpy	x0,y1,a	x:<k24th,y0
+	add	x0,a	x:>xword,x0
+	add	x0,a	x:<ktop,x0
+	move	a1,y:<us
+	move	x:<k240,a
+	sub	x0,a
+	lsr	a
+	lsr	a
+	lsr	a
+	do	a1,fill_end
+	move	x:(r5)-,x0		; first word << 12 | the one after the last
+	tfr	x0,b	#>$000fff,x1
+	and	x1,b	x:<k12,y0
+	jeq	>fill_none
+	mpy	x0,y0,a	#>12,y0
 	move	a1,x0
-	mpy	x0,y0,a	b,x0
-	move	a1,n1			; first word
-	mpy	x0,y1,b	#>12,x1
-	move	b1,x0
-	mpy	x0,y0,b	a1,x0
-	mpy	x0,x1,a	#>1,x0
+	mpy	x0,y0,a	b1,x1
 	move	a0,y:<h1
-	add	x0,b
-	move	b1,n2			; the one after the last
-	move	b1,x0
-	mpy	x0,x1,b	y:<us,r6
-	move	b0,y:<h2
+	mpy	x1,y0,a	x:>xword,y1
+	move	a0,y:<h2
+	tfr	x0,a
+	sub	y1,a
+	sub	y1,b	a1,n1
+	move	b1,n2
+	move	y:<us,r6
 	move	y:<vs,x0
 	move	x0,y:<etl
 	do	#8,fill_rows
@@ -2913,15 +3845,21 @@ fill_emit
 	move	a1,y:<efx
 	move	#>4,x1
 	jsr	<ring_wait
-	move	y:<etl,x0
 	move	y:<efl,a
 	move	#>1,x1
-	sub	x1,a	x:<k16,y1
-	move	x0,x:(r3)+
+	sub	x1,a	#>32,y1
 	move	a1,x0
-	mpy	x0,y1,a	y:<efl,x0
+	mpy	x0,y1,a	y:<etl,x0
+	move	a0,a
+	add	x0,a	#>$0000c0,x0	; place << 8 | (column & 3) << 6
+	tfr	a,b	x:<k16,y1
+	and	x0,b
+	asl	b
+	asl	b	#>C_FILL<<16,x0
+	or	x0,b	y:<efl,x0
+	move	b1,x:(r3)+
 	move	r0,b
-	sub	x0,b	a0,x:(r3)+
+	sub	x0,b	a1,x:(r3)+
 	move	b1,x0
 	mpy	x0,y1,b	y:<efx,a
 	tst	a	b0,x:(r3)+
@@ -2930,20 +3868,21 @@ fill_emit
 	jmp	>fill_covered
 fill_next
 	move	y:<etl,a		; the row above
-	move	#>$100,x0
-	sub	x0,a	#COLS,n6
+	move	#>160*256,x0
+	sub	x0,a	x:<kcols,n6
 	move	a1,y:<etl
 	move	(r6)-n6
 fill_rows
 	nop
 fill_none
-	move	y:<us,a
-	move	#>8*COLS,x0
-	sub	x0,a	y:<vs,b
-	move	a1,y:<us
-	move	#>$800,x0
-	sub	x0,b
-	move	b1,y:<vs
+	move	x:<kcols,a		; the band above
+	asl	a
+	asl	a
+	asl	a	y:<us,b
+	sub	a,b	#>8*160*256,x0
+	move	y:<vs,a
+	sub	x0,a	b1,y:<us
+	move	a1,y:<vs
 fill_end
 	rts
 
@@ -2951,12 +3890,19 @@ fill_end
 keep_bands
 	move	x:>xpage,r1
 	move	#>xbands,r0
-	do	#2*BANDS,keep_end
+	move	#>2048,y0
 	move	x:(r0)+,x0
-	move	x0,x:(r1)+
+	do	#BANDS,keep_end
+	mpy	x0,y0,a	x:(r0)+,x1
+	move	a0,a
+	add	x1,a	x:(r0)+,x0
+	move	a1,x:(r1)+
 keep_end
+	move	#4,n1
+	nop
+	move	(r1)+n1
 	move	r1,a
-	move	#>xbefore+6*BANDS,x0
+	move	#>xbefore+3*KEPT,x0
 	cmp	x0,a	#>xbefore,x0
 	tge	x0,a
 	move	a1,x:>xpage

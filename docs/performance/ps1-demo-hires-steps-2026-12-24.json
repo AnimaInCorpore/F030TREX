@@ -1,0 +1,125 @@
+{
+  "description": "OPTIMIZATION.md 1.5a after the mask fitted to the outline, long spans in steps and the short way for one-word rows: steps 0-329, every one shown, pages changed at once. Stages: motion, upload, clear, music copying, draw (with waiting for the DSP), rest; 38400 ticks a second. Emulator only. The version before: ps1-demo-hires-2026-12-24.json.",
+  "hatari": "e0ba35347e5783793888a637e2d3bc181ef265910329a30cdac8b69e282ef46b",
+  "hatari_options": "--machine falcon --cpulevel 3 --cpuclock 16 --fpu none --mmu false --cpu-exact true --compatible true --data-cache true --addr24 true --videl-contention true --monitor rgb --dsp emu --frameskips 4 --fast-boot true --patch-tos true",
+  "tos402": "b567366bf2a2201bf39d6e0396affac81ffba15a468cb3ad600d41e1112cdeeb",
+  "release": {
+    "trexhi": "0f2f690d0f1ff7e7caf970fa8f61452b402d2b170356ee69b69fcd982fd34444",
+    "trextour": "7e9516e41d189dbb85dfe2bd13d9c225f5d964b9837fc83db001804c89bd4bb8",
+    "trex": "b420d764444467528dbe91475967160ce9a05629db071fe7363c64c2bf5a6a9f",
+    "music": "e072c6f921139ffcd85d3dc248850204a0f696c2cea5978f79647629f7766a2e",
+    "dsp_image_640": "b4ea2815a97dccef13c67e3604f389b087b0dbd4ebf8f5dd702195451b9a01fd",
+    "dsp_image_256": "4b8c5e15d762a838b28f174ee2b112d854288b37e97dcbcd39c186766b70219c",
+    "tables": "e87d3f896b0c25dc4a201dc29bcbf3585f358ce1700c7e10608acfb9830dd247"
+  },
+  "runs": {
+    "640-4mb": {
+      "host": "cbef7e2dbe50a490f894a5a5b218de4fd585d37476c7b786b76f14e008aa7a20",
+      "tos": "4.02",
+      "memory_mib": 4,
+      "music": false,
+      "pictures": 330,
+      "stage_ticks_total": [
+        6103,
+        122574,
+        779,
+        503,
+        1673334,
+        1183
+      ],
+      "ms": 142.4,
+      "slowest_ms": 258.7,
+      "ms_by_steps": {
+        "0-59": 60.0,
+        "60-109": 89.3,
+        "110-144": 137.3,
+        "145-169": 231.0,
+        "170-209": 240.5,
+        "210-244": 191.1,
+        "245-329": 141.6
+      }
+    },
+    "640": {
+      "host": "cbef7e2dbe50a490f894a5a5b218de4fd585d37476c7b786b76f14e008aa7a20",
+      "tos": "4.02",
+      "memory_mib": 14,
+      "music": false,
+      "pictures": 330,
+      "stage_ticks_total": [
+        5853,
+        122655,
+        795,
+        521,
+        1674206,
+        1147
+      ],
+      "ms": 142.45,
+      "slowest_ms": 259.8,
+      "ms_by_steps": {
+        "0-59": 60.1,
+        "60-109": 89.2,
+        "110-144": 137.2,
+        "145-169": 230.9,
+        "170-209": 240.6,
+        "210-244": 191.2,
+        "245-329": 141.8
+      }
+    },
+    "640-music-4mb": {
+      "host": "cbef7e2dbe50a490f894a5a5b218de4fd585d37476c7b786b76f14e008aa7a20",
+      "tos": "4.02",
+      "memory_mib": 4,
+      "music": true,
+      "pictures": 330,
+      "stage_ticks_total": [
+        6809,
+        123851,
+        750,
+        173793,
+        1710656,
+        1602
+      ],
+      "ms": 159.21,
+      "slowest_ms": 305.8,
+      "ms_by_steps": {
+        "0-59": 60.2,
+        "60-109": 89.5,
+        "110-144": 154.3,
+        "145-169": 266.1,
+        "170-209": 277.9,
+        "210-244": 214.4,
+        "245-329": 162.1
+      }
+    },
+    "256-music": {
+      "host": "84f895c7b471c0a79c80e3f30dd6389012d77019f2bbd59789db9118a2cc2c97",
+      "tos": "4.02",
+      "memory_mib": 4,
+      "music": true,
+      "pictures": 330,
+      "stage_ticks_total": [
+        8023,
+        122167,
+        82647,
+        84363,
+        890539,
+        1072
+      ],
+      "ms": 93.81,
+      "slowest_ms": 147.9,
+      "ms_by_steps": {
+        "0-59": 48.8,
+        "60-109": 71.2,
+        "110-144": 96.5,
+        "145-169": 133.0,
+        "170-209": 138.2,
+        "210-244": 121.1,
+        "245-329": 94.2
+      }
+    }
+  },
+  "pictures_sha256": {
+    "640": "9104dd04d7fe70483d5bad1f936414f0a21ea0005d490a95cc482ef5222f637a",
+    "256": "ed255b2097643bc49ed9823154f5532d13f4cd43db3c13f7847930154dd2332e"
+  }
+}

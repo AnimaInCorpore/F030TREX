@@ -158,8 +158,8 @@ class Scene:
         self.nested = False             # lit texels by the triangles' outlines, not boxes
         self.lights = 0                 # lit texels for so many light levels, each: a page's
                                         # colour tables follow the triangles' one
-        self.most = 0                   # pixels in a picture, so far
-        self.stream = 0                 # bytes a picture streams, about
+        self.stream = 0                 # most bytes a picture streams, about
+        self.full = False               # do polygons fill the picture?
         self.close_fit = False          # for big ones: no gaps between the texels, and the
                                         # stream's buffer in steps of 64 KB, not doubled
         self.steps = None               # how long each picture stays, in blanks of 1/50 s, if
@@ -382,9 +382,14 @@ class Scene:
             row = line[ok] * self.width
             for p, q, n in zip((row + a[ok])[first].tolist(), (row + b[ok])[first].tolist(), k[ok][first].tolist()):
                 own[p:q] = n
-            own = np.pad(own.reshape(cover.shape), ((0, 0), (1, 0)), constant_values=-1)
-            spans = ((own[:, 1:] != own[:, :-1]) & (own[:, 1:] >= 0)).sum()
-            self.stream = max(self.stream, int(2 * cover.sum() + 2.75 * spans + 4.7 * (len(np.unique(own)) - 1)))
+            own = np.pad(own.reshape(cover.shape), ((0, 0), (1, 1)), constant_values=-1).ravel()
+            ends = np.flatnonzero(own[1:] != own[:-1]) + 1
+            long = np.diff(ends)[own[ends[:-1]] >= 0]   # pixels of every span; from 9 on four or five units each
+            units = np.where(long > 8, 5, 1 + long).sum()
+            self.full, need = True, 2 * units + 16 * (len(np.unique(own)) - 1) + .5 * len(long)
+        else:
+            need = 2.3 * cover.sum() + 6144
+        self.stream = max(self.stream, int(need))
         return cover
 
     def cells(self, f):
@@ -392,7 +397,6 @@ class Scene:
         is on the backdrop, then where the model hides all of it.  Cuts the
         model's part off the shadow and leaves that as ps1_demo.s wants it."""
         cover = self.covered(f)
-        self.most = max(self.most, int(cover.sum()))
         some = cover.copy()
         if f["shadow"] is not None:
             dark = np.where(cover[:, ::2] & cover[:, 1::2], 0, f["shadow"])
@@ -560,8 +564,11 @@ class Scene:
         wide = self.width > 256
         cols = (self.width + 23) // 24
         ytri = MASK + (self.height if wide else 240) * cols
-        xuv = (0x0C00 if wide else 0x0800) + size + 2
-        xproj = xuv + 2 * size
+        for ring in 2048, 1024, 512:    # the DSP's transmit ring: the larger, the less the DSP waits for the link
+            xuv = 0x0800 + ring * (ring > 512) + size + 2       # one of 512 words is below that, as the T-Rex's
+            xproj = xuv + 2 * size
+            if xproj + 4 * count <= XTOP:
+                break
         if xproj + 4 * count > XTOP or ytri + 3 * size > 0x4000 or self.height % 8:
             fail("the model does not fit the DSP: %d vertices, %d triangles" % (count, size))
         o = Blob()
@@ -622,6 +629,13 @@ class Scene:
                        store("pose", f["pose"][0], pack(f["pose"][1]).tobytes()) if f["pose"] else f["set"]]
             self.use(f["set"])
             f["cells"] = self.cells(f)
+        # If every picture draws on all of the page, the first map says nothing.
+        right = np.packbits(np.arange((self.width // CELL[0] + 31) // 32 * 32) >= self.width // CELL[0])    # of the picture
+        maps = [np.frombuffer(f["cells"], np.uint8).reshape(2, -1, len(right)) | right for f in self.frames]
+        filled = bool(maps) and all((some == 255).all() for some, _ in maps)
+        if filled:
+            for f, (_, hidden) in zip(self.frames, maps):
+                f["cells"] = hidden.tobytes()
         for f in self.frames:
             self.use(f["set"])
             f["at"] += [store("backdrop", f["backdrop"][0], np.asarray(f["backdrop"][1]).astype(">u2").tobytes())
@@ -638,11 +652,11 @@ class Scene:
             o.add("PD_STEPS", "H", [round(n * 200 / 50 * 256) for n in self.steps])
         points = live or any(len(f["behind"]) or len(f["front"]) for f in self.frames)
         more = live(o, raw) if live else []
-        # A picture's stream: two bytes a pixel, and more for every span and triangle
-        # (measured: 2.3 to 2.7, and 4.2 to 4.6).  Too small a buffer hangs the program.
-        # The program doubles this for wide films.
+        # A picture's stream: at most two bytes a pixel, and more for every span and triangle
+        # (measured: up to 2.3 in all).  Of a full picture the spans are counted.  Too small
+        # a buffer hangs the program.  The program doubles this for wide films.
         stream = 64
-        while max(self.most * 2.3 + 8192, self.stream + 2048) > stream * 1024 * (1 + wide):
+        while self.stream + 2048 > stream * 1024 * (1 + wide):
             stream += 64 if self.close_fit else stream
         o.write(out / "scene.bin", out / "scene.i",
                 [("WIDTH", self.width), ("HEIGHT", self.height), ("OBJECTS", len(self.counts)),
@@ -650,15 +664,17 @@ class Scene:
                  ("VERTICES", count), ("TRIANGLES", size), ("SAMPLES", len(self.frames)),
                  ("STEP_TIME", round(200 * 256 / self.rate)), ("DSP_XUV", xuv), ("DSP_XPROJ", xproj),
                  ("DSP_YTRI", ytri), ("BLACK", int(self.black)), ("POINTS", int(bool(points))),
-                 ("LIVE", int(bool(live))), ("DIRECT", int(direct)), ("STREAM_KB", stream), ("SHAPES", int(self.rest[-1] is None)),
-                 ("CELL_LONGS", (self.width // CELL[0] + 31) // 32), ("CELL_ROWS", self.height // CELL[1]),
+                 ("LIVE", int(bool(live))), ("DIRECT", int(direct)), ("SMALL", int(not self.full)), ("STREAM_KB", stream),
+                 ("SHAPES", int(self.rest[-1] is None)),
+                 ("CELL_LONGS", (self.width // CELL[0] + 31) // 32), ("CELL_ROWS", self.height // CELL[1]), ("FILLED", int(filled)),
                  ("SHADOWS", int(any(f["shadow"] for f in self.frames))),
                  ("LEVELS", int(bool(live) or any(f["level"] is not None for f in self.frames))), *lights, *more])
         (out / "model.inc").write_text(
             "; Written by tools/make_scene_demo.py\n" + "".join("%s\t\tequ\t%d\n" % e for e in (
                 ("SCENE", 1), ("N_OBJ", len(self.counts)), ("N_VERT", count), ("N_TRI", size),
                 ("SCREEN_W", self.width), ("SCREEN_H", self.height), ("CENTRE_Y", self.height // 2),
-                ("LIVE", int(bool(live))), ("DIRECT", int(direct)))))
+                ("LIVE", int(bool(live))), ("DIRECT", int(direct)), ("RING", ring),
+                ("SMALL", int(not self.full))))) # small triangles, not a full picture: draw_film.s
         kinds = {}
         for (kind, _), place in places.items():
             kinds[kind] = kinds.get(kind, 0) + 1
@@ -666,6 +682,31 @@ class Scene:
               "%d pages, %d bytes of texels, %s" % (out / "scene.bin", len(o.b), len(self.sets), len(self.counts), count, size,
                                                      len(self.frames), self.rate, len(self.cluts), len(self.pages),
                                                      len(texels), kinds))
+
+
+# ---- Pace ---------------------------------------------------------------------
+def in_view(own):
+    """Spans and triangles that show, from a picture of the triangles' numbers, -1: none"""
+    edges = np.diff(np.pad(own, ((0, 0), (1, 0)), constant_values=-1), axis=1) != 0
+    return (edges & (own >= 0)).sum(), len(np.unique(own))
+
+
+def timetable(places, cost, seconds, spare):
+    """Pictures at a constant speed, each as long as such a one takes (cost: ms at places,
+    0 to 1 along the way) and spare blanks more.  Gives their places and how many blanks
+    each stays, from a running sum: the player shows a few blanks late, which evens out the
+    rest.  The loop closes."""
+    cost = np.mean([np.roll(cost, k) for k in range(-2, 3)], 0) / 20
+    total = round(seconds * 50)
+    at, exact = [0], 0.
+    while at[-1] < total - 4:
+        exact += np.interp(at[-1] / total % 1, np.append(places, 1), np.append(cost, cost[0])) + spare
+        at.append(round(exact))
+    at = np.rint(np.array(at) * total / at[-1]).astype(int)
+    steps = np.diff(at)
+    print("%d pictures of %d to %d blanks, %.2f a second; a picture takes %.0f to %.0f ms, %.0f on average" % (
+        len(steps), steps.min(), steps.max(), 50 / steps.mean(), min(cost) * 20, max(cost) * 20, np.mean(cost) * 20))
+    return at[:-1] / total, steps
 
 
 # ---- Scenes exported by the Blender tools ------------------------------------

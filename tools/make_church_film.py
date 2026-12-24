@@ -45,7 +45,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bake_light as bake  # noqa: E402
 import make_keep_film as keep  # noqa: E402
 from make_keep_film import TRIANGLES, UNITS, draw, taken, unit, waves  # noqa: E402
-from make_scene_demo import Scene, dither565, rgb565  # noqa: E402
+from make_scene_demo import Scene, dither565, in_view, rgb565, timetable  # noqa: E402
 
 HIRES = "--hires" in sys.argv                   # 640 x 216, interlaced, and the long flight
 WIDTH, HEIGHT, FX, FY = (640, 216, 380, 351) if HIRES else (keep.WIDTH, 176, keep.FX, keep.FY)
@@ -60,10 +60,8 @@ WORTH = 3.                                      # a pixel of glass counts as muc
 PASTED = True                                   # windows are painted on one wall with the stone around them
 FLAT = not HIRES                                # so are ribs and the choir's shafts, which few pixels show
 ROOM = 7.6e6 if HIRES else 9.9e6                # bytes for all texels, which are as fine as fits
-# What a picture costs, ms: a span and a triangle that show; a row and a pixel of all the DSP
-# tries, hidden ones too (at 256 columns they made no difference); the picture; and spare blanks
-PER_SPAN, PER_TRIANGLE, PER_ROW, PER_PIXEL, PER_PICTURE = (.0010, 0., .00285, .000118, 265.) if HIRES else (.0063, .0170, 0., 0., 92.5)
-SPARE = .50 if HIRES else .30
+# What a picture costs, ms: a span and a triangle that show, the picture; and spare blanks
+PER_SPAN, PER_TRIANGLE, PER_PICTURE, SPARE = (.0024, .0306, 218.7, .40) if HIRES else (.0050, .0262, 64.0, .30)
 UP = np.array([0, 0, 1.])
 SUN = unit([.55, .60, .62])                    # to it: beside the choir, on the right, 37 degrees up
 SPRING, APEX, LEDGE, UPPER, CROWN = 5.2, 7.5, 8.6, 10.6, 15.2
@@ -1632,17 +1630,6 @@ def fitting(ready):
     return fine
 
 
-def tried(q):
-    """Rows and pixels of all triangles the DSP takes, hidden or not"""
-    good, p = taken(q)[:, TRIANGLES].all(-1), q[:, TRIANGLES]         # tiles x 2 x 3 corners
-    x, y = p[good][..., 0] / p[good][..., 2] * FX + WIDTH / 2, p[good][..., 1] / p[good][..., 2] * FY + HEIGHT / 2
-    d = (x[:, 1] - x[:, 0]) * (y[:, 2] - y[:, 0]) - (x[:, 2] - x[:, 0]) * (y[:, 1] - y[:, 0])
-    rows = np.maximum(np.minimum(HEIGHT, y.max(1)) - np.maximum(0, y.min(1)), 0)
-    wide = np.maximum(np.minimum(WIDTH, x.max(1)) - np.maximum(0, x.min(1)), 0)
-    on = (d < 0) & (wide > 0)
-    return rows[on].sum(), np.minimum(-d / 2, rows * wide)[on].sum()
-
-
 def effort(job):
     """How long a stock Falcon with 14 MB takes for some pictures, ms: fitted to Hatari's times"""
     places, parts = job
@@ -1651,24 +1638,9 @@ def effort(job):
     for f in places:
         q = seen_by(tiles, *camera(f))
         own, _ = look_at(q, shown(q, tiles), True)
-        edges = np.diff(np.pad(own, ((0, 0), (1, 0)), constant_values=-1), axis=1) != 0
-        rows, pixels = tried(q[shown(q, tiles)]) if PER_ROW else (0, 0)
-        out.append(PER_SPAN * (edges & (own >= 0)).sum() + PER_TRIANGLE * len(np.unique(own)) + PER_ROW * rows + PER_PIXEL * pixels + PER_PICTURE)
+        spans, triangles = in_view(own)
+        out.append(PER_SPAN * spans + PER_TRIANGLE * triangles + PER_PICTURE)
     return out
-
-
-def timetable(places, cost):
-    """Pictures at a constant speed of flight, each as long as such a one takes, in blanks,
-    as a running sum: the player shows a few blanks late, which evens out the rest.  The
-    loop closes."""
-    cost = np.mean([np.roll(cost, k) for k in range(-2, 3)], 0) / 20
-    total = round(SECONDS * 50)
-    at, exact = [0], 0.
-    while at[-1] < total - 4:
-        exact += np.interp(at[-1] / total % 1, np.append(places, 1), np.append(cost, cost[0])) + SPARE
-        at.append(round(exact))
-    at = np.rint(np.array(at) * total / at[-1]).astype(int)
-    return at[:-1] / total, np.diff(at)
 
 
 def main(out, rate=6.25, sheet=None):
@@ -1694,10 +1666,8 @@ def main(out, rate=6.25, sheet=None):
         illuminate(folder, pool)
         ready = pool.map(stretch, jobs, 1)
         cost = [e for part in pool.map(effort, [(j, r[0]) for j, r in zip(jobs, ready)], 1) for e in part]
-        places, steps = timetable(places, cost)
+        places, steps = timetable(places, cost, SECONDS, SPARE)
         n = len(places)
-        print("%d pictures of %d to %d blanks, %.2f a second; a picture takes %.0f to %.0f ms, %.0f on average" % (
-            n, steps.min(), steps.max(), 50 / steps.mean(), min(cost), max(cost), np.mean(cost)))
         jobs = [places[(places >= k / STRETCHES) & (places < (k + 1) / STRETCHES)] for k in range(STRETCHES)]
         ready = pool.map(stretch, jobs, 1)
         wanted = fitting(ready)

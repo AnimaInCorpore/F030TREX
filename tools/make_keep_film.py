@@ -4,6 +4,8 @@ of TREX/ps1 (OPTIMIZATION.md 1.6): 256 x 200 and every pixel from a polygon.
 
   make_keep_film.py [--lit] OUT_DIR PICTURES_PER_SECOND [PNG]
 
+The pictures are first tried at that rate, then each gets the time it takes.
+
 Texels are colour numbers, and every triangle has a colour table for its light, which
 fits 4 MB.  With --lit, for 14 MB, they are screen words, and every piece of wall has its
 own, with the light and the shadows painted in.
@@ -20,15 +22,18 @@ of the route the walls get as many tiles as that needs: they start 4 m wide, and
 would be missing or bent is halved.
 """
 import math
+import os
 import sys
 from multiprocessing import Pool
 from pathlib import Path
 
-import numpy as np
-from PIL import Image
+for name in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS"):       # or numpy takes 4 GB in every process
+    os.environ.setdefault(name, "1")
+import numpy as np  # noqa: E402
+from PIL import Image  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from make_scene_demo import Scene, dither565, rgb565  # noqa: E402
+from make_scene_demo import Scene, dither565, in_view, rgb565, timetable  # noqa: E402
 
 LIT = "--lit" in sys.argv
 WIDTH, HEIGHT, FX, FY = 256, 200, 192, 240      # square on a 4 : 3 screen of 240 rows
@@ -37,6 +42,8 @@ NEAR, RIGHT, LEFT, ROWS = .638, 279, 535, 1010  # what the DSP takes: metres, pi
 SPEED, EYE = 5.0, 1.75
 PERIOD, MARGIN = 120, 4                         # texels of a texture, and around it
 STEPS = np.geomspace(.20, 1.18, 8)              # brightness
+# What a picture costs, ms: a span and a triangle that show, the picture; and spare blanks
+PER_SPAN, PER_TRIANGLE, PER_PICTURE, SPARE = (.0012, .0266, 89.3, .30) if LIT else (.0019, .0235, 125.3, .30)
 TINTS = np.array([[1.14, .94, .66], [1.02, .97, .90], [.80, .94, 1.16]])
 
 
@@ -607,13 +614,15 @@ def section(job):
             break
         tiles = [h for k, t in enumerate(tiles) for h in (
             t.halves(split[k] if (t.wide if split[k] else t.high) > .5 else not split[k]) if k in split else [t])]
-    gaps = wrong = 0
-    for eye, turn in cameras[::2]:
+    gaps, wrong, cost = 0, 0, []
+    for eye, turn in cameras:
         q = seen_by(tiles, eye, turn, home, count)
         right, own = draw(q)[0], draw(q, True)[0]
+        spans, triangles = in_view(own)
+        cost.append(PER_SPAN * spans + PER_TRIANGLE * triangles + PER_PICTURE)
         gaps = max(gaps, int(((own < 0) & (right >= 0)).sum()))
         wrong = max(wrong, int(((own >= 0) & (own // 2 != right // 2) & (np.abs(depth_of(q, own) - depth_of(q, right)) > .03 * depth_of(q, right))).sum()))
-    return home, tiles, closest, gaps, wrong
+    return home, tiles, closest, gaps, wrong, cost
 
 
 def depth_of(q, own):
@@ -720,29 +729,36 @@ def pages(name):
     return [np.pad(small(k), ((MARGIN, MARGIN), (MARGIN, MARGIN), (0, 0)), mode="wrap") for k in (1, 2, 4)]
 
 
-def film(rate):
-    """The route's places, a room for each picture"""
+def film(places):
+    """The pictures' places along the route, 0 to 1 -> metres, and the room each belongs to:
+    a passage to the one behind it, the triangles change at its threshold"""
     route, areas = Route(), castle()
-    n = round(route.long / SPEED * rate)
-    places = np.arange(n) * route.long / n
+    places = places * route.long
     home = []
     for x, y in route.at(places):
         inside = [k for k, a in enumerate(areas) if a.box[0] <= x <= a.box[1] and a.box[2] <= y <= a.box[3]]
         home.append(inside[0])
-    return route, areas, places, np.array(home)
+    home = np.array(home)
+    return route, areas, places, np.where(home % 2 == 1, (home + 1) % len(areas), home)
 
 
 def main(out, rate=7.142857, sheet=None):
-    route, areas, places, home = film(rate)
-    # a passage belongs to the room behind it: the triangles change at its threshold
-    owner = np.where(home % 2 == 1, (home + 1) % len(areas), home)
-    jobs = [(k, places[owner == k]) for k in range(0, len(areas), 2)]
-    with Pool(len(jobs)) as pool:
-        ready = pool.map(section, jobs)
-    scene = Scene(WIDTH, HEIGHT, rate)
+    seconds = Route().long / SPEED
+    n = round(seconds * rate)
+    places = np.arange(n) / n
+    with Pool(len(castle()) // 2) as pool:
+        for final in False, True:
+            route, areas, metres, owner = film(places)
+            jobs = [np.flatnonzero(owner == k) for k in range(0, len(areas), 2)]
+            ready = pool.map(section, [(2 * k, metres[those]) for k, those in enumerate(jobs)])
+            if not final:
+                cost = np.concatenate([part[-1] for part in ready])[np.argsort(np.concatenate(jobs))]
+                places, steps = timetable(places, cost, seconds, SPARE)
+    scene = Scene(WIDTH, HEIGHT, 50 / steps.mean())
+    scene.steps = steps
     texels = (Painted if LIT else Texels)(scene, areas)
     objects = {}
-    for number, (room, tiles, closest, gaps, wrong) in enumerate(ready):
+    for number, (room, tiles, closest, gaps, wrong, _) in enumerate(ready):
         if number:
             scene.new_set()
         objects[room] = []
@@ -773,10 +789,10 @@ def main(out, rate=7.142857, sheet=None):
         print("%-10s %2d pictures, sees %2d areas: %4d triangles, %4d vertices; at most %d pixels missing, %d in the wrong order" % (
             ("gatehouse", "hall", "library", "chapel", "cloister", "armoury", "cellar")[room // 2], (owner == room).sum(),
             len({t.area for t in tiles}), len(scene.tri), scene.vertex_count, gaps, wrong))
-    print("%.0f m, %d pictures, %d lit textures" % (route.long, len(places), len(texels.tables)))
+    print("%.0f m, %d pictures, %d lit textures" % (route.long, len(metres), len(texels.tables)))
     dark = np.full((HEIGHT, WIDTH), int(rgb565([44, 40, 36])))
     names, triangles = list(objects), max(len(s["tri"]) for s in scene.sets)
-    for n, (s, room) in enumerate(zip(places, owner)):
+    for n, (s, room) in enumerate(zip(metres, owner)):
         scene.use(names.index(room))
         eye, turn = route.camera(s)
         matrices = []
@@ -792,9 +808,9 @@ def main(out, rate=7.142857, sheet=None):
 
 def look(rate, path):
     """What it should look like: every 9th picture"""
-    route, areas, places, home = film(rate)
-    owner = np.where(home % 2 == 1, (home + 1) % len(areas), home)
-    picks = list(range(0, len(places), max(1, len(places) // 24)))[:24]
+    n = round(Route().long / SPEED * rate)
+    _, _, places, owner = film(np.arange(n) / n)
+    picks = list(range(0, n, max(1, n // 24)))[:24]
     with Pool(8) as pool:
         tiles = pool.starmap(preview, [(places[n], int(owner[n])) for n in picks])
     rows = [np.concatenate(tiles[k:k + 6], 1) for k in range(0, len(tiles), 6)]

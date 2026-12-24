@@ -1036,6 +1036,8 @@ trex_ps1_hires_bench: create_dirs $(VASM) $(VLINK) $(PS1_HI_DEPS) ./TREX/m68030/
 # FILM_FLAGS=-DLIVE_SEED=n for one again.  frost, keep and church need nothing but this repository; the
 # others are made of local game data (docs/asset-conversion.md).  So everything goes to
 # the git-ignored blender/films/$(FILM), and DOSBOX is needed.
+# The number after a film's directory is its pictures a second; for keep and church only the rate
+# they are tried at, then each picture gets the time it takes.
 #   make DOSBOX=... FILM=chase film        FILM.TOS
 #   make DOSBOX=... FILM=chase film_bench  FILMBNCH.TOS: FILM_PICTURES unpaced
 #   make HATARI=... FILM=chase film_run    FILM.TOS on an emulated Falcon with

@@ -24,12 +24,15 @@ the DSP: the ships are as fine as they show.  Rocks are recycled, but only unsee
 none changes its shape, appears or vanishes.
 """
 import math
+import os
 import sys
 from multiprocessing import Pool
 from pathlib import Path
 
-import numpy as np
-from PIL import Image
+for name in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS"):       # or numpy takes 4 GB in every process
+    os.environ.setdefault(name, "1")
+import numpy as np  # noqa: E402
+from PIL import Image  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import chase_model as model  # noqa: E402

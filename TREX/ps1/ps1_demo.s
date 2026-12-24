@@ -61,7 +61,7 @@ STREAM_BYTES	equ	STREAM_KB*1024*(1+WIDE*(1+LIVE*4)) ; LIVE: whatever comes
 	else
 BANDS		equ	HEIGHT/8
 	ifd	HIRES
-STREAM_BYTES	equ	320*1024		; seen in random close views: 224 KB
+STREAM_BYTES	equ	192*1024		; seen in 540 random views: 83 KB
 	else
 STREAM_BYTES	equ	256*1024		; two of them
 	endc
@@ -77,7 +77,7 @@ SETS		equ	1
 LIVE		equ	0
 	endc
 	ifd	HIRES
-HOLES		equ	3*64			; in each of the three slices
+HOLES		equ	3*64			; 53, each once a slice of the picture
 	else
 HOLES		equ	64			; see-through triangles; there are 53
 	endc
@@ -398,10 +398,13 @@ make_triangle_table
 	mulu.w	#CLUT_BYTES/2,d1
 	add.l	d1,d1
 	add.l	#clut_memory,d1
+	ifnd	HIRES				; there the stream says so
 	btst	#3,d0
 	beq.s	.solid
 	addq.l	#1,d1
-.solid	btst	#4,d0
+.solid
+	endc
+	btst	#4,d0
 	beq.s	.no_yellow
 	move.l	#zero_texel,d2
 .no_yellow
@@ -1180,11 +1183,16 @@ read_bands
 	if	LIVE
 	bsr	read_cells
 	else
+	ifd	HIRES
+	READABLE				; one word: the picture is complete
+	tst.l	HOST_DATA(a5)
+	else
 	move.l	bands_of+PAGES*4,a0
 	moveq	#BANDS*2-1,d1
 .band	READABLE
 	move.l	HOST_DATA(a5),(a0)+
 	dbra	d1,.band
+	endc
 	endc
 	bra	record_stop
 .have	sf	bands_read
@@ -1341,6 +1349,12 @@ record_stop
 	move.b	d0,$ffff8901.w
 	rts
 
+	ifd	SCENE
+	include	"draw_film.s"
+	else
+	ifd	HIRES
+	include	"draw640.s"
+	else
 ; -----------------------------------------------------------------------------
 ; Spans.  The unit format is in ps1_dsp.asm: a code byte that is a jump
 ; distance from .pixels, and the span's first column.  Rows follow each other,
@@ -1351,17 +1365,8 @@ record_stop
 ;
 ; a0 triangle table   a1 stream   a2 screen   a3 row   a4 CLUT bank
 ; a5 texture   a6 .pixels   d2 row length   d5 CLUTs of the page
-; (LIGHTS: a4 light level per triangle, a5 the texture lit so)
 ; d7 last safe start of a span
 ; -----------------------------------------------------------------------------
-	if	DIRECT				; texels are screen words, lit already
-PIXEL	macro
-	move.w	(a1)+,d3
-	move.w	(a5,d3.l*2),(a2)+
-	endm
-PIXEL_BYTES	equ	6
-SHORT	equ	24
-	else
 PIXEL	macro
 	move.w	(a1)+,d3
 	move.b	(a5,d3.l),d4
@@ -1369,50 +1374,13 @@ PIXEL	macro
 	endm
 PIXEL_BYTES	equ	10
 SHORT	equ	12
-	endc
 LOOP	equ	SHORT*PIXEL_BYTES		; as in ps1_dsp.asm
-	ifd	HIRES				; in words
-C_BASE	equ	(LOOP+20)/2
-C_BANK	equ	(LOOP+44)/2
-C_ROW	equ	(LOOP+58)/2
-C_TRI	equ	(LOOP+88)/2
-C_FILL	equ	(LOOP+92)/2
-C_LONG2	equ	(LOOP+96)/2
-C_LONG	equ	(LOOP+100)/2
-C_ODD	equ	(LOOP+268)/2			; - 6 * pairs after the first pixel
-C_PAIR	equ	(LOOP+380)/2			; - 7 * pairs
-CODE_PIXEL equ	PIXEL_BYTES/2
-	else
 CODE_PIXEL equ	PIXEL_BYTES
 C_BANK	equ	LOOP+18
-	if	WIDE
-C_ROW	equ	LOOP+42
-C_TRI	equ	LOOP+66
-C_LONG	equ	LOOP+70
-	else
 C_ROW	equ	LOOP+32
 C_TRI	equ	LOOP+48
 C_LONG	equ	LOOP+52
-	endc
-	endc
 
-	ifd	HIRES
-PAIR	macro					; two pixels of one texel
-	move.w	(a1)+,d3
-	move.b	(a5,d3.l),d4
-	move.w	(a4,d4.l*2),d0
-	move.w	d0,(a2)+
-	move.w	d0,(a2)+
-	endm
-NEXT	macro					; read the code of the next span, go there
-	move.w	(a1)+,d0			; one access to memory, not two
-	move.b	d0,d1
-	lea	(a3,d1.l*2),a2
-	add.l	d2,a3
-	lsr.w	#8,d0
-	jmp	(a6,d0.w*2)
-	endm
-	endc
 
 draw
 	ifd	PS1_SERIAL			; experiment: the CPU's own time
@@ -1428,17 +1396,10 @@ draw
 	movec	cacr,d0
 	move.l	d0,old_cache
 	bsr	cache_off
-	if	SETS-1
-	move.l	draw_table,a0
-	else
 	lea	triangle_table,a0
-	endc
 	move.l	draw_stream,a1
 	addq.l	#2,a1				; padding unit
 	lea	.pixels(pc),a6
-	ifd	LIGHTS
-	move.l	draw_levels,a4
-	endc
 	move.l	#hole_list,hole_end
 	moveq	#0,d0
 	moveq	#0,d1
@@ -1460,58 +1421,11 @@ draw
 	endr
 .span	cmp.l	a1,d7
 	blo.s	.refill
-	ifd	HIRES
-.ready	NEXT
-	else
 .ready	move.b	(a1)+,d0
 	move.b	(a1)+,d1
 	lea	(a3,d1.l*2),a2
 	add.l	d2,a3
 	jmp	(a6,d0.w)
-	endc
-	ifd	HIRES
-.h_base	sub.l	d2,a3				; spans count from another column now
-	suba.w	col_base,a3
-	move.w	(a1)+,d1
-	add.w	d1,d1
-	move.w	d1,col_base
-	adda.w	d1,a3
-	moveq	#0,d1
-	bra.s	.ready
-.h_bank	sub.l	d2,a3
-	lsl.l	#8,d1
-	add.l	d1,d1
-	add.l	d5,d1
-	move.l	d1,a4
-	moveq	#0,d1
-	bra.s	.ready
-.h_row	lsl.l	#8,d1				; * 1280
-	move.l	draw_base,a3
-	lea	(a3,d1.l*4),a3
-	adda.l	d1,a3
-	adda.w	col_base,a3
-	moveq	#0,d1
-	bra.s	.ready
-.refill	bsr	stream_limit
-	bra.s	.ready
-	else
-	if	WIDE
-.h_bank	sub.l	d2,a3				; C_BASE: spans count from another
-	suba.w	col_base,a3			; column now
-	move.w	(a1)+,d1
-	add.w	d1,d1
-	move.w	d1,col_base
-	adda.w	d1,a3
-	moveq	#0,d1
-	bra.s	.ready
-.h_row	move.w	(a1)+,d1
-	mulu.w	#LINE_BYTES,d1
-	move.l	draw_base,a3
-	add.l	d1,a3
-	adda.w	col_base,a3
-	moveq	#0,d1
-	bra.s	.ready
-	else
 .h_bank	sub.l	d2,a3
 	lsl.l	#8,d1
 	add.l	d1,d1
@@ -1524,17 +1438,8 @@ draw
 	lea	(a3,d1.l*2),a3
 	moveq	#0,d1
 	bra.s	.ready
-	endc
-	endc
 .h_tri	dc.w	$6000			; bra.w, whatever the optimizer thinks
 	dc.w	.triangle-*
-	ifd	HIRES
-.h_fill	dc.w	$6000
-	dc.w	.fill-*
-.h_long2
-	dc.w	$6000
-	dc.w	.long2-*
-	endc
 .h_long	move.w	(a1)+,d6
 .four	PIXEL
 	PIXEL
@@ -1545,102 +1450,14 @@ draw
 	bhi.s	.four
 	move.w	(.entry,pc,d6.w*2),d0
 	jmp	(a6,d0.w)
-	ifnd	HIRES
 .refill	bsr	stream_limit
 	bra.s	.ready
-	endc
 .entry	dc.w	0				; 9..12 pixels are left
 .k	set	1
 	rept	SHORT
 	dc.w	(SHORT-.k)*PIXEL_BYTES
 .k	set	.k+1
 	endr
-	ifd	HIRES
-	; an odd pixel, then 7..1 pairs
-.odd
-.k	set	1
-	rept	7
-	PIXEL
-	bra.s	.pairs+.k*14
-.k	set	.k+1
-	endr
-.pairs	rept	8
-	PAIR
-	endr
-.pairs_end
-	cmp.l	a1,d7
-	blo.s	.refill2
-.ready2	NEXT
-.refill2
-	bsr	stream_limit
-	bra.s	.ready2
-.long2	move.w	(a1)+,d6			; more than 16 pixels
-	lsr.w	#1,d6
-	bcc.s	.long2_look
-	PIXEL
-	bra.s	.long2_look
-.four2	PAIR
-	PAIR
-	PAIR
-	PAIR
-	subq.w	#4,d6
-.long2_look
-	cmpi.w	#8,d6
-	bhi.s	.four2
-	move.w	(.entry2,pc,d6.w*2),d0
-	jmp	(a6,d0.w)
-.entry2	dc.w	0
-.k	set	1
-	rept	8
-	dc.w	(.pairs_end-.pixels)-.k*14
-.k	set	.k+1
-	endr
-
-; What the page's last picture left and this one does not cover becomes black.
-; The next thing after these is a triangle: A3 is free.
-.fill	lsl.l	#8,d1				; Y * 1280
-	move.l	draw_base,a2
-	lea	(a2,d1.l*4),a2
-	adda.l	d1,a2
-	move.w	(a1)+,d3			; first column
-	lea	(a2,d3.l*2),a2
-	move.w	(a1)+,d6			; pixels
-	moveq	#0,d1
-	lsr.w	#1,d6
-	bcc.s	.fill_even
-	move.w	d1,(a2)+
-.fill_even
-	moveq	#7,d0
-	and.w	d6,d0
-	neg.w	d0
-	lsr.w	#3,d6
-	jmp	(.fill_end,pc,d0.w*2)
-.fill_eight
-	rept	8
-	move.l	d1,(a2)+
-	endr
-.fill_end
-	dbra	d6,.fill_eight
-	bra	.span
-	ds.b	(.h_base-.pixels)-2*C_BASE
-	ds.b	2*C_BASE-(.h_base-.pixels)
-	ds.b	(.h_bank-.pixels)-2*C_BANK
-	ds.b	2*C_BANK-(.h_bank-.pixels)
-	ds.b	(.h_row-.pixels)-2*C_ROW
-	ds.b	2*C_ROW-(.h_row-.pixels)
-	ds.b	(.h_tri-.pixels)-2*C_TRI
-	ds.b	2*C_TRI-(.h_tri-.pixels)
-	ds.b	(.h_fill-.pixels)-2*C_FILL
-	ds.b	2*C_FILL-(.h_fill-.pixels)
-	ds.b	(.h_long2-.pixels)-2*C_LONG2
-	ds.b	2*C_LONG2-(.h_long2-.pixels)
-	ds.b	(.h_long-.pixels)-2*C_LONG
-	ds.b	2*C_LONG-(.h_long-.pixels)
-	ds.b	(.pairs-.pixels)-2*(C_ODD)
-	ds.b	2*(C_ODD)-(.pairs-.pixels)
-	ds.b	(.pairs_end-.pixels)-2*C_PAIR
-	ds.b	2*C_PAIR-(.pairs_end-.pixels)
-	else
 	; "stream codes do not fit the loop" if one of these is not 0 long
 	ds.b	(.h_bank-.pixels)-C_BANK
 	ds.b	C_BANK-(.h_bank-.pixels)
@@ -1650,56 +1467,10 @@ draw
 	ds.b	C_TRI-(.h_tri-.pixels)
 	ds.b	(.h_long-.pixels)-C_LONG
 	ds.b	C_LONG-(.h_long-.pixels)
-	endc
 
 .triangle
 	move.w	(a1)+,d6			; number * 8
-	ifd	SCENE
-	bmi	.end
-	moveq	#0,d1
-	move.w	(a1)+,d1			; Y, or Y<<8
-	move.l	draw_base,a3
-	if	DIRECT
-	move.l	4(a0,d6.w),a5
-	else
-	movem.l	(a0,d6.w),d5/a5
-	endc
-	if	WIDE
-	mulu.w	#LINE_BYTES,d1
-	add.l	d1,a3
-	move.w	(a1)+,d1
-	add.w	d1,d1
-	move.w	d1,col_base
-	adda.w	d1,a3
-	else
-	lea	(a3,d1.l*2),a3
-	endc
-	if	LEVELS
-	moveq	#0,d1
-	if	DIRECT=0
-	move.l	draw_levels,a4
-	endc
-	lsr.w	#3,d6
-	move.b	(a4,d6.w),d1
-	if	DIRECT				; another copy of all texels
-	add.l	(light_way,d1.l*4),a5
-	else
-	lsl.w	#8,d1
-	add.l	d1,d1
-	add.l	d1,d5
-	endc
-	endc
-	if	DIRECT=0
-	move.l	d5,a4
-	endc
-	moveq	#0,d1
-	bra	.span
-	else
-	ifd	HIRES
-	bmi	.done
-	else
 	bmi.s	.done
-	endc
 	move.w	(a1)+,d1			; Y<<8 | bank
 	movem.l	(a0,d6.w),d5/a5
 	btst	#0,d5
@@ -1707,16 +1478,7 @@ draw
 	move.w	d1,d3
 	clr.b	d3
 	move.l	draw_base,a3
-	ifd	HIRES
-	lea	(a3,d3.l*4),a3			; Y * 1280
-	adda.l	d3,a3
-	move.w	(a1)+,d3			; the column its spans count from
-	add.w	d3,d3
-	move.w	d3,col_base
-	adda.w	d3,a3
-	else
 	lea	(a3,d3.l*2),a3
-	endc
 	lsl.w	#8,d1
 	add.l	d1,d1
 	add.l	d5,d1
@@ -1729,9 +1491,6 @@ draw
 .later	move.l	hole_end,a2
 	move.l	a1,(a2)+
 	move.l	a2,hole_end
-	ifd	HIRES
-	addq.l	#2,a1				; its column
-	endc
 	moveq	#0,d1
 .pass	cmp.l	a1,d7
 	bhs.s	.pass_ready
@@ -1739,13 +1498,8 @@ draw
 .pass_ready
 	move.w	(a1)+,d0
 	lsr.w	#8,d0
-	ifd	HIRES
-	cmpi.w	#C_BASE,d0
-	bhs.s	.pass_code
-	else
 	cmpi.w	#C_BANK,d0
 	bhs.s	.pass_code
-	endc
 	divu.w	#CODE_PIXEL,d0
 	neg.w	d0
 	lea	(SHORT*2,a1,d0.w*2),a1
@@ -1754,21 +1508,7 @@ draw
 .pass_code
 	cmpi.w	#C_TRI,d0
 	beq	.triangle
-	ifd	HIRES
-	bhi.s	.pass_more
-	cmpi.w	#C_BASE,d0
-	bne.s	.pass
-	addq.l	#2,a1
-	bra.s	.pass
-.pass_fill					; the slice's last triangle
-	subq.l	#2,a1
-	bra	.span
-.pass_more
-	cmpi.w	#C_FILL,d0
-	beq.s	.pass_fill
-	else
 	blo.s	.pass
-	endc
 	move.w	(a1)+,d6			; C_LONG
 	lea	(a1,d6.w*2),a1
 	bra.s	.pass
@@ -1784,16 +1524,7 @@ draw
 	move.w	d1,d3
 	clr.b	d3
 	move.l	draw_base,a3
-	ifd	HIRES
-	lea	(a3,d3.l*4),a3
-	adda.l	d3,a3
-	move.w	(a1)+,d3
-	add.w	d3,d3
-	move.w	d3,col_base
-	adda.w	d3,a3
-	else
 	lea	(a3,d3.l*2),a3
-	endc
 	lsl.w	#8,d1
 	add.l	d1,d1
 .hole_bank
@@ -1804,11 +1535,7 @@ draw
 	move.b	(a1)+,d0
 	move.b	(a1)+,d1
 	lea	(a3,d1.l*2),a2
-	ifd	HIRES
-	cmpi.b	#C_BASE,d0
-	else
 	cmpi.b	#C_BANK,d0
-	endc
 	bhs.s	.hole_code
 	move.w	d0,d6
 	divu.w	#CODE_PIXEL,d6
@@ -1826,18 +1553,6 @@ draw
 	bne.s	.hole
 	bra.s	.hole_span
 .hole_code
-	ifd	HIRES
-	bne.s	.hole_not_base
-	suba.w	col_base,a3
-	move.w	(a1)+,d1
-	add.w	d1,d1
-	move.w	d1,col_base
-	adda.w	d1,a3
-	moveq	#0,d1
-	bra.s	.hole_span
-.hole_not_base
-	cmpi.b	#C_BANK,d0
-	endc
 	bne.s	.hole_other
 	lsl.w	#8,d1				; C_BANK
 	add.l	d1,d1
@@ -1845,27 +1560,15 @@ draw
 .hole_other
 	cmpi.b	#C_TRI,d0
 	beq	.holes
-	ifd	HIRES
-	cmpi.b	#C_FILL,d0
-	beq	.holes
-	cmpi.b	#C_TRI,d0
-	endc
 	bhi.s	.hole_long
 	lsl.l	#8,d1				; C_ROW
 	move.l	draw_base,a3
-	ifd	HIRES
-	lea	(a3,d1.l*4),a3
-	adda.l	d1,a3
-	adda.w	col_base,a3
-	else
 	lea	(a3,d1.l*2),a3
-	endc
 	moveq	#0,d1
 	bra	.hole_span
 .hole_long
 	move.w	(a1)+,d6
 	bra.s	.hole_row
-	endc
 .end	move.l	(sp)+,a5
 	bra	cache_on
 
@@ -1898,6 +1601,8 @@ stream_limit
 	movem.l	(sp)+,d2-d6/a0-a6
 	movem.l	(sp)+,d0-d1
 	rts
+	endc
+	endc
 
 ; Every data cache miss fills a longword over the 16-bit bus: twice the bus
 ; time for a texel or CLUT word that is rarely used again.  So draw runs with
@@ -2057,7 +1762,7 @@ music_open
 	Devconnect #0,#8,#0,#1,#1		; DMA playback to the DAC, 25.175 MHz / 512
 	clr.l	music_write
 	clr.l	music_left
-	clr.w	music_last
+	clr.l	music_last
 	st	music_on
 	moveq	#0,d0
 	bra	music_fill_from
@@ -2167,11 +1872,11 @@ music_fill_from				; d0 = playback's place in the ring
 	andi.l	#MUSIC_RING-1,d7
 	divu.w	#MUSIC_CHUNK,d7			; whole chunks of room
 .next	subq.w	#1,d7
-	bmi.s	.full
+	bmi	.full
 	tst.l	music_left
 	bne.s	.have
-	bsr.s	.load
-	beq.s	.silence
+	bsr	.load
+	beq	.silence
 .have	subq.l	#1,music_left
 	move.l	music_next,a0
 	move.l	music_write,d1
@@ -2180,27 +1885,28 @@ music_fill_from				; d0 = playback's place in the ring
 	add.l	#MUSIC_CHUNK,d1
 	andi.l	#MUSIC_RING-1,d1
 	move.l	d1,music_write
-	move.w	music_last,d0
-	moveq	#32-1,d3
-.sample	move.w	(a0)+,d1			; half scale
-	add.w	d1,d0				; between the last one and this
-	move.w	d0,d2
-	swap	d2
-	move.w	d0,d2
-	move.l	d2,(a2)
-	move.l	d2,MUSIC_FRAME(a2)
-	move.w	d1,d0
-	add.w	d1,d1
-	move.w	d1,d2
-	swap	d2
-	move.w	d1,d2
-	move.l	d2,2*MUSIC_FRAME(a2)
-	move.l	d2,3*MUSIC_FRAME(a2)
-	lea	4*MUSIC_FRAME(a2),a2
+	move.l	music_last,d0			; both sides in one register: a carry
+	moveq	#32/2-1,d3			; between them is one step of 65536
+.sample
+MUSIC_AT	set	0
+	rept	2
+	move.w	(a0),d1				; half scale
+	swap	d1
+	move.w	(a0)+,d1
+	add.l	d1,d0				; between the last one and this
+	move.l	d0,MUSIC_AT(a2)
+	move.l	d0,MUSIC_AT+MUSIC_FRAME(a2)
+	move.l	d1,d0
+	add.l	d1,d1
+	move.l	d1,MUSIC_AT+2*MUSIC_FRAME(a2)
+	move.l	d1,MUSIC_AT+3*MUSIC_FRAME(a2)
+MUSIC_AT	set	MUSIC_AT+4*MUSIC_FRAME
+	endr
+	lea	2*4*MUSIC_FRAME(a2),a2
 	dbra	d3,.sample
-	move.w	d0,music_last
+	move.l	d0,music_last
 	move.l	a0,music_next
-	bra.s	.next
+	bra	.next
 .full	movem.l	(sp)+,d2-d7/a2-a3
 	rts
 .silence				; the file has gone: stop playing
@@ -2551,8 +2257,15 @@ draw_bands	ds.l	1
 stream_base	ds.l	1
 build_stream	ds.l	1			; the DSP's
 draw_stream	ds.l	1
+	ifd	SCENE
+stream_safe	ds.l	1			; stream up to here is in memory
+	else
+	ifd	HIRES
+stream_safe	ds.l	1
+	endc
 hole_end	ds.l	1
 hole_list	ds.l	HOLES
+	endc
 bands_of	ds.l	PAGES+1
 due		ds.l	1			; next step's time, 1/256 ticks
 built_time	ds.l	1			; of the step the DSP is building
@@ -2589,7 +2302,7 @@ music_left	ds.l	1			; chunks left in music_file
 music_next	ds.l	1
 music_loop	ds.l	1			; in the file
 music_handle	ds.w	1
-music_last	ds.w	1
+music_last	ds.l	1
 	ifd	PS1_BENCH
 bench_ptr	ds.l	1
 bench_last	ds.l	1
@@ -2609,7 +2322,6 @@ controls	ds.w	13
 active		ds.w	9			; steps until a ring is all zero
 history		ds.w	9*24
 	ifd	HIRES
-col_base	ds.w	1			; bytes from a row to column 0 of spans
 	endc
 rotation	ds.w	9
 camera		ds.w	9
