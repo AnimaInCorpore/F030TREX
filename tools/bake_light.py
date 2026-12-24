@@ -168,15 +168,29 @@ def gathered(grid, glow, places, normals, rays):
     return out / len(rays), good
 
 
+def radiosity(first, bounce, limit=.01, most=16):
+    """What arrives everywhere, when light goes back and forth until it does not matter any
+    more: first arrives directly, bounce(E, turn) is what E throws back at all places"""
+    arriving = first
+    for turn in range(most):
+        now = first + bounce(arriving, turn)
+        change = np.abs(now - arriving).sum() / now.sum()
+        arriving = now
+        if change < limit:
+            break
+    return arriving, turn + 1
+
+
 def shaded(grid, places, normals, lamps, spread):
-    """E from lamps (place, colour, power) of some size, softly shadowed: power is E at 1 m"""
+    """E from lamps (place, colour, power) of some size, softly shadowed: power is E far off,
+    times metres squared"""
     start, good = stand_off(grid, places, normals)
     out = np.zeros((len(places), 3))
     for lamp, colour, power in lamps:
         d = lamp - places
         far = np.linalg.norm(d, axis=1)
-        e = power * np.maximum((d * normals).sum(1), 0) / np.maximum(far, .25) ** 3
-        some = np.flatnonzero(e > power * .0008)
+        e = power * np.maximum((d * normals).sum(1), 0) / (far * far + .04) ** 1.5
+        some = np.flatnonzero(e > .0003)
         if not len(some):
             continue
         seen = np.zeros(len(some))

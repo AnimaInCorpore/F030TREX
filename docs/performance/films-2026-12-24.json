@@ -448,42 +448,84 @@
   "church": {
    "size": "256x176",
    "memory_mb": 14,
-   "triangles": 1344,
-   "vertices": 1544,
+   "triangles": 953,
+   "vertices": 1144,
    "objects": 6,
    "sets": 14,
-   "pictures": 268,
-   "tables_sha256": "4c97c7a42e238420d5964ec6dd0773592cd8657fdd706f468befb06d0a52ec0c",
-   "program_sha256": "f1d83a1220ad4a32b0efb5995c7ad7e1dcf07711b4aa94a489a5452d32d2fedb",
+   "pictures": 310,
+   "tables_sha256": "19248a0030ef6ec5fd7d3541980ea3b141f35c3d9c3443529f1dfa94d4b0c9a9",
+   "program_sha256": "9961a267ef9365ae2f3861eefae78572c138adae45c3788fbacab6800e489150",
    "unpaced": {
-    "pictures": 268,
-    "ms": 163.3,
-    "slowest_ms": 233,
-    "fastest_ms": 119,
+    "pictures": 310,
+    "ms": 142.2,
+    "slowest_ms": 192,
+    "fastest_ms": 109,
     "stages_ms": {
      "motion": 0.1,
-     "upload": 9.0,
-     "clear": 2.8,
+     "upload": 6.6,
+     "clear": 2.5,
      "model": 0,
-     "draw": 151.3,
+     "draw": 132.9,
      "rest": 0.1
     }
    },
    "dsp": {
-    "picture_ms": 161,
-    "slowest_ms": 215,
-    "pictures": 54
+    "picture_ms": 139.6,
+    "slowest_ms": 189,
+    "pictures": 310
    },
    "paced": {
-    "6": 6,
-    "7": 70,
-    "8": 50,
-    "9": 67,
-    "10": 51,
-    "11": 24
+    "5": 5,
+    "6": 75,
+    "7": 84,
+    "8": 86,
+    "9": 47,
+    "10": 11,
+    "11": 1
    },
-   "paced_mean_a_second": 5.82,
-   "pictures_compared": 268,
+   "paced_mean_a_second": 6.73,
+   "pictures_compared": 310,
+   "different_pixels": 0
+  },
+  "church_hires": {
+   "size": "640x216",
+   "memory_mb": 14,
+   "triangles": 1191,
+   "vertices": 1528,
+   "objects": 6,
+   "sets": 41,
+   "pictures": 819,
+   "tables_sha256": "c185bdeb41566c16bccf171c422e27504a88eea465a28690af0a4183bbb7c220",
+   "program_sha256": "ff2c2fb5556b7ee91947d3e18207a7150d6d97131b85ecd5c60ad25a1b8198ec",
+   "unpaced": {
+    "pictures": 819,
+    "ms": 353.6,
+    "slowest_ms": 406,
+    "fastest_ms": 301,
+    "stages_ms": {
+     "motion": 0.1,
+     "upload": 8.7,
+     "clear": 4.5,
+     "model": 0,
+     "draw": 340.2,
+     "rest": 0.1
+    }
+   },
+   "dsp": {
+    "picture_ms": 344.4,
+    "slowest_ms": 395,
+    "pictures": 819
+   },
+   "paced": {
+    "16": 34,
+    "17": 179,
+    "18": 233,
+    "19": 235,
+    "20": 126,
+    "21": 11
+   },
+   "paced_mean_a_second": 2.73,
+   "pictures_compared": 819,
    "different_pixels": 0
   }
  },

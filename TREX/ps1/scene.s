@@ -42,7 +42,10 @@ make_triangle_table
 	endc
 	else
 engine_start
-	move.w	#SAMPLES-1,step
+	ifnd	FILM_FIRST
+FILM_FIRST	equ	0			; tests may begin with a later picture
+	endc
+	move.w	#(FILM_FIRST+SAMPLES-1)//SAMPLES,step
 	clr.b	quit
 	rts
 

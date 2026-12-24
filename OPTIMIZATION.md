@@ -370,7 +370,8 @@ the repository (`blender/films/`).
 | `frost` | 256x136 | Frostline: gliders attack two walking ice-drilling rigs, endless, never the same twice; all of it made in this repository |
 | `keep` | 256x200 | Gloamkeep: a run through a castle's seven rooms, 24 s, every pixel from a polygon; a benchmark, made in this repository |
 | `keep_lit` | 256x200 | the same with light and shadows painted into the textures; needs 14 MiB |
-| `church` | 256x176 | Sunfall Minster: a slow flight through a church with coloured windows, 46 s, light from traced rays; needs 14 MiB, made in this repository |
+| `church` | 256x176 | Sunfall Minster: a slow flight through a church with coloured windows, 46 s, light by radiosity; needs 14 MiB, made in this repository |
+| `church_hires` | 640x216, interlaced | the same church, a slower way of five minutes that also leads behind the pillars; needs 14 MiB |
 
 | Part | File |
 |---|---|
@@ -386,7 +387,7 @@ the repository (`blender/films/`).
 | Sunfall Minster: mesh, glass, flight, tiles, timing; its light | [`tools/make_church_film.py`](tools/make_church_film.py), [`tools/bake_light.py`](tools/bake_light.py) |
 | Sizes for the DSP program | `model.inc`; the T-Rex's is [`TREX/ps1/model.inc`](TREX/ps1/model.inc) |
 
-**Measured** in cycle-exact Hatari as a stock machine: 16 MHz, 4 MiB (`chase_hires`, `keep_lit`, `church`: 14), RGB, Videl
+**Measured** in cycle-exact Hatari as a stock machine: 16 MHz, 4 MiB (`chase_hires`, `keep_lit`, `church`, `church_hires`: 14), RGB, Videl
 contention ([raw figures](docs/performance/films-2026-12-24.json)). No physical
 Falcon. "Unpaced" shows every picture as soon as it is ready; "DSP alone" is the
 mean of sampled pictures in the simulator rig.
@@ -401,7 +402,8 @@ mean of sampled pictures in the simulator rig.
 | `chase_hires` | 2,246, about 450 drawn | 81.7 ms, 12.2 FPS; 74.6 without the cuts | 270 | 8.2 | 22.4 | 11.5 | 36.9 | 62.1 to 70.7 | 10 a second |
 | `keep` | 958 to 1,638 a room, 227 drawn | 150.2 ms, 6.7 FPS | 187 | 7.9 | 1.5 | | 140.6 | 142.5 | 6.24 a second |
 | `keep_lit` | 952 to 1,630 a room, 224 drawn | 146.0 ms, 6.8 FPS | 182 | 7.9 | 1.5 | | 136.4 | 140.7 | 6.23 a second |
-| `church` | 289 to 1,344 a stretch, 478 drawn | 163.3 ms, 6.1 FPS | 233 | 9.0 | 2.8 | | 151.3 | 161 | 5.8 a second |
+| `church` | 159 to 953 a stretch, 338 drawn | 142.2 ms, 7.0 FPS | 192 | 6.6 | 2.5 | | 132.9 | 139.6 | 6.7 a second |
+| `church_hires` | 124 to 1,191 a stretch, 361 drawn | 353.6 ms, 2.8 FPS | 406 | 8.7 | 4.5 | | 340.2 | 344.4 | 2.73 a second |
 
 The older renderer takes 322 ms for the lone walker and 448 ms for both at 640x400
 (2.8h). That is not an A/B: its picture is larger and lit at run time. The slowest
@@ -643,34 +645,91 @@ blanks. 24 and 16 of the 148 take longer than the 160 ms of a step.
 
 #### Sunfall Minster (`church`, 14 MiB)
 
-A closed flight of 46 s through one church of 5,844 vertices and 7,302 triangles at its finest. At
-most 1,544 and 1,344 of them are on the DSP at a time. Mesh, glass, textures and light
+A closed flight of 46 s through one church of 4,566 vertices and 5,690 triangles at its finest. At
+most 1,144 and 953 of them are on the DSP at a time. Mesh, glass, textures and light
 are computed by the tools; there is no backdrop. New against Gloamkeep:
 
 - **Stretches instead of rooms.** Everything can be seen from everywhere, so the flight is cut
   into 14 stretches, each a set (`SETS`) of what shows there. Arches, piers, pews, chandeliers
-  and pipes exist in a fine and a plain version, chosen by their distance, and so do their textures.
-- **Light from traced rays** (`bake_light.py`), painted into the texels: the sun, followed back
-  through the coloured glass; the sky in the windows, lamps and candles, with soft shadows; four bounces.
-  Computed on the PC in linear light, on 8 cm cells. It costs the Falcon
-  nothing but memory: 4,018 pieces, 10.2 MB of texels.
+  and pipes exist in a fine and a plain version, chosen by their distance.
+- **Light by radiosity** (`bake_light.py`), painted into the texels. The windows are the lights: the sun is
+  followed back through the coloured glass, and the glass itself shines into the room, more where the
+  sun is on it. Then the surfaces light each other until less than 1 % changes: five bounces over
+  160,000 patches of 20 cm, with 96 rays each (256 for the final light on the texels). Metal scatters
+  half the light. Candles have soft shadows but only about a fifteenth of their first power: they had
+  outshone the daylight, 0.43 to 0.21 on the altar's cross. Computed on the PC in linear light, on 8 cm cells. It costs the Falcon
+  nothing but memory: 1,634 versions of 1,401 pieces, 6.1 MB of texels.
+  The sun stands to the right of the choir, 37 degrees high. All windows on that side throw their picture into the
+  church, in parallel, and those in the shade shine less. It first stood 12 degrees off the nave's axis, so only the choir's
+  windows had an image on the floor. The baked patches agree with exact rays against all facets: 64.9 m2 of sunlit floor against 75.2, 62.7 of it the same; the
+  rest are the masonry corners of the windows' rectangles, where the exact rays know no picture.
+- **How fine a texture is** (`resolved`, `fitting`). For each surface and picture the tool measures how many
+  pixels a metre of the texture covers, along both of its axes, so a wall seen at a slant gets narrow
+  texels and not many. One version of a piece serves all stretches; where it is seen from far away there is
+  one of half or a quarter the size. If the sum is more than there is room for, surfaces that few pixels show lose most.
+  Before, the distance alone decided, texels were square, and every stretch kept its own, slightly different copy.
+  Now `church` has one texel a pixel in 6.1 MB, where it took 10.2 MB for less. `Scene.close_fit` also packs the
+  rectangles without gaps (`gapless`): 7.26 MB for 7.20 of texels, not 8.45.
+- **Picture or mesh?** What stays flat is painted. The light is still computed with the real shape (`use`: "light" or "eye"):
+
+  | Part | Now | Why |
+  | --- | --- | --- |
+  | Windows and the stone around them | one wall with a picture of both | was four strips and the glass: a span each in every row |
+  | Ribs of the vault, the choir's shafts, ledges (only `church`) | painted with their shade | a few pixels wide, never seen from near by |
+  | Organ pipes, candlesticks from far | a strip with round shade; three sides | |
+  | Walls below the vault, over the arches | two to six wide triangles | were strips of 3 pixels a span |
+  | Pillars from near by | one outline of core and shafts | the DSP also tried the core's faces behind the shafts |
+  | Arches, pillars, pews, chandeliers, altar | mesh | one sees through or past them, and they move against what is behind |
+
+  By the fitted cost model all geometry took 73.7 ms of a picture and now takes 55.4; at 640x216 103.0 and
+  91.8, over every other stretch. Measured, a picture of `church` went from 163.6 to 142.2 ms, one of
+  `church_hires` from 368.6 to 353.6.
 - **Every picture has its own duration** (`Scene.steps`, table `PD_STEPS`, `engine_step`). Pictures
-  take 119 to 233 ms, and a fixed step would have to fit the slowest. The tool estimates each
+  take 109 to 192 ms, and a fixed step would have to fit the slowest. The tool estimates each
   picture from its spans and triangles, places the pictures so that the camera's speed stays constant,
-  and gives each the 6 to 11 blanks it needs. A film without `Scene.steps` is assembled as before.
-- **Spans set the pace.** Every picture has the same 45,056 pixels, but 5,400 to 14,500 spans.
-  Fitted to Hatari's times: 0.0066 ms a span, 0.022 ms a triangle and 94 ms
-  a picture. It is a cost model with an error of 5 ms, not a profile. The DSP alone needs 161 ms, as long as
+  and gives each the 5 to 10 blanks it needs. A film without `Scene.steps` is assembled as before.
+- **Spans set the pace.** Every picture has the same 45,056 pixels, but 2,400 to 13,400 spans.
+  Fitted to Hatari's times: 0.0063 ms a span, 0.017 ms a triangle and 92.5 ms
+  a picture. It is a cost model with an error of 4 ms, not a profile. The DSP alone needs 140 ms, as long as
   the whole picture, so here too it is the DSP and its link that limit.
 - **The stream buffer is sized by spans** (`Scene.covered`). 2.3 bytes a pixel, the older rule, gave
   128 KB. Picture 21 streamed 130, and the program hung without a message.
 - **Flat things hide what lies under them.** A step's top goes on only as far as the next step
   does not cover it: with whole slabs, up to 807 pixels of the hidden part were sorted before the upper one.
-  Walls likewise end where a vault begins. At most 178 pixels of a picture are left in the wrong order; none is missing.
+  Walls likewise end where a vault begins. At most 113 pixels of a picture are left in the wrong order; none is missing.
 
-**Checked:** all 268 pictures equal the simulator rig's in every pixel. In the recording of a lap
-every picture appears within three blanks of its planned time, 5.8 a second on average. 14.3 MB of tables did not start on 14 MiB,
+**Checked:** all 310 pictures equal the simulator rig's in every pixel. In the recording of a lap
+every picture appears within three blanks of its planned time, 6.7 a second on average. 14.3 MB of tables did not start on 14 MiB,
 12.0 MB did.
+
+#### The church at 640x216 (`church_hires`, 14 MiB)
+
+The same church with a way of five minutes: between the pews, through the arcade into one aisle, back
+across the nave, up the other aisle past the pillars, along the choir's windows, below the vault to the rose. 216 interlaced lines are 2.75 : 1 on
+a 4 : 3 monitor and save a sixth of the pixels of 256. Windows at the aisles' ends, hangings, candles, a font and a shrine
+stand only here.
+
+- **41 stretches**, 124 to 1,191 triangles each. 6,562 vertices and 7,950 triangles at its finest,
+  at most 1,528 and 1,191 on the DSP. 819 pictures of 16 to 21 blanks.
+- **Texels: 7.6 MB in 2,876 versions of 2,770 pieces, on average 0.66 texel a pixel along a line, for a tenth of the
+  picture less than 0.30.** The first version of this film had
+  coarse walls, a texel on five by five pixels. See "How fine a texture is" above.
+- **Pixels and the link set the pace**: 138,240 pixels a picture take the DSP and its link 344 ms, of 354 in all; the 68030 waits
+  for them. Fitted to Hatari's times: 265 ms a picture, 0.0010 ms a span that shows, and 0.00285 ms a row and
+  0.000118 ms a pixel of every triangle the DSP tries. A cost model with an error of 8 ms, not a
+  profile. The hidden triangles must count here, for the pillars stand before much: without them the model was up to 66 ms
+  off, and the film would have fallen 2.2 s behind its table (now 0.10 s at one place, 0.01 on average).
+- **What lies near the eye** decides the way: a layer drawn at 0.87 of its distance is refused by the DSP from
+  0.73 m on, not 0.63, and what is behind shows for a picture. The way keeps 1 m from the pillars.
+- **Two buffers of 384 KB** (`Scene.close_fit`): the longest picture streams 325 KB, and steps of 64 KB instead of
+  doubling leave a quarter of a megabyte to the texels.
+- **Memory**: program, tables and buffers take 14.17 MB. 14.35 MB still loaded on 14 MiB, 14.71 MB did not
+  ("Program too large").
+
+**Checked:** all 819 pictures equal the simulator rig's in every pixel, compared in six parts side by side
+(`FILM_FIRST`). No pixel is missing; at most 385 of a picture are in the wrong order, slivers of mouldings before a pillar. In the recording
+of a lap 660 of 818 pictures stay exactly as long as planned, 155 one blank more or less, three two more. A late picture moves the
+ones after it too, so the film runs up to 16 blanks (0.32 s) behind its table and catches up again.
 
 #### Limits and checks
 
@@ -680,7 +739,8 @@ from X:$0800 (`WIDE`: $0C00), at most 1,999 triangles at 312 rows, and depth wit
 puts a hidden object 30,000 behind the camera. The DSP program ends at P:$06EA,
 `WIDE` P:$070A, `LIVE` P:$0720, both P:$0743, of $07A9. The film player's stream buffers
 have 64 KB (`WIDE`: 128) unless the tool sees that the fullest picture needs more (`STREAM_KB`,
-`keep`: 128, `church`: 256): too small a buffer hangs the program.
+`keep`: 128, `church`: 256, `church_hires`: 2 x 192): too small a buffer hangs the program. `FILM_FIRST=n` lets a test begin with picture n,
+so that a long film can be compared in parts side by side.
 
 **Checked:** 200 pictures of `hoth`, 60 of `hoth_hires` and 100 of `destroyer`, dumped in
 Hatari, equal the DSP program's pictures in the simulator rig in every pixel, and
@@ -700,7 +760,7 @@ joints. The larger leg texture shows more and costs nothing.
 two walkers at 256x176 **67.9 ms / 14.7 FPS**, one at 640x312 **113.8 ms / 8.8
 FPS**, a Star Destroyer at 640x256 **106.3 ms / 9.4 FPS**, the endless asteroid chase
 at 256x136 **40.1 ms / 24.9 FPS**, the endless battle on the ice at the same size
-**52.0 ms / 19.2 FPS**, a church at 256x176, every pixel a polygon, **163.3 ms / 6.1 FPS**, all unpaced.
+**52.0 ms / 19.2 FPS**, a church at 256x176, every pixel a polygon, **142.2 ms / 7.0 FPS**, and at 640x216 **353.6 ms / 2.8 FPS**, all unpaced.
 
 **Release (2026-12-23), section 1.5.** The PS1 demo at 256x240, 330 steps on
 Hatari `862b3eb6…`: **93.9 ms / 10.65 FPS** with music, **93.2 ms / 10.73 FPS**

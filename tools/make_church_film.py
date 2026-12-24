@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Sunfall Minster: a slow flight through a church, a film for the scene mode of TREX/ps1
-(OPTIMIZATION.md 1.6): 256 x 176, every pixel from a polygon, for 14 MB.
+(OPTIMIZATION.md 1.6): 256 x 176, every pixel from a polygon, for 14 MB.  With --hires it is
+640 x 216, 2.75 : 1 on the screen, and takes a five minute way that also leads behind the pillars.
 
   make_church_film.py [--hires] OUT_DIR PICTURES_PER_SECOND [PNG]
 
@@ -9,20 +10,36 @@ With PNG it only draws a sheet of pictures, rightly sorted and with true perspec
 The church, its glass and its light are made here, no game data.  World: metres, x east,
 y north to the altar, z up.  All light is painted into the textures (bake_light.py): the
 sun, whose rays are followed back through the coloured glass, the sky's light in the windows
-and candles, with their shadows, and what the surfaces throw at each other, four times over.
-Dust floats
-in its beams: points, which take the glass's colour and are hidden by what is before them.
+and candles, with their shadows, and what all surfaces throw at each other, over and over
+until nothing more comes (radiosity).  There is one sun, SUN, for all windows.
+Dust floats in its beams: points, which take the glass's colour and are hidden by what is
+before them.
 
 The flight is cut into stretches.  Each has a set of triangles of its own: what it shows, as
 fine as it is seen there (see make_keep_film.py, whose rules for tiles are the same).
+What is flat, or never seen from the side, is painted on the wall behind it, and so are the
+light and the shadow the real thing gives (Facet.use, pasted()); what the eye passes or sees
+against something farther stays a mesh.
+
+A piece of the church has one picture for all stretches that show it, or a few of half the
+size for where it is far.  How fine it is comes from the flight: the most pixels a metre gets
+on the screen, along the picture's two sides on their own, less where memory is short (ROOM),
+and there first where the fewest pixels would notice (fitting()).
 """
+import hashlib
+import inspect
 import math
+import os
 import sys
+import tempfile
+import time
 from multiprocessing import Pool
 from pathlib import Path
 
-import numpy as np
-from PIL import Image
+for name in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS"):       # or numpy takes 4 GB in every process
+    os.environ.setdefault(name, "1")
+import numpy as np  # noqa: E402
+from PIL import Image  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bake_light as bake  # noqa: E402
@@ -30,19 +47,25 @@ import make_keep_film as keep  # noqa: E402
 from make_keep_film import TRIANGLES, UNITS, draw, taken, unit, waves  # noqa: E402
 from make_scene_demo import Scene, dither565, rgb565  # noqa: E402
 
-HIRES = "--hires" in sys.argv                   # 640 x 256, interlaced, and 2.4 times slower
-WIDTH, HEIGHT, FX, FY = (640, 256, 433, 400) if HIRES else (keep.WIDTH, 176, keep.FX, keep.FY)
+HIRES = "--hires" in sys.argv                   # 640 x 216, interlaced, and the long flight
+WIDTH, HEIGHT, FX, FY = (640, 216, 380, 351) if HIRES else (keep.WIDTH, 176, keep.FX, keep.FY)
 keep.WIDTH, keep.HEIGHT, keep.FX, keep.FY = WIDTH, HEIGHT, FX, FY
 if HIRES:
     keep.RIGHT, keep.LEFT = 697, 1335
-SECONDS, STRETCHES, WORKERS = 110. if HIRES else 46., 14, 20
-BEND, MARGIN = 8. if HIRES else 5., 3
-DETAIL = (165, 350) if HIRES else (173, 173)    # texels a metre at 1 m: of all, of glass
-MOST = (80, 110) if HIRES else (80, 80)         # and at most
-GRAIN = 110 if HIRES else 64                    # of the windows' pictures
-PER_SPAN, PER_TRIANGLE, PER_PICTURE, SPARE = .0066, .0220, 330. if HIRES else 94., .30      # ms; and blanks
+SECONDS, STRETCHES, WORKERS = (300., 41, 20) if HIRES else (46., 14, 20)
+BEND, MARGIN = 8. if HIRES else 5., 2
+MOST = (190, 170) if HIRES else (120, 100)      # texels a metre at most: of all, of glass
+GRAIN = 170 if HIRES else 100                   # of the windows' pictures
+WORTH = 3.                                      # a pixel of glass counts as much as this many others
+PASTED = True                                   # windows are painted on one wall with the stone around them
+FLAT = not HIRES                                # so are ribs and the choir's shafts, which few pixels show
+ROOM = 7.6e6 if HIRES else 9.9e6                # bytes for all texels, which are as fine as fits
+# What a picture costs, ms: a span and a triangle that show; a row and a pixel of all the DSP
+# tries, hidden ones too (at 256 columns they made no difference); the picture; and spare blanks
+PER_SPAN, PER_TRIANGLE, PER_ROW, PER_PIXEL, PER_PICTURE = (.0010, 0., .00285, .000118, 265.) if HIRES else (.0063, .0170, 0., 0., 92.5)
+SPARE = .50 if HIRES else .30
 UP = np.array([0, 0, 1.])
-SUN = unit([.17, .80, .56])                     # to it: behind the choir
+SUN = unit([.55, .60, .62])                    # to it: beside the choir, on the right, 37 degrees up
 SPRING, APEX, LEDGE, UPPER, CROWN = 5.2, 7.5, 8.6, 10.6, 15.2
 BAYS, BAY, WEST, EAST, SIDE, AISLE = 5, 5., -14., 11., 5., 8.6
 LAYER = {"aisle": 1.05, "wall": 1., "relief": .925, "thing": .87, "flame0": .855, "flame1": .855}
@@ -53,10 +76,9 @@ def linear(c):
 
 
 # ---- Pictures --------------------------------------------------------------------
-def noise(h, w, seed, power=.8, low=1, high=14):
-    """About 0 +- 1"""
-    n = np.tile(waves(seed, low, high, power), (h // 120 + 1, w // 120 + 1))
-    return n[:h, :w]
+def noise(h, w, seed, power=.8, low=1, high=14, period=240):
+    """About 0 +- 1; repeats after so many texels"""
+    return np.tile(waves(seed, low, high, power, period), (h // period + 1, w // period + 1))[:h, :w]
 
 
 GLASS = np.array([(255, 200, 84), (252, 164, 34), (246, 122, 20), (232, 78, 18), (200, 28, 24), (148, 16, 40),
@@ -103,7 +125,7 @@ def glass(wide, high, theme, seed, res=GRAIN):
     value, edge, slope = shards(u, z, .27, seed)
     first, last = THEMES[theme]
     t = np.clip(z / high, 0, 1)
-    warm = last + (first - last) * t ** .8 + .12 * noise(h, w, seed + 3, .9, 1, 4)
+    warm = last + (first - last) * t ** .8 + .12 * noise(h, w, seed + 3, .9, 1, 4, round(1.4 * res))
     rgb = coloured(warm, value, edge, u, z, slope)
     # stone bars: a mullion, rungs, two small arches and a ring above them
     small = half / 2
@@ -125,7 +147,7 @@ def glass(wide, high, theme, seed, res=GRAIN):
         mix = np.clip(shine * .42, 0, 1)[..., None]
         rgb, more = rgb * (1 - mix) + np.array([255, 226, 132.]) * mix, 1 + shine
         bars &= d > .30
-    stone = np.array([206, 194, 176.]) * (.90 + .07 * noise(h, w, seed + 9))[..., None]
+    stone = np.array([206, 194, 176.]) * (.90 + .07 * noise(h, w, seed + 9, period=round(1.4 * res)))[..., None]
     stone[bars & (r < 1)] = [74, 64, 60]
     return glazed(rgb, stone, (r < 1) & ~bars, res, more, bars & (r < 1))
 
@@ -137,7 +159,30 @@ def glazed(rgb, stone, open_, res, more=1., bars=False):
     light = through * np.broadcast_to(more, open_.shape)[..., None]
     glow = lambda metres: bake.blurred(light, metres * res)
     near = np.where((open_ | bars)[..., None], 0, glow(.05) * 1.3 + glow(.16) * .8)     # on the stone beside it
-    return np.where(open_[..., None], 4., stone), light + glow(.03) * .10 + glow(.12) * .10 + near * .3, through
+    through = [bake.blurred(through, metres * res) for metres in (.019, .038, .075)]    # the farther the light falls
+    return [np.where(open_[..., None], 4., stone), light + glow(.03) * .10 + glow(.12) * .10 + near * .3, *through]
+
+
+def once(draw_it, *how):
+    """A window's pictures take seconds: they are kept in a file, which all processes read"""
+    text = "".join(map(inspect.getsource, (rose, glass, shards, coloured, glazed, noise, waves, bake.blurred))) + repr((draw_it.__name__, how, GRAIN, THEMES, GLASS.tolist()))
+    name = Path(tempfile.gettempdir()) / "f030trex_windows" / (hashlib.sha1(text.encode()).hexdigest() + ".npy")
+    if not name.exists():
+        name.parent.mkdir(exist_ok=True)
+        part = name.with_suffix(".%d.npy" % os.getpid())
+        np.save(part, np.array(draw_it(*how), np.float32))
+        try:
+            part.replace(name)
+        except OSError:                         # another process was faster and reads it already
+            part.unlink()
+    for _ in range(50):
+        try:
+            return np.load(name, mmap_mode="r")
+        except PermissionError:                 # Windows: it is just being put in its place
+            time.sleep(.1)
+    raise SystemExit("cannot read " + str(name))
+
+
 
 
 THEMES = {                                      # how many shards are warm: in the head, at the foot
@@ -155,61 +200,85 @@ def rose(size=6.4, res=GRAIN * 15 // 16):
     petal = np.hypot((r - .56) / .30, fold(12) / .86)
     small = np.hypot((r - .875) / .085, fold(12, .5) / .42)
     warm = np.where(petal < 1, 1.10 - .95 * np.clip((r - .30) / .5, 0, 1), .16)
-    warm = np.where(r < .24, 1.3, np.where(small < 1, .95, warm)) + .10 * noise(n, n, 33, .9, 1, 4)
+    warm = np.where(r < .24, 1.3, np.where(small < 1, .95, warm)) + .10 * noise(n, n, 33, .9, 1, 4, round(1.4 * res))
     rgb = coloured(warm, value, edge, u, z, slope)
     middle = np.exp(-(r / .17) ** 2)[..., None]
     rgb = rgb * (1 - middle) + np.array([255, 226, 130.]) * middle
     bars = (np.abs(petal - 1) < .07) & (r > .24) | (np.abs(small - 1) < .16) | (np.abs(r - .24) < .014) | (np.abs(r - .985) < .012)
     bars |= (fold(12) > 1 - .030 / np.maximum(r, .1)) & (r < .30) & (r > .10)
     rgb[edge < .011] *= .10
-    stone = np.array([212, 202, 186.]) * (.90 + .06 * noise(n, n, 5))[..., None]
+    stone = np.array([212, 202, 186.]) * (.90 + .06 * noise(n, n, 5, period=round(1.4 * res)))[..., None]
     stone[np.abs(r - 1.03) < .012] *= .55
     stone[np.abs(r - 1.05) < .010] = [236, 184, 84]
     stone[bars & (r < 1)] = [74, 64, 60]
-    return glazed(rgb, stone, (r < 1) & ~bars, res, 1 + 2.2 * np.exp(-(r / .2) ** 2), bars & (r < 1))
+    return glazed(rgb, stone, (r < 1) & ~bars, res, 1 + 1.0 * np.exp(-(r / .2) ** 2), bars & (r < 1))
+
+
+def ashlar(n=480, metres=2.4, course=.6, long=1.2):
+    """Courses of cut stones, each a little different, with a thin joint and a worn edge"""
+    rng = np.random.default_rng(61)
+    y, x = (np.mgrid[:n, :n] + .5) / n * metres
+    row = (y // course).astype(int)
+    along = (x + row * long / 2) % metres
+    stone = row, (along // long).astype(int)
+    shape = round(metres / course), round(metres / long)
+    tone, hue = rng.normal(0, 1, shape)[stone], rng.normal(0, 1, shape)[stone]
+    a, b = along % long, y % course
+    grain = .05 * (.6 * waves(61, 2, 12, .7, n) + .5 * waves(62, 12, 40, .3, n)) + .022 * waves(63, 40, 150, .1, n)
+    out = np.array([220, 209, 192.]) * (1 + .11 * tone + grain)[..., None] + hue[..., None] * np.array([8, 1.6, -8])
+    edge = .014 + .003 * waves(64, 2, 20, .5, n)            # the joint is not quite straight
+    lit, dark = np.minimum(a, b) - edge, np.minimum(long - a, course - b) - edge
+    out *= (1 + .16 * np.clip(1 - np.maximum(lit, 0) / .022, 0, 1) - .20 * np.clip(1 - np.maximum(dark, 0) / .022, 0, 1))[..., None]
+    out[np.minimum(lit, dark) < -.004] = np.array([150, 138, 124.])
+    return out
 
 
 def pictures():
     """Name: picture, metres it covers, repeats?"""
     out = {}
-    big = lambda a, k=2: np.asarray(Image.fromarray(np.uint8(np.clip(a, 0, 255))).resize((a.shape[1] * k, a.shape[0] * k), Image.Resampling.BICUBIC), float)
-    ashlar = big(keep.blocks(61, 30, 60, (220, 209, 192), .05, .66))
-    out["stone"] = ashlar, (2.4, 2.4), True
-    out["smooth"] = np.array([226, 216, 200.]) * (1 + .045 * noise(120, 120, 63) + .03 * noise(120, 120, 64, .2, 14, 50))[..., None], (2, 2), True
-    # a floor of cream and dark marble with coloured stars
+    grid = lambda h, w: (np.mgrid[:h, :w] + .5)[::-1] / 2           # places in half texels: x, y
+    out["stone"] = ashlar(), (2.4, 2.4), True
     n = 240
-    y, x = np.mgrid[:n, :n]
-    u, v = ((x + .5) / n * 2) % 1 - .5, ((y + .5) / n * 2) % 1 - .5
-    odd = (x // 120 + y // 120) % 2
-    vein = np.abs(noise(n, n, 65, .9, 1, 9)) < .10
+    fine = lambda seed: noise(n, n, seed, .15, 40, 110)
+    out["smooth"] = np.array([226, 216, 200.]) * (1 + .045 * noise(n, n, 63) + .03 * noise(n, n, 64, .2, 14, 50) + .02 * fine(62))[..., None], (2, 2), True
+    # a floor of cream and dark marble with coloured stars
+    n = 480
+    y, x = (np.mgrid[:n, :n] + .5) / n * 2
+    u, v = x % 1 - .5, y % 1 - .5
+    odd = (np.floor(x) + np.floor(y)) % 2
+    cloud = noise(n, n, 65, .9, 1, 9)
+    vein = np.clip(1 - np.abs(cloud + .12 * noise(n, n, 58, .4, 8, 40)) / .10, 0, 1)
     base = np.where((odd == 0)[..., None], [226, 214, 194.], [96, 44, 48.])
     star = np.abs(u) + np.abs(v) < .36
     square = np.maximum(np.abs(u), np.abs(v)) < .25
     base = np.where((star | square)[..., None], np.where((odd == 0)[..., None], [44, 70, 104.], [228, 198, 128.]), base)
     base = np.where((np.hypot(u, v) < .15)[..., None], [222, 206, 176.], base)
-    base = base * (1 + .05 * noise(n, n, 66))[..., None]
-    base[vein] = base[vein] * .8 + 30
-    base[(np.abs(np.abs(u) - .5) < .006) | (np.abs(np.abs(v) - .5) < .006)] *= .5
+    base = base * (1 + .05 * noise(n, n, 66) + .02 * noise(n, n, 57, .15, 30, 100))[..., None]
+    base = base * (1 - .2 * vein[..., None]) + 30 * vein[..., None]
+    base[(np.abs(np.abs(u) - .5) < .005) | (np.abs(np.abs(v) - .5) < .005)] *= .5
     out["marble"] = base, (3, 3), True
     # the vault: gold stars on blue
     rng = np.random.default_rng(67)
+    x, y = grid(n, n)
     sky = np.array([44, 82, 176.]) * (1 + .10 * noise(n, n, 68))[..., None]
     for k in range(24):
-        cx, cy, big_one = (k % 4 + .5 + (k // 4 % 2) * .5) * 60 % n, (k // 4 + .5) * 40, 7.5 if k % 3 == 0 else 5.
-        dx, dy = (x - cx + n / 2) % n - n / 2, (y - cy + n / 2) % n - n / 2
+        cx, cy, big_one = (k % 4 + .5 + (k // 4 % 2) * .5) * 60 % 240, (k // 4 + .5) * 40, 7.5 if k % 3 == 0 else 5.
+        dx, dy = (x - cx + 120) % 240 - 120, (y - cy + 120) % 240 - 120
         r, a = np.hypot(dx, dy), np.arctan2(dy, dx) + rng.uniform(0, 1)
         sky[r < big_one * (.55 + .45 * np.cos(a * 5))] = [250, 208, 92]
         sky[r < big_one * .36] = [255, 232, 150]
     out["stars"] = sky, (3, 3), True
-    band = np.zeros((60, 120, 3)) + [176, 38, 42]           # a painted rib: red, gold and white
-    yy, xx = np.mgrid[:60, :120]
+    xx, yy = grid(120, 240)
+    band = np.zeros((120, 240, 3)) + [176, 38, 42]           # a painted rib: red, gold and white
     band[(yy < 12) | (yy >= 48)] = [236, 190, 84]
+    band[(np.abs(yy - 12) < .6) | (np.abs(yy - 48) < .6)] = [120, 70, 36]
     band[(np.abs(yy - 30) + np.abs((xx % 30) - 15) * 1.2) < 11] = [246, 236, 210]
-    out["rib"] = band * (1 + .05 * noise(60, 120, 69))[..., None], (1.2, .6), True
-    gold = np.array([232, 178, 66.]) * (1 + .13 * noise(120, 120, 70, .9) + .06 * np.sin(np.arange(120) / 120 * 2 * math.pi * 10))[..., None]
+    out["rib"] = band * (1 + .05 * noise(120, 240, 69))[..., None], (1.2, .6), True
+    n = 240
+    gold = np.array([232, 178, 66.]) * (1 + .13 * noise(n, n, 70, .9) + .06 * np.sin(np.arange(n) / n * 2 * math.pi * 10) + .03 * fine(56))[..., None]
     out["gold"] = gold, (1, 1), True
     # a capital: gold leaves on red
-    yy, xx = np.mgrid[:80, :120]
+    xx, yy = grid(160, 240)
     a, b = (xx / 40) % 1 - .5, 1 - yy / 80
     leaf = np.abs(a) < .42 * np.sqrt(np.clip(b * (1.25 - b), 0, 1)) * (1 + .25 * np.sin(b * 28))
     cap = np.where(leaf[..., None], [240, 192, 84.], [120, 28, 36.]) * (.72 + .5 * b)[..., None]
@@ -217,13 +286,13 @@ def pictures():
     cap[yy < 9] = [250, 222, 140]
     out["leaves"] = cap, (1.2, .8), True
     # a gallery between arcade and windows: three small arches a bay, dark behind
-    w, h = 300, 120
-    yy, xx = np.mgrid[:h, :w]
-    a, b = (xx + .5) / w * 5, 2 - (yy + .5) / h * 2
+    w, h = 600, 240
+    xx, yy = grid(h, w)
+    a, b = xx / 60, 2 - yy / 60
     p = (a - .40) % 1.4 - .7
     inner = np.abs(a - 2.5) < 2.1
     arch = np.where(b < 1.05, np.abs(p) / .52, np.hypot(np.abs(p) + .45, (b - 1.05) * 1.1) / .97)
-    wall = np.array([214, 196, 166.]) * (1 + .05 * noise(h, w, 71))[..., None]
+    wall = np.array([214, 196, 166.]) * (1 + .05 * noise(h, w, 71) + .02 * noise(h, w, 55, .15, 40, 110))[..., None]
     wall = np.where(((arch < 1.14) & inner & (b > .16))[..., None], [240, 196, 98.], wall)
     hole = (arch < 1) & inner & (b > .16)
     wall = np.where(hole[..., None], np.array([52, 40, 66.]) * (.6 + .6 * b)[..., None], wall)
@@ -231,23 +300,31 @@ def pictures():
     wall[(b < .13) | (b > 1.9)] = [176, 44, 46]
     wall[np.abs(b - 1.86) < .04] = [240, 196, 98]
     out["gallery"] = wall, (5, 2), False
-    wood = keep.planks(73, 24, (122, 72, 38))
+    xx, yy = grid(n, n)
+    plank = (xx // 24).astype(int)
+    rng = np.random.default_rng(73)
+    grain = np.sin(xx * 1.9 + 2.2 * noise(n, n, 73, 1., 1, 4) + plank * 9) * .07 + .05 * noise(n, n, 74, .2, 5, 40)
+    wood = np.array([122, 72, 38.]) * (1 + .13 * rng.normal(0, 1, 5)[plank] + grain)[..., None]
+    wood[xx % 24 < .8] *= .42
+    wood[np.abs(xx % 24 - 1.3) < .5] *= 1.18
     out["wood"] = wood, (1.4, 1.4), True
-    yy, xx = np.mgrid[:120, :80]
-    a, b = np.abs((xx + .5) / 80 - .5) * 2, (yy + .5) / 120
-    end = np.array([132, 80, 42.]) * (1 + .08 * noise(120, 80, 75))[..., None]
+    xx, yy = grid(240, 160)
+    a, b = np.abs(xx / 80 - .5) * 2, yy / 120
+    end = np.array([132, 80, 42.]) * (1 + .08 * noise(240, 160, 75))[..., None]
     end[(np.hypot(a * .9, (b - .34) * 2.2) < .52)] *= .62
     end[np.abs(np.hypot(a * .9, (b - .34) * 2.2) - .52) < .05] = [206, 146, 74]
     end[(np.abs(a - .86) < .04) | (np.abs(b - .05) < .02)] = [196, 134, 68]
     out["pew"] = end, (.5, 1), False
-    cloth = np.array([170, 24, 40.]) * (1 + .07 * noise(120, 120, 77))[..., None]
-    yy, xx = np.mgrid[:120, :120]
+    xx, yy = grid(n, n)
+    thread = 1 + .05 * np.sin(xx * math.pi) * np.sin(yy * math.pi)
+    cloth = np.array([170, 24, 40.]) * (1 + .07 * noise(n, n, 77))[..., None]
     d = np.abs((xx % 60) - 30) + np.abs((yy % 60) - 30)
     cloth[np.abs(d - 17) < 2.5] = [244, 196, 92]
     cloth[d < 6] = [250, 226, 150]
+    cloth *= thread[..., None]
     out["cloth"] = cloth, (1.2, 1.2), True
     runner = cloth.copy()
-    runner[:, :8] = runner[:, -8:] = [244, 196, 92]
+    runner[:, :16] = runner[:, -16:] = [244, 196, 92]
     out["runner"] = runner, (1.8, 1.8), True
     out["door"] = keep.TEXTURES["gate"][0] * [1.15, 1.0, .85], (3, 4.4), False
     out["pipe"] = np.array([226, 214, 188.]) * (1 + .10 * np.cos(np.arange(120) / 120 * 6.283 * 2))[None, :, None] * np.ones((120, 1, 1)), (.5, 1), True
@@ -263,10 +340,9 @@ class Window:
     def __init__(self, at, right, wide, high, through, name):
         self.at, self.right, self.wide, self.high, self.name = np.array(at, float), np.array(right, float), wide, high, name
         self.inward = np.cross(self.right, UP)
-        # the farther its light falls, the softer: the sun is no point
-        self.through = [bake.blurred(through, blur * GRAIN / 64) for blur in (1.2, 2.4, 4.8)]
-        lit = through.sum(-1) > 0
-        mean = through[lit].mean(0)
+        # as sharp as near the glass, softer, and softest: the sun is no point
+        self.through = through
+        mean = through[0].sum((0, 1), dtype=float)
         self.colour = mean / mean.max()
 
 
@@ -315,7 +391,11 @@ def sunlight(places, windows):
     return out, reach
 
 
-CELL, SUNSHINE, SKY, EXPOSURE = .08, 15., 1.9, 1.35
+CELL, SUNSHINE, EXPOSURE = .08, 14., 1.8
+SKY, SHOWN = 5., 1.7                            # the glass as a light, and as the camera sees it: a film
+                                                # that shows the room would have it all white
+CANDLE = .07                                    # a lamp's power by daylight; it was 1 when they outshone the sun
+MATT = {"gold": .55, "leaves": .7, "pipe": .5, "iron": .5}     # metal mirrors most of the light, away from us
 SHADES = np.random.default_rng(3).uniform(-1, 1, (10, 3))
 
 
@@ -357,14 +437,16 @@ class Facet:
         self.normal = unit(n)
         self.normals = np.repeat(self.normal[None], 4, 0) if normals is None else unit(normals)
         self.glow, self.item, self.fine = glow, item, fine
+        self.use, self.over, self.glass = None, [], False       # only for the "light" or the "eye"; what is painted over it
 
 
 class Church:
     def __init__(self):
         self.facets, self.windows, self.lamps, self.items = [], [], [], []
-        self.pictures, self.glow, self.pyramids = pictures(), {}, {}
-        self.item = self.fine = None
+        self.pictures, self.glow, self.pyramids, self.bright = pictures(), {}, {}, {}
+        self.item = self.fine = self.use = None
         self.build()
+        self.lamps = [(at, colour, power * CANDLE) for at, colour, power in self.lamps]
 
     # ---- Pieces
     def add(self, quad, tex, uv=None, layer="wall", normals=None, toward=None, glow=0.):
@@ -382,6 +464,7 @@ class Church:
             down = np.cross(n, right) * -1
             uv = np.stack([q @ right, q @ down], -1)
         self.facets.append(Facet(q, tex, uv, layer, normals, glow, self.item, self.fine))
+        self.facets[-1].use, self.facets[-1].glass = self.use, tex in self.glow
 
     def wall(self, a, b, low, top, tex, toward, holes=(), layer="wall"):
         """Upright from a to b (x, y); holes: (from, to, low, top) along it"""
@@ -463,11 +546,13 @@ class Church:
         if np.cross(way, UP) @ (np.asarray(toward, float) - a) < 0:
             a, way, middle = b, -way, np.linalg.norm(b - a) - middle
         at = a + way * (middle - wide / 2) + UP * low
-        picture, light, through = rose() if theme == "rose" else glass(wide, high, theme, seed)
+        picture, light, *through = once(rose) if theme == "rose" else once(glass, wide, high, theme, seed)
         key = "%s %d" % (theme, seed)
         self.pictures[key], self.glow[key] = (picture, (wide, high), False), (light, (wide, high), False)
         w = Window(at, way, wide, high, through, name)
         self.windows.append(w)
+        self.last = key, at @ w.right, -at[2] - high
+        self.bright[key] = .45 + 1.6 * max(0., -float(SUN @ w.inward))      # glass scatters the sun that is on it
         if name in ("upper", "rose"):           # two halves, their outer corners cut off below the vault
             low, peak, m = (13.9, 14.4, wide / 2) if name == "upper" else (13.5, 14., wide / 2)
             for x, order in ((0, 1), (wide, -1)):
@@ -481,6 +566,37 @@ class Church:
             u = at + UP * h * k
             self.add([u, u + way * wide, u + way * wide + UP * h, u + UP * h], key, [(0, high - h * k), (wide, high - h * k), (wide, high - h * k - h), (0, high - h * k - h)], "aisle" if name == "aisle" else "wall")
 
+    def pane(self, a, b, low, top, seen, hole, theme, seed, name, layer):
+        """A wall with a window.  The light's rays meet glass and stone; the eye gets one
+        surface with a picture of both, which is fewer triangles and shorter work"""
+        x0, x1, z0, z1 = hole
+        self.use = "light" if PASTED else None
+        self.wall(a, b, low, top, "stone", seen, [hole], layer)
+        self.window(a, b, (x0 + x1) / 2, z0, x1 - x0, z1 - z0, theme, seed, name, seen)
+        if PASTED:
+            self.use = "eye"
+            first = len(self.facets)
+            self.wall(a, b, low, top, "stone", seen, layer=layer)
+            self.paste(first)
+        self.use = None
+
+    def paste(self, first):
+        """The last window on all facets from this one on"""
+        for f in self.facets[first:]:
+            f.over, f.glass = f.over + [pasted(*self.last)], True
+
+    def up_to_vault(self, corner, middle, top, low, seen):
+        """Half a wall below the vault: two surfaces, not a strip for every part of its edge,
+        as each strip costs a span in every row"""
+        a, b, c, d, e = self.curve(corner, middle, top)
+        foot = np.array([*a[:2], low])
+        self.add([foot, (*e[:2], low), e, d], "stone", toward=seen)
+        if low < a[2] - .01:
+            self.add([foot, d, c, b], "stone", toward=seen)
+            self.add([foot, b, a, a], "stone", toward=seen)
+        else:
+            self.add([foot, d, c, b], "stone", toward=seen)
+
     # ---- The building
     def build(self):
         middle = lambda z: np.array([0, 0, z])
@@ -491,9 +607,16 @@ class Church:
                 self.bay(side, ys[k], k)
             for k in range(BAYS + 1):
                 self.pier(side * SIDE, ys[k], side)
-            for y, t in ((WEST, 0), (EAST, -1)):
+            for y in (WEST, EAST):
+                low = 0
+                if HIRES:                           # with a window
+                    low, seen, a, b = 6.6, (side * 7.1, 0, 3), (side * SIDE, y), (side * AISLE, y)
+                    self.pane(a, b, 0, low, seen, (1.05, 3.15, 1.9, 6.3), "gold" if y == WEST else "red", 400 + side + (y > 0) * 4, "aisle", "aisle")
                 for x0, x1, z0, z1 in ((SIDE, 7., 7.86, 8.2), (7., AISLE, 8.2, 6.6)):
-                    self.add([(side * x0, y, 0), (side * x1, y, 0), (side * x1, y, z1), (side * x0, y, z0)], "stone", layer="aisle", toward=(side * 7, 0, 3))
+                    if min(z0, z1) > low or not low:
+                        self.add([(side * x0, y, low), (side * x1, y, low), (side * x1, y, z1), (side * x0, y, z0)], "stone", layer="aisle", toward=(side * 7, 0, 3))
+                    else:
+                        self.add([(side * x0, y, low), (side * x1, y, low), (side * x1, y, low), (side * x0, y, z0)], "stone", layer="aisle", toward=(side * 7, 0, 3))
         for k in range(BAYS):
             self.vault(ys[k], k)
         for y in ys:
@@ -506,6 +629,39 @@ class Church:
         self.chandelier(-.1, -4.)
         self.chandelier(.1, 3.7)
         self.altar()
+        if HIRES:
+            self.aisles()
+
+    def aisles(self):
+        """What the long flight passes behind the pillars: hangings, candles, a font and a shrine"""
+        for side in (-1, 1):
+            x = side * AISLE
+            for y in WEST + BAY * np.arange(1, BAYS):
+                x1, seen = x - side * .05, (0, y, 3.5)
+                self.add([(x1, y - .55, 5.5), (x1, y + .55, 5.5), (x1, y + .55, 2.1), (x1, y - .55, 2.1)], "cloth", [(0, 0), (1.1, 0), (1.1, 3.4), (0, 3.4)], "relief", toward=seen)
+                for z0, z1, w in ((5.5, 5.64, .66), (1.96, 2.1, .55)):
+                    self.add([(x1, y - w, z0), (x1, y + w, z0), (x1, y + w, z1), (x1, y - w, z1)], "gold", layer="relief", toward=seen)
+            for y in (-6.5, -1.5, 3.5):             # candles below the windows
+                x0, x1 = sorted((x - side * .06, x - side * .52))
+                self.box(x0, x1, y - .8, y + .8, .72, .84, "gold", "gold")
+                self.box(x0 + .08, x1 - .08, y - .7, y + .7, 0, .72, "wood", "")
+                for k in range(6):
+                    at = x - side * (.2 + .18 * (k % 2)), y - .65 + .26 * k
+                    self.candle(*at, .84, 1.12 + .05 * (k * 2 % 3), .03, .8)
+                self.lamps.append((np.array([x - side * .5, y, 1.75]), (1, .56, .22), 1.3))
+        x, y = 7.15, WEST + 1.5                     # the font, with a golden lid
+        self.lathe(x, y, [(.62, 0), (.62, .14), (.26, .34), (.2, .7), (.56, 1.), (.6, 1.16)], 8, "smooth", "thing")
+        self.lathe(x, y, [(.64, 1.16), (.6, 1.26), (.3, 1.52), (.1, 1.9), (0, 2.1)], 8, "gold", "thing")
+        x, y = -7.15, WEST + .75                    # and a small altar
+        self.box(x - .95, x + .95, y - .4, y + .4, 0, 1.0, "cloth", "wax")
+        self.box(x - 1.02, x + 1.02, y - .46, y + .46, 1.0, 1.09, "gold", "wax")
+        for sx in (-1, 1):
+            for x in (7.15 + sx * 1.05, -7.15 + sx * .7):
+                z, y = (0, WEST + 1.2) if x > 0 else (1.09, WEST + .75)
+                top = 1.6 if x > 0 else 1.5
+                self.lathe(x, y, [(.16, z), (.04, z + .12), (.04, top - .08), (.11, top)], 5, "gold", "thing")
+                self.candle(x, y, top, top + .4, .045, 1.1)
+                self.lamps.append((np.array([x, y + .1, top + .75]), (1, .56, .22), .8))
 
     def floor(self):
         xs = (-AISLE, -SIDE, -.9, .9, SIDE, AISLE)
@@ -529,10 +685,20 @@ class Church:
     def arch(self, side, y0, half, c, t, nave, aisle):
         ways = [(c - half * (1 - s), SPRING + (APEX - SPRING) * float(pointed(s))) for s in t] + [(c + half * (1 - s), SPRING + (APEX - SPRING) * float(pointed(s))) for s in t[-2::-1]]
         for x, seen in ((side * (SIDE - .45), nave), (side * (SIDE + .45), aisle)):
-            for (ya, za), (yb, zb) in zip(ways, ways[1:]):
-                self.add([(x, ya, za), (x, yb, zb), (x, yb, LEDGE), (x, ya, LEDGE)], "stone", toward=seen)
-            for ya, yb in ((y0, y0 + .62), (y0 + BAY - .62, y0 + BAY)):
-                self.add([(x, ya, SPRING), (x, yb, SPRING), (x, yb, LEDGE), (x, ya, LEDGE)], "stone", toward=seen)
+            # fans from the corners and from above the point: fewer and wider than strips
+            n = len(ways) // 2
+            m = n // 2
+            for one, y in ((ways[:n + 1], y0), (ways[:n - 1:-1], y0 + BAY)):
+                p = [np.array([x, *e]) for e in one]
+                corner, above = np.array([x, y, LEDGE]), np.array([x, c, LEDGE])
+                self.add([(x, y, SPRING), p[0], p[1], corner], "stone", toward=seen)
+                for i in range(1, n):
+                    if i < m:
+                        self.add([p[i], p[i + 1], corner, corner], "stone", toward=seen)
+                    elif i == m:
+                        self.add([p[i], p[i + 1], above, corner], "stone", toward=seen)
+                    else:
+                        self.add([p[i], p[i + 1], above, above], "stone", toward=seen)
         long = 0
         for (ya, za), (yb, zb) in zip(ways, ways[1:]):      # the arch from below, painted
             step = math.hypot(yb - ya, zb - za)
@@ -545,9 +711,10 @@ class Church:
             m = np.array([0, c, SPRING - 1.])
             out = lambda y, z, d: (np.array([0, y, z]) + unit(np.array([0, y, z]) - m) * d)
             pa, pb, qa, qb = out(ya, za, 0), out(yb, zb, 0), out(ya, za, .26), out(yb, zb, .26)
-            x0, x1 = side * (SIDE - .45), side * (SIDE - .57)
             put = lambda p, x: (x, p[1], p[2])
-            self.add([put(pa, x1), put(pb, x1), put(qb, x1), put(qa, x1)], "gold", [(long, 0), (long + step, 0), (long + step, .26), (long, .26)], "relief", toward=nave)
+            for x1, seen in ((SIDE - .57, nave), (SIDE + .57, aisle))[:1 + HIRES]:
+                x1 *= side
+                self.add([put(pa, x1), put(pb, x1), put(qb, x1), put(qa, x1)], "gold", [(long, 0), (long + step, 0), (long + step, .26), (long, .26)], "relief", toward=seen)
 
     def high_wall(self, side, y0, k, c, nave, aisle):
         # above the arcade: the gallery, ledges, and the upper window in its wall
@@ -557,23 +724,33 @@ class Church:
         for z in (LEDGE, UPPER):
             for zz, xx in ((z - .10, x - side * .16),):
                 self.add([(xx, y0, zz), (xx, y0 + BAY, zz), (xx, y0 + BAY, zz + .2), (xx, y0, zz + .2)], "gold", layer="relief", toward=nave)
+                if FLAT:                        # its upper and lower side are a row or two high
+                    continue
                 self.add([(xx, y0, zz), (xx, y0 + BAY, zz), (x, y0 + BAY, zz), (x, y0, zz)], "smooth", layer="relief", toward=(x, c, 0))
                 self.add([(xx, y0, zz + .2), (xx, y0 + BAY, zz + .2), (x, y0 + BAY, zz + .2), (x, y0, zz + .2)], "smooth", layer="relief", toward=(x, c, 20))
+        self.use = "light" if PASTED else None
         for y in (y0, y0 + BAY):
             self.below_vault((x, y), (x, c), CROWN - .5, UPPER, 1.25, 11, 13.9, 14.4, (0, c, 9))
         names = ("blue", "red", "green", "violet", "gold")
         self.window(a, b, 2.5, 11, 2.5, 3.4, names[(k * 2 + (side > 0)) % 5], 100 + k + 10 * (side > 0), "upper", (0, c, 9))
+        if PASTED:
+            self.use, first = "eye", len(self.facets)
+            for y in (y0, y0 + BAY):
+                self.up_to_vault((x, y), (x, c), CROWN - .5, UPPER, (0, c, 9))
+            self.paste(first)
+        self.use = None
         x = side * AISLE
         a, b = (x, y0), (x, y0 + BAY)
-        self.wall(a, b, 0, 6.6, "stone", aisle, [(1.4, 3.6, 1.7, 6.1)], "aisle")
-        self.window(a, b, 2.5, 1.7, 2.2, 4.4, names[(k * 2 + 3 * (side > 0) + 1) % 5], 200 + k + 10 * (side > 0), "aisle", aisle)
+        self.pane(a, b, 0, 6.6, aisle, (1.4, 3.6, 1.7, 6.1), names[(k * 2 + 3 * (side > 0) + 1) % 5], 200 + k + 10 * (side > 0), "aisle", "aisle")
         # the aisle's own vault, a low tent
         for s0, s1 in ((SIDE + .45, 7.0), (7.0, AISLE)):
             z0, z1 = (7.9, 8.2) if s0 < 6 else (8.2, 6.6)
             self.add([(side * s0, y0, z0), (side * s0, y0 + BAY, z0), (side * s1, y0 + BAY, z1), (side * s1, y0, z1)], "stars", layer="aisle", toward=aisle)
 
     def pier(self, x, y, side):
-        """A core with four shafts, a foot and a capital; and the shaft up to the vault"""
+        """A core with four shafts, a foot and a capital; and the shaft up to the vault.
+        Those at the ends stand in the wall: half of each"""
+        first, part = {WEST: (0., .5), EAST: (math.pi, .5)}.get(float(y), (0., 1.))
         self.begin((x, y, 3))
         whole = [(.80, 0), (.80, .30), (.62, .48), (.52, .62), (.52, SPRING - .75), (.60, SPRING - .68), (.80, SPRING - .06), (.80, SPRING)]
         plain = [(.80, 0), (.80, .30), (.55, .60), (.55, SPRING - .70), (.80, SPRING)]
@@ -581,15 +758,32 @@ class Church:
             self.fine = fine
             for k, (a, b) in enumerate(zip(profile, profile[1:])):
                 tex = "smooth" if k < 4 - (not fine) else ("gold", "leaves", "gold")[k - 4] if fine else "leaves"
-                self.lathe(x, y, [a, b], sides, tex, "thing")
-            if fine:
-                for q in range(4):
-                    a = q * math.pi / 2 + math.pi / 4
-                    self.lathe(x + .55 * math.cos(a), y + .55 * math.sin(a), [(.13, .55), (.13, SPRING - .70)], 6, "gold" if q % 2 else "smooth", "thing", a - math.pi / 2, .5)
+                if fine and k == 3:
+                    self.clover(x, y, a[1] - .07, b[1] + .05, [0, 1] if y == WEST else [2, 3] if y == EAST else range(4))
+                else:
+                    self.lathe(x, y, [a, b], sides, tex, "thing", first, part)
         self.fine = None
         self.end()
         a = 0 if side < 0 else math.pi
         self.shaft(x - side * .45, y, a, .24, SPRING, .42, "thing")
+
+    def clover(self, x, y, low, top, quarters):
+        """A pier's outline, a round core with four shafts, without what they hide of it"""
+        angle, r = math.radians(14.5), .52
+        for q in quarters:
+            m = q * math.pi / 2 + math.pi / 4
+            out, along = np.array([math.cos(m), math.sin(m), 0]), np.array([-math.sin(m), math.cos(m), 0])
+            f = np.arange(-3, 4, 2) * math.pi / 6           # three faces: an ellipse from the core on
+            shaft = [out * (r * math.cos(angle) + .19 * math.cos(e)) + along * r * math.sin(angle) * math.sin(e) for e in f]
+            normals = [unit(out * math.cos(e) + along * math.sin(e)) for e in f]
+            a = [[m - math.pi / 4, m - angle], [m + angle, m + math.pi / 4]]
+            core = [[np.array([math.cos(e), math.sin(e), 0]) for e in two] for two in a]
+            faces = [([core[0][0] * r, core[0][1] * r], core[0], "smooth"), ([core[1][0] * r, core[1][1] * r], core[1], "smooth")]
+            faces += [(shaft[i:i + 2], normals[i:i + 2], "gold" if q % 2 else "smooth") for i in range(3)]
+            for (a, b), (na, nb), tex in faces:
+                wide, at = np.linalg.norm(b - a), np.array([x, y, 0])
+                u = 0 if tex == "gold" else (m + math.atan2(a @ along, a @ out)) * r
+                self.add([at + a + UP * low, at + b + UP * low, at + b + UP * top, at + a + UP * top], tex, [(u, -low), (u + wide, -low), (u + wide, -top), (u, -top)], "thing", [na, nb, nb, na])
 
     def shaft(self, x, y, turn, r, low, wide, layer):
         """Half a round one before a wall, with its capital: three faces, or two"""
@@ -623,7 +817,10 @@ class Church:
                         if i == 0:
                             q, uv = [rib[0], rib[1], other[1], other[1]], [uv[0], uv[1], uv[2], uv[2]]
                         self.add(q, "stars", uv, toward=eye)
-                self.two_ribs(rib, .15, .22, eye)
+                        if FLAT:
+                            self.facets[-1].over = [painted_rib(.17)]
+                if not FLAT:
+                    self.two_ribs(rib, .15, .22, eye)
         self.lathe(0, c, [(0, CROWN - .55), (.34, CROWN - .42), (.42, CROWN - .15)], 8, "gold", "thing")
 
     def two_ribs(self, line, half, deep, eye):
@@ -676,10 +873,17 @@ class Church:
         seen = (0, 0, 6)
         a, b = (SIDE - .45, WEST), (-SIDE + .45, WEST)
         s = SIDE - .45
-        self.wall(a, b, 0, 7.66, "stone", seen, [(s - 1.5, s + 1.5, 0, 4.4)])
+        self.wall(a, b, 0, 7.61, "stone", seen, [(s - 1.5, s + 1.5, 0, 4.4)])
+        self.use = "light" if PASTED else None
         for sx in (-1, 1):
             self.below_vault((sx * s, WEST), (0, WEST), CROWN - .15, 7.6, s - 3.2, 7.6, 13.5, 14., seen)
         self.window(a, b, s, 7.6, 6.4, 6.4, "rose", 1, "rose", seen)
+        if PASTED:
+            self.use, first = "eye", len(self.facets)
+            for sx in (-1, 1):
+                self.up_to_vault((sx * s, WEST), (0, WEST), CROWN - .15, 7.6, seen)
+            self.paste(first)
+        self.use = None
         self.add([(1.5, WEST, 0), (-1.5, WEST, 0), (-1.5, WEST, 4.4), (1.5, WEST, 4.4)], "door", [(0, 4.4), (3, 4.4), (3, 0), (0, 0)], toward=seen)
         # the organ: a loft with a rail, and pipes on either side of the rose
         y = WEST + 1.7
@@ -698,7 +902,8 @@ class Church:
                 self.lathe(x, y, [(.05, 7.3), (r, 7.75), (r, top)], 6, "pipe", "thing", 0, .5)
                 self.lathe(x, y, [(r, top), (0, top + .03)], 6, "gold", "thing", 0, .5)
                 self.fine = False
-                self.lathe(x, y, [(r, 7.3), (r, top)], 4, "pipe", "thing", 0, .5)
+                self.add([(x + r, y + .06, 7.3), (x - r, y + .06, 7.3), (x - r, y + .06, top), (x + r, y + .06, top)], "pipe", [(0, 0), (2 * r, 0), (2 * r, 7.3 - top), (0, 7.3 - top)], "thing")
+                self.facets[-1].over = [rounded(r, r)]
                 self.end()
         self.lamps.append((np.array([0, WEST + 2.6, 7.2]), (1, .56, .22), .9))
 
@@ -708,15 +913,23 @@ class Church:
         seen = np.array([0, EAST, 6.])
         for k, theme in enumerate(("violet", "red", "sun", "red", "violet")):
             long = np.linalg.norm(p[k + 1] - p[k])
-            self.wall(p[k], p[k + 1], 0, UPPER + .02, "stone", seen, [(long / 2 - 1.05, long / 2 + 1.05, 2.6, 10.4)])
-            self.window(p[k], p[k + 1], long / 2, 2.6, 2.1, 7.8, theme, 300 + k, "apse", seen)
+            before = len(self.facets)
+            self.pane(p[k], p[k + 1], 0, UPPER + .02, seen, (long / 2 - 1.05, long / 2 + 1.05, 2.6, 10.4), theme, 300 + k, "apse", "wall")
+            if FLAT:                            # its corners' shafts, as painters do them
+                for f in self.facets[before:]:
+                    if f.use == "eye":
+                        way = np.cross(UP, f.normal)
+                        ends = [q @ way for q in (np.append(p[k], 0), np.append(p[k + 1], 0))]
+                        f.over = f.over + [painted_shaft(e, .19) for e in (ends if 0 < k < 4 else ends[1:] if k == 0 else ends[:1])]
             self.add([(0, EAST, 0), (*p[k], 0), (*p[k + 1], 0), (*p[k + 1], 0)], "marble", layer="aisle", toward=seen)
             ribs = [self.curve(q, (0, EAST), CROWN - .15) for q in (p[k], p[k + 1])]
             u = np.concatenate(([0], np.cumsum(np.linalg.norm(np.diff(ribs[0], axis=0), axis=1))))
             for i in range(4):
                 w = [np.linalg.norm(ribs[0][j] - ribs[1][j]) for j in (i, i + 1)]
                 self.add([ribs[0][i], ribs[0][i + 1], ribs[1][i + 1], ribs[1][i]], "stars", [(u[i], -w[0] / 2), (u[i + 1], -w[1] / 2), (u[i + 1], w[1] / 2), (u[i], w[0] / 2)], toward=seen)
-            if k:
+                if FLAT:
+                    self.facets[-1].over = [painted_rib(.14, u[i], w[0] / 2, u[i + 1], w[1] / 2)]
+            if k and not FLAT:
                 q = p[k]
                 turn = a[k] + math.pi
                 self.shaft(*q, turn, .17, 0, .34, "relief")
@@ -810,11 +1023,17 @@ class Church:
         for sx in (-1, 1):
             for k in range(3):
                 x, top = sx * (.55 + .38 * k), z + 1.55 + .16 * k
-                self.lathe(x, 11.95, [(.10, z + 1.15), (.03, z + 1.25), (.03, top - .25), (.07, top - .2)], 5, "gold", "thing")
+                self.begin((x, 11.95, top))
+                for self.fine, sides, line in ((True, 5, [(.10, z + 1.15), (.03, z + 1.25), (.03, top - .25), (.07, top - .2)]), (False, 3, [(.07, z + 1.15), (.045, top - .2)])):
+                    self.lathe(x, 11.95, line, sides, "gold", "thing")
+                self.end()
                 self.candle(x, 11.95, top - .2, top, .03, .9)
             for y in (8.9, 13.4):                   # tall ones on the steps
                 x = sx * 2.55
-                self.lathe(x, y, [(.24, .17), (.05, .4), (.05, 1.3), (.12, 1.4), (.05, 1.5), (.05, 2.2), (.16, 2.28)], 6, "gold", "thing")
+                self.begin((x, y, 1.6))
+                for self.fine, sides, line in ((True, 6, [(.24, .17), (.05, .4), (.05, 1.3), (.12, 1.4), (.05, 1.5), (.05, 2.2), (.16, 2.28)]), (False, 3, [(.24, .17), (.06, .4), (.06, 2.2), (.16, 2.28)])):
+                    self.lathe(x, y, line, sides, "gold", "thing")
+                self.end()
                 self.candle(x, y, 2.28, 2.8, .06, 1.3)
                 self.lamps.append((np.array([x, y, 3.25]), (1, .56, .22), 1.1))
             self.lamps.append((np.array([sx * 1.0, 11.75, z + 2.1]), (1, .56, .22), 1.0))
@@ -827,6 +1046,28 @@ FLIGHT = [                                      # the eye and what it looks at
     ((2.2, 11.7, 5.0), (-5, 9.0, 6.4)), ((.6, 12.6, 6.4), (-3.4, 0, 8.2)), ((-.3, 10.4, 8.0), (-.6, -12, 9.8)), ((1.2, 7.2, 9.4), (.4, -14, 10.6)),
     ((2.3, 3.4, 10.0), (0, -14, 10.4)), ((2.4, -.6, 9.8), (-.2, -14, 10.3)), ((2.0, -4.4, 8.6), (-.4, -14, 10.0)), ((1.7, -7.4, 6.6), (-3.2, -13.0, 7.6)),
     ((1.7, -9.6, 4.4), (-7.5, -9.0, 4.4)), ((1.1, -11.4, 2.7), (-5.5, 1.0, 3.4))]
+
+
+if HIRES:
+    FLIGHT = [
+        # in below the organ, over the runner and between the pews
+        ((0, -12.4, 1.7), (0, 12, 3.9)), ((.2, -9.2, 1.8), (0, 12, 3.6)), ((0, -6.2, 2.2), (.2, 13, 3.3)), ((0, -3.1, 2.4), (1.5, 10, 3.4)),
+        # to the right through the arcade, and down the aisle behind the pillars
+        ((.3, .1, 2.4), (5, 8, 3.0)), ((1.7, 2.5, 2.4), (8.6, 5, 3.1)), ((4.2, 3.6, 2.4), (10, 1, 3.1)), ((6.6, 2.9, 2.4), (8, -7, 3.1)),
+        ((7.2, .4, 2.4), (7.1, -13, 3.1)), ((7.2, -2.8, 2.3), (6.2, -14, 3.0)), ((7.1, -5.8, 2.3), (1, -11.5, 3.4)), ((7.0, -8.4, 2.4), (2.5, -13.5, 3.2)),
+        # across the nave at its end
+        ((6.4, -10.7, 2.7), (-4, -12.5, 3.4)), ((4.0, -11.5, 3.0), (-8, -8, 3.8)), ((1.2, -11.4, 3.1), (-5, 3, 4.6)), ((-1.6, -11.3, 3.0), (-5.5, 4, 3.8)),
+        # up the other aisle, towards the sun in its window, past the pillars
+        ((-4.4, -11.8, 2.8), (-8.0, 0, 3.2)), ((-6.95, -10.35, 2.6), (-7.3, 8, 3.0)), ((-7.2, -6.6, 2.4), (-7.1, 11, 3.1)), ((-7.2, -3.4, 2.3), (-6, 11, 3.2)),
+        ((-7.1, -.2, 2.3), (-1.5, 9, 3.4)), ((-7.2, 2.9, 2.4), (.5, 13.5, 3.8)), ((-7.3, 6.2, 2.6), (1.5, 13.5, 4.0)), ((-6.1, 8.6, 3.0), (2.5, 13.8, 4.6)),
+        # along the windows of the choir, rising
+        ((-3.4, 8.4, 4.2), (2.2, 15, 5.2)), ((-1.0, 8.9, 4.9), (.6, 15.5, 5.7)), ((.9, 9.7, 5.4), (-.2, 15.5, 6.3)), ((1.5, 10.7, 6.0), (-2.8, 15, 7.0)),
+        ((1.1, 10.6, 7.2), (-6, 11.5, 7.6)), ((.7, 8.6, 7.7), (-6, 3, 7.4)),
+        # round a chandelier and below the vault to the rose
+        ((1.9, 6.1, 7.4), (-1.5, 1.5, 7.0)), ((2.6, 3.2, 7.6), (-2.5, -1.5, 7.1)), ((2.3, .2, 8.3), (-1.2, -8, 8.4)), ((1.6, -2.8, 9.3), (-.2, -14, 9.9)),
+        ((1.4, -5.8, 9.6), (.2, -14, 10.1)), ((.4, -8.2, 8.9), (.6, -14, 9.6)), ((.6, -9.8, 7.6), (3.6, -14, 8.2)),
+        # down past the pipes
+        ((1.6, -10.6, 6.0), (8, -10.8, 6.4)), ((1.6, -10.6, 4.4), (6.5, -2, 5.0)), ((.9, -11.4, 2.8), (2, 8, 4.4))]
 
 
 def camera(f):
@@ -925,10 +1166,10 @@ def versions(c, eyes):
     fine = [min(np.linalg.norm(e - place) for e in eyes) < near for place, near in c.items]
     out = []
     for f, parts in zip(c.facets, c.parts):
-        if f.item is None or f.fine is None or f.fine == fine[f.item]:
+        if f.use != "light" and (f.item is None or f.fine is None or f.fine == fine[f.item]):
             low, high = f.quad.min(0), f.quad.max(0)
             far = min(np.linalg.norm(e - np.clip(e, low, high)) for e in eyes)
-            out += parts[int(far > 4 and not (HIRES and f.tex in c.glow))]
+            out += parts[int(far > 4)]
     return out
 
 
@@ -944,7 +1185,7 @@ def stretch(places):
         seen[np.unique(own[own >= 0]) // 2] = True
     tiles = [t for t, s in zip(tiles, seen) if s]
     for step in range(12):
-        split, pixels, closest, order = {}, np.zeros(len(tiles)), np.full(len(tiles), 1e9), 0
+        split, pixels, order = {}, np.zeros(len(tiles)), 0
         for number, (eye, turn) in enumerate(cameras):
             q = seen_by(tiles, eye, turn)
             some = shown(q, tiles)
@@ -954,7 +1195,6 @@ def stretch(places):
             good = taken(q)
             for k in np.flatnonzero(count):
                 t, z = tiles[k], np.maximum(q[k, :, 2], .3)
-                closest[k] = min(closest[k], max(np.sort(z)[:2].mean(), .7))
                 bent = 0
                 for i, across in ((0, True), (2, True), (1, False), (3, False)):
                     j = (i + 1) % 4
@@ -976,25 +1216,58 @@ def stretch(places):
                 for p, m in zip(pairs, n):
                     i, j = divmod(int(p), len(tiles))
                     if m > 12 and z[j] > z[i] * .9 and tiles[i].piece.facet is not tiles[j].piece.facet:
-                        k = i if max(tiles[i].wide, tiles[i].high) > max(tiles[j].wide, tiles[j].high) else j
-                        if k not in split and max(tiles[k].wide, tiles[k].high) > .8:
-                            split[k] = tiles[k].wide >= tiles[k].high
+                        deep = np.abs(q[[i, j], :, 2] - np.roll(q[[i, j], :, 2], -1, 1)).reshape(2, 2, 2).max(1)
+                        k, (a_long, a_high) = (i, deep[0]) if deep[0].max() > deep[1].max() else (j, deep[1])
+                        if k not in split and max(a_long, a_high) > .25:
+                            split[k] = a_long >= a_high
                             order += 1
         split = {k: a for k, a in split.items() if max(tiles[k].wide, tiles[k].high) > .3}
         if not split or len(tiles) > 1150 and order >= len(split) - 2:
             break
         tiles = [h for k, t in enumerate(tiles) for h in (t.halves(split[k] if (t.wide if split[k] else t.high) > .3 else not split[k]) if k in split else [t])]
-    keep_them = pixels > 0
-    tiles, closest = [t for t, s in zip(tiles, keep_them) if s], closest[keep_them]
+    tiles = [t for t, n in zip(tiles, pixels) if n]
+    for step in range(3):
+        need, count, looks = np.zeros((len(tiles), 2)), np.zeros(len(tiles)), []
+        for eye, turn in cameras:
+            q = seen_by(tiles, eye, turn)
+            some = shown(q, tiles)
+            looks.append((q, some, *look_at(q, some)))
+            resolved(q, looks[-1][2], looks[-1][3], tiles, need, count)
+        # a triangle has room for 236 texels either way: halves of what should have many more
+        long = np.array([[np.abs((t.uv[k] - t.uv[0]) * n).max() for k in (1, 3)] for t, n in zip(tiles, need)])
+        split = (long.max(1) > 1.4 * 236) & (count > 700 * len(cameras))
+        if step == 2 or not split.any():
+            break
+        tiles = [h for t, two, (a, b) in zip(tiles, split, long) for h in (t.halves(a >= b) if two else [t])]
     gaps = wrong = 0
-    for eye, turn in cameras[::2]:
-        q = seen_by(tiles, eye, turn)
-        some = shown(q, tiles)
-        right, own = look_at(q, some)[0], look_at(q, some, True)[0]
+    for q, some, right, _ in looks[::2]:
+        own = look_at(q, some, True)[0]
         deep = lambda o: np.where(o >= 0, q[o // 2, :, 2].mean(-1), 0)
         gaps = max(gaps, int(((own < 0) & (right >= 0)).sum()))
         wrong = max(wrong, int(((own >= 0) & (own // 2 != right // 2) & (np.abs(deep(own) - deep(right)) > .04 * deep(right))).sum()))
-    return [(t.piece.number, t.box) for t in tiles], closest, gaps, wrong
+    some = count > 0
+    return [(t.piece.number, t.box) for t, one in zip(tiles, some) if one], need[some], count[some], gaps, wrong
+
+
+def resolved(q, own, w, tiles, need, count):
+    """How many pixels a metre of each tile's texture covers in a picture, along both of its
+    axes (nine tenths have fewer), and how many show: raises need and count"""
+    y, x = np.nonzero(own >= 0)
+    who = own[y, x]
+    order = np.argsort(who, kind="stable")
+    numbers, first = np.unique(who[order], return_index=True)
+    for k, some in zip(numbers, np.split(order, first[1:])):
+        n, corners = k // 2, list(TRIANGLES[k & 1])
+        p, uv = q[n, corners], tiles[n].uv[corners]
+        sides = uv[1:] - uv[0]
+        count[n] += len(some)
+        if abs(np.linalg.det(sides)) < 1e-9:    # of one colour
+            continue
+        way = np.linalg.inv(sides) @ (p[1:] - p[0])     # where a metre along u and along v leads
+        z = w[y[some], x[some]] @ p[:, 2]
+        a, b = (x[some] + .5 - WIDTH / 2) / FX, (y[some] + .5 - HEIGHT / 2) / FY
+        e = np.hypot((way[:, :1] - a * way[:, 2:]) * FX, (way[:, 1:2] - b * way[:, 2:]) * FY) / z
+        need[n] = np.maximum(need[n], np.quantile(e, .9, axis=1))
 
 
 # ---- Painting --------------------------------------------------------------------
@@ -1018,6 +1291,65 @@ def sampled(c, name, uv, density, of="pictures"):
     f, g = (x - i)[:, None], (y - j)[:, None]
     at = (lambda y, x: a[y % h, x % w]) if repeats else (lambda y, x: a[np.clip(y, 0, h - 1), np.clip(x, 0, w - 1)])
     return (at(j, i) * (1 - f) + at(j, i + 1) * f) * (1 - g) + (at(j + 1, i) * (1 - f) + at(j + 1, i + 1) * f) * g
+
+
+def pasted(key, u0, v0):
+    """A window's picture, its upper left corner here"""
+    def put(c, uv, density, of, out):
+        e = uv - np.array([u0, v0])
+        on = ((e >= 0) & (e < c.pictures[key][1])).all(1)
+        if on.any():
+            out[on] = sampled(c, key, e[on], density, of) * (1 if of == "pictures" else SHOWN * c.bright[key] ** .5)
+    return put
+
+
+def painted_rib(half, u0=None, w0=0., u1=1., w1=0.):
+    """A rib along the edge v = 0, or along both of a surface that is 2 w wide, with its shadow"""
+    def put(c, uv, density, of, out):
+        if of == "pictures":
+            d = np.abs(uv[:, 1])
+            if u0 is not None:
+                d = w0 + (w1 - w0) * np.clip((uv[:, 0] - u0) / (u1 - u0), 0, 1) - d
+            on = d < half
+            out *= (1 - .45 * np.exp(-np.maximum(d - half, 0) / .07))[:, None]
+            tone = np.interp(d[on] / half, (0, .62, .72, 1), (1.06, 1.06, .74, .50))       # its front, and its side
+            out[on] = sampled(c, "rib", np.stack([uv[on, 0], .30 - d[on] / half * .28], -1), density) * tone[:, None]
+    return put
+
+
+def painted_shaft(at, r):
+    """A round shaft in a corner, half of it on each wall"""
+    def put(c, uv, density, of, out):
+        d = np.abs(uv[:, 0] - at) / r
+        on = d < 1
+        if of == "pictures":
+            out *= (1 - .45 * np.exp(-np.maximum(d - 1, 0) / .5))[:, None]
+            leaf = on & (uv[:, 1] < -UPPER + .5)
+            out[on] = sampled(c, "smooth", uv[on], density) * (.62 + .46 * np.sqrt(1 - d[on] ** 2))[:, None]
+            if leaf.any():
+                out[leaf] = sampled(c, "leaves", (uv[leaf] + [0, UPPER]) * [1, 1.6], density) * (.62 + .46 * np.sqrt(1 - d[leaf] ** 2))[:, None]
+        else:
+            out[on] = 0
+    return put
+
+
+def rounded(at, r):
+    """Shade that has a flat strip look round"""
+    def put(c, uv, density, of, out):
+        if of == "pictures":
+            out *= (.60 + .50 * np.sqrt(np.clip(1 - ((uv[:, 0] - at) / r) ** 2, 0, 1)))[:, None]
+    return put
+
+
+def surface(c, f, uv, density, of="pictures"):
+    """What a facet shows at these places: the colour of its surface, or the light it gives"""
+    if of == "pictures":
+        out = sampled(c, f.tex, uv, density)
+    else:
+        out = sampled(c, f.tex, uv, density, of) * SHOWN * c.bright[f.tex] ** .5 if f.tex in c.glow else np.zeros((len(uv), 3))
+    for put in f.over:
+        put(c, uv, density, of, out)
+    return out
 
 
 def spread(p, step, least=2):
@@ -1093,36 +1425,41 @@ def illuminate(folder, pool):
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "around.npy").unlink(missing_ok=True)     # or the processes would hold on to an old one
     c = church()
-    grid = bake.Grid.of(np.array([f.quad for f in c.facets if f.tex not in OPAQUE and f.fine is not False]), CELL)
+    grid = bake.Grid.of(np.array([f.quad for f in c.facets if f.tex not in OPAQUE and f.fine is not False and f.use != "eye"]), CELL)
     np.save(folder / "free.npy", grid.free)
     np.save(folder / "low.npy", np.array([grid.low, [grid.cell] * 3]))
-    small = [p for parts in c.parts for p in parts[0] if p.facet.tex != "fire" and p.facet.fine is not False]
+    small = [p for parts in c.parts for p in parts[0] if p.facet.tex != "fire" and p.facet.fine is not False and p.facet.use != "eye"]
     grids = [spread(p, .2) for p in small]
     places, normals = (np.concatenate([g[k] for g in grids]) for k in (1, 2))
     weights = np.concatenate([np.full(len(g[1]), g[4]) for g in grids])
-    albedo = np.concatenate([linear(sampled(c, p.facet.tex, g[3], 6)) for p, g in zip(small, grids)]) * .85
-    glow = np.concatenate([sampled(c, p.facet.tex, g[3], 6, "glow") if p.facet.tex in c.glow else np.zeros((len(g[1]), 3)) for p, g in zip(small, grids)]) * SKY
+    albedo = np.concatenate([linear(sampled(c, p.facet.tex, g[3], 6)) * MATT.get(p.facet.tex, 1) for p, g in zip(small, grids)]) * .85
+    glow = np.concatenate([sampled(c, p.facet.tex, g[3], 6, "glow") * c.bright[p.facet.tex] if p.facet.tex in c.glow else np.zeros((len(g[1]), 3)) for p, g in zip(small, grids)]) * SKY
     cuts = lambda a: np.array_split(a, max(1, len(a) // 4000))
     first = np.concatenate(pool.map(direct, [(folder, *e) for e in zip(cuts(places), cuts(normals))]))
-    arriving = first
-    for turn in range(5):
+
+    def leaving(arriving, turn):
         cells = bake.Glow(grid, places, albedo * arriving + glow, weights)
         name = folder / ("glow%d.npy" % turn)
         np.save(name, cells.light)
-        if turn < 4:
-            arriving = first + np.concatenate([e for e, _ in pool.map(bounce, [(folder, *e, (turn, name, 48, cells.shape)) for e in zip(cuts(places), cuts(normals))])])
-    grids = [spread(p, .25) for p in c.pieces]
+        return name, cells.shape
+
+    def thrown_back(arriving, turn):
+        name, cells = leaving(arriving, turn)
+        return np.concatenate([e for e, _ in pool.map(bounce, [(folder, *e, (turn, name, 96, cells)) for e in zip(cuts(places), cuts(normals))])])
+    arriving, turns = bake.radiosity(first, thrown_back)
+    name, cells = leaving(arriving, 99)
+    grids = [spread(p, .18) for p in c.pieces]
     shape = np.array([g[0] for g in grids])
     places, normals = (np.concatenate([g[k] for g in grids]) for k in (1, 2))
-    around, good = (np.concatenate(e) for e in zip(*pool.map(bounce, [(folder, *e, (4, name, 224, cells.shape)) for e in zip(cuts(places), cuts(normals))])))
+    around, good = (np.concatenate(e) for e in zip(*pool.map(bounce, [(folder, *e, (99, name, 256, cells)) for e in zip(cuts(places), cuts(normals))])))
     first = np.concatenate(([0], np.cumsum(shape.prod(1))))
     for k, (n, m) in enumerate(shape):
         part = slice(first[k], first[k + 1])
         around[part] = whole(around[part].reshape(n, m, 3), good[part].reshape(n, m)).reshape(-1, 3)
     for name, a in (("around", around.astype(np.float32)), ("first", first), ("shape", shape)):
         np.save(folder / (name + ".npy"), a)
-    print("light: %d cells, %d places that bounce, %d on pieces; around %.3f, direct %.3f" % (
-        grid.free.size, len(small), len(places), around.mean(), arriving.mean() - around.mean()))
+    print("light: %d cells, %d patches, settled after %d bounces, %d places on pieces; around %.3f, direct %.3f" % (
+        grid.free.size, len(albedo), turns, len(places), around.mean(), arriving.mean() - around.mean()))
 
 
 def between(grid, x, y):
@@ -1143,11 +1480,15 @@ def paint(job):
     s0, s1, t0, t1 = p.box
     ends = np.array([p.at(f.uv, s, t) for s, t in ((s0, t0), (s1, t0), (s1, t1), (s0, t1))])
     low = ends.min(0)
-    density = min(density, 236 / max(np.ptp(ends, 0).max(), 1e-3))
-    w, h = (int(math.ceil(v * density)) + 2 * MARGIN + 1 for v in np.ptp(ends, 0))
+    density = np.array(density)
+    w, h = (int(math.ceil(v)) + 2 * MARGIN + 1 for v in np.ptp(ends, 0) * density)
     x, y = np.meshgrid(np.arange(w), np.arange(h))
     uv = (np.stack([x, y], -1).reshape(-1, 2) - MARGIN) / density + low
-    colour = linear(sampled(c, f.tex, uv, density))
+    # texels are often longer than wide: a mean of square ones
+    parts = [min(8, max(1, round(density.max() / d))) for d in density]
+    inside = [((i + .5) / parts[0] - .5, (j + .5) / parts[1] - .5) for i in range(parts[0]) for j in range(parts[1])]
+    look = lambda of: np.mean([surface(c, f, uv + np.array(e) / density, density.max(), of) for e in inside], 0)
+    colour = linear(look("pictures")) * MATT.get(f.tex, 1)
     if f.glow:
         return low, density, np.clip(shown_as(colour * f.glow), 0, 255).reshape(h, w, 3).astype(np.float32)
     # from the picture back to the facet: s and t of every texel
@@ -1168,8 +1509,8 @@ def paint(job):
     e = e + between(whole(lamps.reshape(n, m, 3), good.reshape(n, m)), x, y)
     e = e + sunshine(light.grid, p.at(f.quad, s, t), unit(p.at(f.normals, s, t)), c.windows)
     out = colour * e
-    if f.tex in c.glow:
-        out = out + sampled(c, f.tex, uv, density, "glow") * SKY * 1.15
+    if f.glass:
+        out = out + look("glow")
     return low, density, np.clip(shown_as(out), 0, 255).reshape(h, w, 3).astype(np.float32)
 
 
@@ -1199,13 +1540,13 @@ def sparks(folder, f, eye, turn, depth, picture):
     x, y = np.floor(q[:, 0] / z * FX + WIDTH / 2).astype(int), np.floor(q[:, 1] / z * FY + HEIGHT / 2).astype(int)
     ok = (q[:, 2] > 1.) & (q[:, 2] < 24) & (x >= 0) & (x < WIDTH - 1) & (y >= 0) & (y < HEIGHT)
     k = np.flatnonzero(ok)
-    k = k[z[k] < depth[y[k], x[k]] - .1][:700]
+    k = k[z[k] < depth[y[k], x[k]] - .1][:300 if HIRES else 700]
     tint = light[k] / np.maximum(light[k].max(1, keepdims=True), 1e-6) * .55 + np.array([.45, .41, .33])
     strong = (30 + 95 * chance[k, 3] ** 2) * np.clip(1.3 - z[k] / 20, .3, 1.1) * (.8 + .2 * np.sin(a * 23 + chance[k, 2] * 40))
     rgb = np.clip(picture[y[k], x[k]] + tint * strong[:, None], 0, 255)
     out = list(zip(y[k].tolist(), x[k].tolist(), rgb565(rgb).tolist()))
-    if HIRES:                                   # twice as wide; and points nobody sees, as a gap has 16 bits
-        out += [(r, col + 1, w) for r, col, w in out]
+    if HIRES:                                   # near ones wider; and points nobody sees, as a gap has 16 bits
+        out += [(r, col + 1, w) for (r, col, w), far in zip(out, z[k]) if far < 8]
         out += [(r, WIDTH // 2, int(rgb565(picture[r, WIDTH // 2]))) for r in range(40, HEIGHT, 80)]
     return out
 
@@ -1237,11 +1578,69 @@ def moments(job):
 
 
 # ---- The film --------------------------------------------------------------------
-def fineness(number, near):
-    """Texels a metre for a piece this far away, in steps, so that stretches may share"""
-    c = church()
-    k = c.pieces[number].facet.tex in c.glow
-    return 2 ** (round(math.log2(min(max(DETAIL[k] / near, 5), MOST[k])) * 2) / 2)
+def extent(p, box):
+    """Metres of the texture that a part of a piece takes"""
+    s0, s1, t0, t1 = box
+    return np.maximum(np.ptp([p.at(p.facet.uv, s, t) for s, t in ((s0, t0), (s1, t0), (s1, t1), (s0, t1))], 0), 1e-3)
+
+
+def fitting(ready):
+    """How fine each piece is in each stretch: what the screen shows of it or, as that is
+    too much for ROOM, less, most so where few pixels gain by it.  One version serves all
+    stretches, but where it is far finer than what shows there is one of half as many texels
+    either way, or a quarter."""
+    c, shows = church(), {}
+    for number, (tiles, need, count, _, _) in enumerate(ready):
+        for (k, box), n, m in zip(tiles, need, count):
+            one = shows.setdefault(k, {}).setdefault(number, [np.full(2, .5), 0, np.zeros(2)])
+            one[0], one[1], one[2] = np.maximum(one[0], n), one[1] + m, np.maximum(one[2], extent(c.pieces[k], box))
+    plans = []
+    for k, places in shows.items():
+        p = c.pieces[k]
+        glass = p.facet.glass
+        most, size = np.max([e[0] for e in places.values()], 0), extent(p, p.box)
+        worth = (sum(e[1] for e in places.values()) * (WORTH if glass else 1) / (size * most).prod()) ** (1 / 3)
+        cap = np.minimum(MOST[glass], 236 / np.max([e[2] for e in places.values()], 0))
+        plans.append((k, places, most, size, worth, cap))
+
+    def with_(scale):
+        fine, total = [{} for _ in ready], 0
+        for k, places, most, size, worth, cap in plans:
+            best = np.maximum(np.minimum(most * min(1, scale * worth), cap), .5)
+            versions = set()
+            for number, (need, _, _) in places.items():
+                half = 2 ** max(0, min(2, math.floor(math.log2(math.sqrt((best / need).prod()) / 1.4))))
+                fine[number][k] = tuple(np.round(best / half, 2).tolist())
+                versions.add(fine[number][k])
+            total += sum(2 * np.prod([math.ceil(a * d) + 2 * MARGIN + 1 for a, d in zip(size, v)]) for v in versions)
+        return total, fine
+    low, high = 0., 1e3
+    if with_(high)[0] > ROOM:
+        for _ in range(30):
+            scale = math.sqrt(max(low, 1e-3) * high)
+            low, high = (scale, high) if with_(scale)[0] <= ROOM else (low, scale)
+    else:
+        low = high
+    total, fine = with_(low)
+    share = [min(1, math.sqrt((np.array(fine[number][k]) / e[0]).prod())) for k, places, *_ in plans for number, e in places.items()]
+    seen = [e[1] for _, places, *_ in plans for e in places.values()]
+    order = np.argsort(share)
+    at = np.cumsum(np.array(seen)[order]) / sum(seen)
+    print("texels: %.1f MB in %d versions of %d pieces; per pixel, along a line, %.2f, half of the picture %.2f or more, a tenth less than %.2f" % (
+        total / 1e6, len({e for w in fine for e in w.items()}), len(plans), np.average(share, weights=seen),
+        np.array(share)[order][np.searchsorted(at, .5)], np.array(share)[order][np.searchsorted(at, .1)]))
+    return fine
+
+
+def tried(q):
+    """Rows and pixels of all triangles the DSP takes, hidden or not"""
+    good, p = taken(q)[:, TRIANGLES].all(-1), q[:, TRIANGLES]         # tiles x 2 x 3 corners
+    x, y = p[good][..., 0] / p[good][..., 2] * FX + WIDTH / 2, p[good][..., 1] / p[good][..., 2] * FY + HEIGHT / 2
+    d = (x[:, 1] - x[:, 0]) * (y[:, 2] - y[:, 0]) - (x[:, 2] - x[:, 0]) * (y[:, 1] - y[:, 0])
+    rows = np.maximum(np.minimum(HEIGHT, y.max(1)) - np.maximum(0, y.min(1)), 0)
+    wide = np.maximum(np.minimum(WIDTH, x.max(1)) - np.maximum(0, x.min(1)), 0)
+    on = (d < 0) & (wide > 0)
+    return rows[on].sum(), np.minimum(-d / 2, rows * wide)[on].sum()
 
 
 def effort(job):
@@ -1253,7 +1652,8 @@ def effort(job):
         q = seen_by(tiles, *camera(f))
         own, _ = look_at(q, shown(q, tiles), True)
         edges = np.diff(np.pad(own, ((0, 0), (1, 0)), constant_values=-1), axis=1) != 0
-        out.append(PER_SPAN * (edges & (own >= 0)).sum() + PER_TRIANGLE * len(np.unique(own)) + PER_PICTURE)
+        rows, pixels = tried(q[shown(q, tiles)]) if PER_ROW else (0, 0)
+        out.append(PER_SPAN * (edges & (own >= 0)).sum() + PER_TRIANGLE * len(np.unique(own)) + PER_ROW * rows + PER_PIXEL * pixels + PER_PICTURE)
     return out
 
 
@@ -1274,14 +1674,17 @@ def timetable(places, cost):
 def main(out, rate=6.25, sheet=None):
     n = round(SECONDS * rate)
     places = np.arange(n) / n
+    church()                                    # its windows are drawn before the processes ask for them
     if sheet:
-        n = 24
+        n = 40 if HIRES else 24
         places = np.arange(n) / n
-        parts = [places[k::WORKERS] for k in range(min(WORKERS, n))]
         with Pool(WORKERS) as pool:
             illuminate(out, pool)
-            tiles = dict(e for part in pool.map(preview, [(out, p) for p in parts]) for e in part)
-        rows = [np.concatenate([tiles[f] for f in places[k:k + 4]], 1) for k in range(0, n, 4)]
+            needs = pool.map(visible, places, 1)
+            keys = sorted({e for _, need in needs for e in need.items()})
+            pages = dict(zip(keys, pool.map(paint, [(out, *k) for k in keys], 24)))
+            tiles = pool.map(preview, [(out, f, t, {k: pages[k, d] for k, d in need.items()}) for f, (t, need) in zip(places, needs)], 1)
+        rows = [np.concatenate(tiles[k:k + 4], 1) for k in range(0, n, 4)]
         Image.fromarray(np.concatenate(rows)).save(sheet)
         return
     c = church()
@@ -1297,24 +1700,15 @@ def main(out, rate=6.25, sheet=None):
             n, steps.min(), steps.max(), 50 / steps.mean(), min(cost), max(cost), np.mean(cost)))
         jobs = [places[(places >= k / STRETCHES) & (places < (k + 1) / STRETCHES)] for k in range(STRETCHES)]
         ready = pool.map(stretch, jobs, 1)
-        need = {}
-        for tiles, closest, _, _ in ready:
-            for (number, _), near in zip(tiles, closest):
-                need[number] = min(need.get(number, 1e9), near)
-        wanted = []                             # per stretch: how fine each piece is there
-        for tiles, closest, _, _ in ready:
-            near = {}
-            for (number, _), z in zip(tiles, closest):
-                near[number] = min(near.get(number, 1e9), z)
-            wanted.append({k: fineness(k, z) for k, z in near.items()})
+        wanted = fitting(ready)
         keys = sorted({e for w in wanted for e in w.items()})
         pages = dict(zip(keys, pool.map(paint, [(folder, *k) for k in keys], 24)))
         points = [p for part in pool.map(moments, [(folder, j, r[0], {k: pages[k, d] for k, d in w.items()}) for j, r, w in zip(jobs, ready, wanted)], 1) for p in part]
     scene = Scene(WIDTH, HEIGHT, 50 / steps.mean())
-    scene.steps = steps
+    scene.steps, scene.close_fit = steps, HIRES
     words = {k: scene.add_lit(dither565(rgb)) for k, (_, _, rgb) in pages.items()}
     objects = []
-    for number, ((tiles, _, gaps, wrong), fine) in enumerate(zip(ready, wanted)):
+    for number, ((tiles, _, _, gaps, wrong), fine) in enumerate(zip(ready, wanted)):
         if number:
             scene.new_set()
         objects.append([])
@@ -1356,23 +1750,27 @@ def main(out, rate=6.25, sheet=None):
     scene.write(out)
 
 
-def preview(job):
-    folder, places = job
+def visible(f):
+    """What a single picture shows, and as which pages"""
+    eye, turn = camera(f)
     c = church()
-    pages, out = {}, []
+    tiles = [Tile(p, p.box) for p in versions(c, [eye]) if p.facet.layer != "flame1"]
+    need, count = np.zeros((len(tiles), 2)), np.zeros(len(tiles))
+    q = seen_by(tiles, eye, turn)
+    resolved(q, *look_at(q, shown(q, tiles)), tiles, need, count)
+    share = [.8, 1.] if HIRES else [1., 1.]
+    return [(t.piece.number, t.box) for t in tiles], {t.piece.number: tuple(np.minimum(np.maximum(n, .5) * share[t.piece.facet.glass], np.minimum(MOST[t.piece.facet.glass], 236 / extent(t.piece, t.box))).round(2).tolist())
+                   for t, n, m in zip(tiles, need, count) if m}
 
-    def page_of(number, q):
-        if number not in pages:
-            pages[number] = paint((folder, number, fineness(number, max(np.sort(q[:, 2])[:2].mean(), .7))))
-        return pages[number]
-    for f in places:
-        eye, turn = camera(f)
-        tiles = [Tile(p, p.box) for p in versions(c, [eye]) if p.facet.layer != "flame1"]
-        rgb, depth = drawn(tiles, eye, turn, page_of)
-        for r, col, word in sparks(folder, f, eye, turn, depth, rgb):
-            rgb[r, col] = [(word >> 11) * 255 / 31, (word >> 5 & 63) * 255 / 63, (word & 31) * 255 / 31]
-        out.append((f, np.uint8(rgb)))
-    return out
+
+def preview(job):
+    folder, f, tiles, pages = job
+    tiles = [Tile(church().pieces[k], box) for k, box in tiles]
+    eye, turn = camera(f)
+    rgb, depth = drawn(tiles, eye, turn, lambda number, _: pages[number])
+    for r, col, word in sparks(folder, f, eye, turn, depth, rgb):
+        rgb[r, col] = [(word >> 11) * 255 / 31, (word >> 5 & 63) * 255 / 63, (word & 31) * 255 / 31]
+    return np.uint8(rgb)
 
 
 if __name__ == "__main__":

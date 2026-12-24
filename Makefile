@@ -1008,7 +1008,7 @@ PS1_DSP_BUILD=./TREX/dsp/build/ps1
 # (256x136), chase_hires (640x256, needs 14 MB), frost (256x136), keep (a castle's
 # rooms, 256x200, all of it polygons: a benchmark; keep_lit has the light painted into
 # its textures and needs 14 MB) or church (a slow flight through one, 256x176, needs
-# 14 MB).  The chases and
+# 14 MB; church_hires, 640x216, takes five minutes and also leads behind the pillars).  The chases and
 # frost are no films but make themselves up as they go, never the same way twice:
 # FILM_FLAGS=-DLIVE_SEED=n for one again.  frost, keep and church need nothing but this repository; the
 # others are made of local game data (docs/asset-conversion.md).  So everything goes to
@@ -1016,7 +1016,7 @@ PS1_DSP_BUILD=./TREX/dsp/build/ps1
 #   make DOSBOX=... FILM=chase film        FILM.TOS
 #   make DOSBOX=... FILM=chase film_bench  FILMBNCH.TOS: FILM_PICTURES unpaced
 #   make HATARI=... FILM=chase film_run    FILM.TOS on an emulated Falcon with
-#                                          4 MB, or 14 for chase_hires, keep_lit, church
+#                                          4 MB, or 14 for chase_hires, keep_lit, church, church_hires
 FILM=chase
 FILM_DIR=./blender/films/$(FILM)
 FILM_PICTURES=300
@@ -1034,11 +1034,13 @@ FILM_TABLES_keep_lit=./tools/make_keep_film.py --lit $(FILM_DIR) 6.25
 FILM_MEMORY_keep_lit=14
 FILM_TABLES_church=./tools/make_church_film.py $(FILM_DIR) 6.25
 FILM_MEMORY_church=14
+FILM_TABLES_church_hires=./tools/make_church_film.py --hires $(FILM_DIR) 2
+FILM_MEMORY_church_hires=14
 FILM_TABLES_destroyer=./tools/make_destroyer_film.py ./blender/swbf $(FILM_DIR) 8.3333333
 FILM_VASM=$(VASM) ./TREX/ps1/ps1_demo.s -quiet -Felf -m68030 -I. -I$(FILM_DIR) -ITREX/ps1 -DSCENE $(FILM_FLAGS)
 .PHONY: film_data
 film_data: create_dirs $(VASM) $(VLINK) ./TREX/m68030/build/ssi_dma4.o
-	@test -n "$(FILM_TABLES_$(FILM))" || { echo "FILM is frost, keep, keep_lit, church, hoth, hoth_hires, chase, chase_hires or destroyer"; exit 1; }
+	@test -n "$(FILM_TABLES_$(FILM))" || { echo "FILM is frost, keep, keep_lit, church, church_hires, hoth, hoth_hires, chase, chase_hires or destroyer"; exit 1; }
 	mkdir -p $(FILM_DIR)
 	python3 $(FILM_TABLES_$(FILM))
 	$(call assemble_ps1,$(FILM_DIR),$(FILM_DIR)/model.inc)

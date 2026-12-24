@@ -123,6 +123,32 @@ def rigid_parts(poses, tolerance=1.6, least=6):
     return out, np.flatnonzero(left)
 
 
+def gapless(sizes, wide=256):
+    """Rows and columns for rectangles (wide, high) in a strip: into the lowest gap goes the
+    widest that fits, and of those as wide the highest.  Slower than taking them by height,
+    but it leaves little empty where many are nearly as wide as the strip."""
+    w, h = np.array(sizes).T
+    order = np.lexsort((-h, -w))
+    w, h, left = w[order], h[order], np.ones(len(order), bool)
+    sky, out = np.zeros(wide, int), [None] * len(order)
+    while left.any():
+        low = sky.min()
+        a = int((sky == low).argmax())
+        b = a + int(np.append(sky[a:] != low, True).argmax())
+        fits = left & (w <= b - a)
+        if not fits.any():                      # nothing is so narrow: up to the lower neighbour
+            sky[a:b] = min([sky[c] for c in (a - 1, b) if 0 <= c < wide])
+            continue
+        k = int(fits.argmax())
+        left[k] = False
+        # beside the neighbour whose top is nearer to its own
+        sides = [abs(low + h[k] - (sky[c] if 0 <= c < wide else 1 << 30)) for c in (a - 1, b)]
+        col = a if sides[0] <= sides[1] else b - int(w[k])
+        out[order[k]] = int(low), col
+        sky[col:col + w[k]] = low + h[k]
+    return out
+
+
 class Scene:
     def __init__(self, width, height, rate, black=False):
         self.width, self.height, self.rate, self.black = width, height, rate, black
@@ -134,6 +160,8 @@ class Scene:
                                         # colour tables follow the triangles' one
         self.most = 0                   # pixels in a picture, so far
         self.stream = 0                 # bytes a picture streams, about
+        self.close_fit = False          # for big ones: no gaps between the texels, and the
+                                        # stream's buffer in steps of 64 KB, not doubled
         self.steps = None               # how long each picture stays, in blanks of 1/50 s, if
                                         # not all the same: a heavy one gets the time it takes
         self.sets = []
@@ -497,12 +525,16 @@ class Scene:
             rects += [(box, who, key) for box, who in boxes]
         rects.sort(key=lambda e: (e[0][1] - e[0][3], e[0][0] - e[0][2]))
         sky, strip, offsets, uvs = np.zeros(256, int), np.zeros((0, 256), int), [0] * len(all_uv), list(all_uv)
-        for box, who, (clut, page) in rects:
+        places = gapless([(b[2] - b[0] + 1, b[3] - b[1] + 1) for b, _, _ in rects]) if self.close_fit else None
+        for number, (box, who, (clut, page)) in enumerate(rects):
             w, h = box[2] - box[0] + 1, box[3] - box[1] + 1
-            tops = np.array([sky[c:c + w].max() for c in range(256 - w + 1)])
-            col = int(tops.argmin())
-            row = int(tops[col])
-            sky[col:col + w] = row + h
+            if places:
+                row, col = places[number]
+            else:
+                tops = np.array([sky[c:c + w].max() for c in range(256 - w + 1)])
+                col = int(tops.argmin())
+                row = int(tops[col])
+                sky[col:col + w] = row + h
             if row + h > len(strip):
                 strip = np.concatenate((strip, np.zeros((row + h - len(strip), 256), int)))
             part = slice(box[1], box[3] + 1), slice(box[0], box[2] + 1)
@@ -611,7 +643,7 @@ class Scene:
         # The program doubles this for wide films.
         stream = 64
         while max(self.most * 2.3 + 8192, self.stream + 2048) > stream * 1024 * (1 + wide):
-            stream *= 2
+            stream += 64 if self.close_fit else stream
         o.write(out / "scene.bin", out / "scene.i",
                 [("WIDTH", self.width), ("HEIGHT", self.height), ("OBJECTS", len(self.counts)),
                  ("SETS", len(self.sets)), ("SET_REST", 8 * count),

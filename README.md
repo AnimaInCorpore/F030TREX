@@ -82,7 +82,8 @@ and never the same twice (256 columns, 12.5 a second, 4 MB), is made entirely by
 tools here. So is `FILM=keep`, a benchmark: a run through a castle's seven rooms, all of it
 textured polygons (256x200, 6.2 a second, 4 MB; `keep_lit` has smooth light and shadows
 and needs 14 MB). `FILM=church` is a slow flight through a church with coloured windows, its
-light and shadows computed from traced rays (256x176, 5.8 a second, 14 MB). Esc ends a film.
+light computed by radiosity (256x176, 6.7 a second, 14 MB); `church_hires` shows it at 640x216
+in five minutes, also from behind the pillars (2.73 a second, 14 MB). Esc ends a film.
 [How they work](OPTIMIZATION.md#16-films-on-the-same-renderer-2026-12-24).
 
 **The release up to v1.3** is `make trex_release_old`. The rest of this file
