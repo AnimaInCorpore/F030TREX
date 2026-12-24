@@ -132,6 +132,7 @@ class Scene:
         self.nested = False             # lit texels by the triangles' outlines, not boxes
         self.lights = 0                 # lit texels for so many light levels, each: a page's
                                         # colour tables follow the triangles' one
+        self.most = 0                   # pixels in a picture, so far
         self.sets = []
         self.new_set()
 
@@ -351,6 +352,7 @@ class Scene:
         is on the backdrop, then where the model hides all of it.  Cuts the
         model's part off the shadow and leaves that as ps1_demo.s wants it."""
         cover = self.covered(f)
+        self.most = max(self.most, int(cover.sum()))
         some = cover.copy()
         if f["shadow"] is not None:
             dark = np.where(cover[:, ::2] & cover[:, 1::2], 0, f["shadow"])
@@ -588,13 +590,18 @@ class Scene:
         o.add("PD_FRAME", "L", records)
         points = live or any(len(f["behind"]) or len(f["front"]) for f in self.frames)
         more = live(o, raw) if live else []
+        # A picture's stream: two bytes a pixel, and more for every span and triangle.
+        # The program doubles this for wide films.
+        stream = 64
+        while self.most * 2.3 + 8192 > stream * 1024 * (1 + wide):
+            stream *= 2
         o.write(out / "scene.bin", out / "scene.i",
                 [("WIDTH", self.width), ("HEIGHT", self.height), ("OBJECTS", len(self.counts)),
                  ("SETS", len(self.sets)), ("SET_REST", 8 * count),
                  ("VERTICES", count), ("TRIANGLES", size), ("SAMPLES", len(self.frames)),
                  ("STEP_TIME", round(200 * 256 / self.rate)), ("DSP_XUV", xuv), ("DSP_XPROJ", xproj),
                  ("DSP_YTRI", ytri), ("BLACK", int(self.black)), ("POINTS", int(bool(points))),
-                 ("LIVE", int(bool(live))), ("DIRECT", int(direct)), ("SHAPES", int(self.rest[-1] is None)),
+                 ("LIVE", int(bool(live))), ("DIRECT", int(direct)), ("STREAM_KB", stream), ("SHAPES", int(self.rest[-1] is None)),
                  ("CELL_LONGS", (self.width // CELL[0] + 31) // 32), ("CELL_ROWS", self.height // CELL[1]),
                  ("SHADOWS", int(any(f["shadow"] for f in self.frames))),
                  ("LEVELS", int(bool(live) or any(f["level"] is not None for f in self.frames))), *lights, *more])

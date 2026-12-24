@@ -357,7 +357,7 @@ real pacing and logs each picture's step and blank.
 
 `SCENE` turns the programs of 1.5 into a player: for prepared films, a loop of
 pictures a fixed time apart, or (`LIVE`) for a scene that the 68030 makes up as it
-goes. All of them use local game data, so their programs and tables stay out of
+goes. All of them but `frost` and `keep` use local game data, so programs and tables stay out of
 the repository (`blender/films/`).
 
 | `make FILM=... film` | Picture | Content |
@@ -367,17 +367,24 @@ the repository (`blender/films/`).
 | `destroyer` | 640x256 | a Star Destroyer cruises past the second Death Star, three shots, 25 s |
 | `chase` | 256x136 | TIE fighter behind an X-wing in an asteroid field, endless, never the same twice |
 | `chase_hires` | 640x256, interlaced | the same view of the same model; needs 14 MiB |
+| `frost` | 256x136 | Frostline: gliders attack two walking ice-drilling rigs, endless, never the same twice; all of it made in this repository |
+| `keep` | 256x200 | Gloamkeep: a run through a castle's seven rooms, 24 s, every pixel from a polygon; a benchmark, made in this repository |
+| `keep_lit` | 256x200 | the same with light and shadows painted into the textures; needs 14 MiB |
 
 | Part | File |
 |---|---|
 | Playing a film, 68030 side | [`TREX/ps1/scene.s`](TREX/ps1/scene.s), included by `ps1_demo.s` |
 | The endless chase, 68030 side | [`TREX/ps1/chase.s`](TREX/ps1/chase.s), included by `scene.s` |
+| Frostline, 68030 side | [`TREX/ps1/frost.s`](TREX/ps1/frost.s), the same |
+| What both share: steps ahead, records for the DSP, random numbers, vectors, matrices | [`TREX/ps1/live.s`](TREX/ps1/live.s), `live_macros.s`, `live_seen.s`, `live_matrix.s` |
 | Tables, limits, coverage | [`tools/make_scene_demo.py`](tools/make_scene_demo.py), a library |
 | The films | [`tools/make_hoth_film.py`](tools/make_hoth_film.py), [`tools/make_destroyer_film.py`](tools/make_destroyer_film.py) |
 | The chase: tables; the same model in Python | [`tools/make_chase_film.py`](tools/make_chase_film.py), [`tools/chase_model.py`](tools/chase_model.py) |
+| Frostline: tables and landscape; the model; machines and their page | [`tools/make_frost_film.py`](tools/make_frost_film.py), [`tools/frost_model.py`](tools/frost_model.py), [`tools/frost_meshes.py`](tools/frost_meshes.py) |
+| Gloamkeep: rooms, textures, light, route, tiles | [`tools/make_keep_film.py`](tools/make_keep_film.py) |
 | Sizes for the DSP program | `model.inc`; the T-Rex's is [`TREX/ps1/model.inc`](TREX/ps1/model.inc) |
 
-**Measured** in cycle-exact Hatari as a stock machine: 16 MHz, 4 MiB (`chase_hires`: 14), RGB, Videl
+**Measured** in cycle-exact Hatari as a stock machine: 16 MHz, 4 MiB (`chase_hires`, `keep_lit`: 14), RGB, Videl
 contention ([raw figures](docs/performance/films-2026-12-24.json)). No physical
 Falcon. "Unpaced" shows every picture as soon as it is ready; "DSP alone" is the
 mean of sampled pictures in the simulator rig.
@@ -388,7 +395,10 @@ mean of sampled pictures in the simulator rig.
 | `hoth_hires` | 896 | 113.8 ms, 8.8 FPS | 248 | 8.1 | 34.8 | | 70.7 | 98.0 | 8.3 a second, 4 after a cut |
 | `destroyer` | 945 | 106.3 ms, 9.4 FPS | 224 | 4.8 | 12.5 | | 88.8 | 101.4 | 8.3 a second, 4 to 5 after a cut |
 | `chase` | 2,440, about 340 drawn | 40.1 ms, 24.9 FPS | 128 | 8.1 | 4.7 | 9.6 | 17.3 | 33.4 to 39.9 | 16.7 a second |
+| `frost` | 1,879, 270 to 620 drawn | 52.0 ms, 19.2 FPS | 105 | 9.2 | 6.6 | 16.9 | 18.9 | 40.4 | 12.5 a second |
 | `chase_hires` | 2,246, about 450 drawn | 81.7 ms, 12.2 FPS; 74.6 without the cuts | 270 | 8.2 | 22.4 | 11.5 | 36.9 | 62.1 to 70.7 | 10 a second |
+| `keep` | 958 to 1,638 a room, 227 drawn | 150.2 ms, 6.7 FPS | 187 | 7.9 | 1.5 | | 140.6 | 142.5 | 6.24 a second |
+| `keep_lit` | 952 to 1,630 a room, 224 drawn | 146.0 ms, 6.8 FPS | 182 | 7.9 | 1.5 | | 136.4 | 140.7 | 6.23 a second |
 
 The older renderer takes 322 ms for the lone walker and 448 ms for both at 640x400
 (2.8h). That is not an A/B: its picture is larger and lit at run time. The slowest
@@ -532,13 +542,111 @@ exactly five blanks, 9.82 a second. 22 take nine to eleven: 4 in the first shot,
 two pictures of one of the 28 cuts, 11 within a shot. A tenth of the pictures needs more
 than the 100 ms; when several of those follow each other, one is skipped to stay on time.
 
+#### Frostline (`frost`)
+
+The second live scene, on the chase's DSP program without a change. Two six-legged
+rigs walk over a frozen sea; three gliders come in again and again, beside the
+hull, over it or between the legs below it, and trade shots with them. Design, meshes,
+textures and landscape are this repository's own, computed by its tools.
+
+- **Told from the first rig's place.** The rigs walk on for ever, 13 cm a step, but
+  they are the origin: camera and whatever stands on the ice drift by instead. So no
+  number grows with time except the step and the control points' count.
+- **The camera stands still in the world** in every shot. Then not only the sky but
+  the ice and its towers can be the painted backdrop, and feet do not slide on it.
+- **A stride is 32 ready poses.** A rig is 13 rigid parts and 13 shadows (the coarser
+  one 13 and 1), and place and axes of each per pose take 30 KB for both. So is
+  the light: the rigs never turn, a face's level depends on the pose only, and 32 rows of
+  levels are copied in longs.
+- **Shadows on the ice** are flat dark triangles in the DSP's ordinary depth order.
+  Place and axes are taken 17/16 times: it looks the same, as everything is seen
+  from the eye, but is sorted a sixteenth farther away and so behind the foot
+  that stands on it. The projection flattens a limb's shadow into its two axes,
+  a glider's is a disc where the sun's ray meets the ice.
+- **Gliders** fly B-splines with a control point every 12 steps: seven for a run
+  straight across the target, then a wide circle to the next of 18 directions. A
+  glider times its circle so that nobody else crosses the same rig within
+  four control points.
+- **FAR.** The DSP sorts 327 m of depth, and what lies beyond is not clipped but
+  sorted wrongly. `Scene.check()` found that in three of the first six battles compared. Now
+  both sides hide an object from 310 m on: a glider is five to seven rows high there. It
+  happens to 0.3 % of the gliders' steps within the picture.
+
+A picture takes 52.0 ms; of 2,500 from three battles 1.9 % take more than the 80 ms of
+a step. The DSP alone needs 40.4 ms (mean of 15 pictures). Of the 16.9 ms of "model"
+the part before the first spans arrive is free, as in the chase.
+
+**Checked:** 1,300 pictures from eight battles equal the model's in every pixel, 400
+of them across the point where the control points' count exceeds 16 bits, after 17.5 hours
+(`LIVE_LATE=4095`, 192 steps each). In a recording of 63 s (`LIVE_SEED=136`) 770 of
+781 pictures stay exactly four blanks, 12.48 a second. In 8 hours of battle in the model two gliders
+came nearer than 7 m to each other in 42 of 1,080,000 cases, at least once so near
+(1.6 m, they are 5.9 m wide) that they pass through each other: the rule above only covers
+gliders at the same rig. The near plane cuts a glider in at most 0.3 % of the pictures.
+
+#### A world of polygons instead of a painted backdrop (experiment, 2026-12-24)
+
+Not in the repository. Seed 1 of Frostline as a prepared film of 200 pictures, 256x136,
+unpaced, cycle-exact Hatari at 16 MHz with 14 MiB, no physical Falcon. The ice is a tiled mesh of
+three rings (cells of 12, 24 and 48 m) that follows the camera in steps of 48 m, with a
+strip to the horizon, four towers and a sky dome.
+
+| | Triangles | Drawn | Pixels drawn | Picture | Slowest | DSP alone (25 pictures) |
+|---|---:|---:|---:|---:|---:|---:|
+| Painted backdrop | 1,879 | 422 | 3,251 | 45.9 ms, 21.8 FPS | 58 | 43.8 |
+| Ice and towers of polygons, sky painted | 2,271 | 480 | 21,804 | 86.0 ms, 11.6 FPS | 130 | 82.6 |
+| All of it polygons | 2,335 | 488 | 34,480 | 117.1 ms, 8.5 FPS | 141 | 110.8 |
+| All, camera flying and banking behind a glider | 2,335 | 226 | 34,790 | 105.5 ms, 9.5 FPS | 131 | 97.2 |
+
+- **Pixels set the pace, not triangles.** From the first to the third row a further
+  pixel costs 2.28 us, close to the estimated 2 us of a unit on the SSI link.
+- **The stream needs more than the film player's 64 KB** when polygons fill the picture. The
+  first runs hung without a message; the test used 256 KB (`STREAM_BYTES`).
+- **No clipping at the near plane:** a cell with a corner too near or too far outside is not
+  drawn. 79 triangles were lost that way in the 200 flying pictures, 267 in those of the
+  fixed cameras, some of them as visible gaps at the lower edge.
+- **Not included:** the 68030 making up the battle and the landscape's matrices as it goes.
+- **Checked:** all 800 pictures equal the simulator rig's in every pixel.
+
+#### Gloamkeep, an indoor benchmark (`keep`, `keep_lit`)
+
+A closed route of 118 m at 5 m/s through gatehouse, hall, library, chapel, cloister, armoury
+and cellar. Nothing is a backdrop: 51,156 of 51,200 pixels come from polygons, on average. The
+68030 has only a matrix per object to send, so a live version would cost little more
+(not built). What an indoor world needs from this renderer:
+
+- **A set of meshes per room** (`SETS`). It has all triangles of every room that can be seen
+  from there, three to five of the 14 rooms and passages, and changes at the threshold.
+- **Tiles as fine as the route needs.** The DSP drops a triangle with a corner nearer than
+  0.63 m or more than 281 pixels right of the middle, and does not correct
+  perspective. The tool starts with tiles of up to 4 m and halves those that would be missing or
+  whose edge would bend by more than 5 pixels, over all pictures of the room. At most
+  one pixel of a picture is missing.
+- **Order by scaling.** Everything is seen from the eye, so an object made smaller and nearer by
+  the same factor looks alike but sorts earlier: furniture 0.85, what hangs on a wall 0.93, a
+  room behind a passage 1.02 per step. A carpet lying on the floor still failed (863 pixels in
+  the worst picture); it is a part of the floor now. What is left is at most 145 pixels.
+- **Light.** `keep` has 160 colour tables for 22 textures in two sizes, a level per tile.
+  `keep_lit` has 2,037 pieces of wall as screen words, each with its own smooth light and soft
+  shadows, in three sizes by distance: 11.3 MB of texels. It draws 4 ms faster.
+  At 13.6 MB the program did not start on 14 MiB, without a message.
+
+**Pixels set the pace again:** a picture is 57,000 to 58,000 units on the SSI link. The DSP alone needs 142.5
+and 140.7 ms (25 pictures of the simulator rig), so the faster texels save little.
+
+**Checked:** all 148 pictures of each equal the simulator rig's in every pixel. In recordings of the
+paced programs 273 of 287 (`keep`) and 199 of 211 (`keep_lit`) pictures stay exactly eight
+blanks. 24 and 16 of the 148 take longer than the 160 ms of a step.
+
 #### Limits and checks
 
 **Limits**, checked by `Scene.check()` and `write()`: 3 T + 4 V words below X:$3EA9
 from X:$0800 (`WIDE`: $0C00), at most 1,999 triangles at 312 rows, and depth within
-2,048 buckets of 48 (`chase`: 16, up to 330 m). The near plane is at 500 units; a film
+2,048 buckets of 48 (`chase`, `frost`: 16, up to 327 m). The near plane is at 500 units; a film
 puts a hidden object 30,000 behind the camera. The DSP program ends at P:$06EA,
-`WIDE` P:$070A, `LIVE` P:$0720, both P:$0743, of $07A9.
+`WIDE` P:$070A, `LIVE` P:$0720, both P:$0743, of $07A9. The film player's stream buffers
+have 64 KB (`WIDE`: 128) unless the tool sees that the fullest picture needs more (`STREAM_KB`,
+`keep`: 128): too small a buffer hangs the program.
 
 **Checked:** 200 pictures of `hoth`, 60 of `hoth_hires` and 100 of `destroyer`, dumped in
 Hatari, equal the DSP program's pictures in the simulator rig in every pixel, and
@@ -557,7 +665,8 @@ joints. The larger leg texture shows more and costs nothing.
 **Films (2026-12-24), section 1.6.** On the release's renderer, Hatari only:
 two walkers at 256x176 **67.9 ms / 14.7 FPS**, one at 640x312 **113.8 ms / 8.8
 FPS**, a Star Destroyer at 640x256 **106.3 ms / 9.4 FPS**, the endless asteroid chase
-at 256x136 **40.1 ms / 24.9 FPS**, all unpaced.
+at 256x136 **40.1 ms / 24.9 FPS**, the endless battle on the ice at the same size
+**52.0 ms / 19.2 FPS**, all unpaced.
 
 **Release (2026-12-23), section 1.5.** The PS1 demo at 256x240, 330 steps on
 Hatari `862b3eb6…`: **93.9 ms / 10.65 FPS** with music, **93.2 ms / 10.73 FPS**

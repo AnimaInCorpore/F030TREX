@@ -962,7 +962,7 @@ trex_m68030_fbseq: create_dirs $(VASM) $(VLINK) ./TREX/m68030/trex_fbseq.tos ./T
 ./TREX/m68030/TREXOLD.TOS: ./TREX/m68030/build/TREX.o ./TREX/m68030/build/ssi_dma4.o ./TREX/m68030/TREX.LOD
 	$(VLINK) ./TREX/m68030/build/TREX.o ./TREX/m68030/build/ssi_dma4.o -tos-fastload -b ataritos -s -e start -o $@
 
-PS1_DEPS=./TREX/ps1/ps1_demo.s ./TREX/ps1/scene.s ./TREX/ps1/chase.s ./TREX/ps1/ps1_data.bin ./TREX/ps1/ps1_data.i ./TREX/ps1/ps1_dsp.bin ./src/gemdos.s ./src/xbios.s $(wildcard ./TREX/textures/*.tim)
+PS1_DEPS=./TREX/ps1/ps1_demo.s $(filter-out ./TREX/ps1/ps1_demo.s,$(wildcard ./TREX/ps1/*.s)) ./TREX/ps1/ps1_data.bin ./TREX/ps1/ps1_data.i ./TREX/ps1/ps1_dsp.bin ./src/gemdos.s ./src/xbios.s $(wildcard ./TREX/textures/*.tim)
 PS1_VASM=$(VASM) ./TREX/ps1/ps1_demo.s -quiet -Felf -m68030 -I. -ITREX/ps1 -ITREX/textures
 ./TREX/m68030/build/ps1_demo.o: $(PS1_DEPS)
 	$(PS1_VASM) -o $@ -L ./TREX/m68030/build/ps1_demo.lst
@@ -1005,15 +1005,17 @@ PS1_DSP_BUILD=./TREX/dsp/build/ps1
 
 # Films on the same renderer, OPTIMIZATION.md section 1.6: FILM=hoth (two
 # walkers, 256x176), hoth_hires (one, 640x312), destroyer (640x256), chase
-# (256x136) or chase_hires (640x256, needs 14 MB).  A chase is no film but makes
-# itself up as it goes, never the same way twice: FILM_FLAGS=-DLIVE_SEED=n for one
-# flight again.  They are made of local
-# game data (docs/asset-conversion.md), so everything goes to the git-ignored
-# blender/films/$(FILM), and DOSBOX is needed.
+# (256x136), chase_hires (640x256, needs 14 MB), frost (256x136) or keep (a castle's
+# rooms, 256x200, all of it polygons: a benchmark; keep_lit has the light painted into
+# its textures and needs 14 MB).  The chases and
+# frost are no films but make themselves up as they go, never the same way twice:
+# FILM_FLAGS=-DLIVE_SEED=n for one again.  frost and keep need nothing but this repository; the
+# others are made of local game data (docs/asset-conversion.md).  So everything goes to
+# the git-ignored blender/films/$(FILM), and DOSBOX is needed.
 #   make DOSBOX=... FILM=chase film        FILM.TOS
 #   make DOSBOX=... FILM=chase film_bench  FILMBNCH.TOS: FILM_PICTURES unpaced
 #   make HATARI=... FILM=chase film_run    FILM.TOS on an emulated Falcon with
-#                                          4 MB, or 14 for chase_hires
+#                                          4 MB, or 14 for chase_hires and keep_lit
 FILM=chase
 FILM_DIR=./blender/films/$(FILM)
 FILM_PICTURES=300
@@ -1025,11 +1027,15 @@ FILM_TABLES_hoth_hires=./tools/make_hoth_film.py ./blender/swbf/whiteout-film-hi
 FILM_TABLES_chase=./tools/make_chase_film.py ./blender/swbf $(FILM_DIR)
 FILM_TABLES_chase_hires=./tools/make_chase_film.py --hires ./blender/swbf $(FILM_DIR)
 FILM_MEMORY_chase_hires=14
+FILM_TABLES_frost=./tools/make_frost_film.py $(FILM_DIR)
+FILM_TABLES_keep=./tools/make_keep_film.py $(FILM_DIR) 6.25
+FILM_TABLES_keep_lit=./tools/make_keep_film.py --lit $(FILM_DIR) 6.25
+FILM_MEMORY_keep_lit=14
 FILM_TABLES_destroyer=./tools/make_destroyer_film.py ./blender/swbf $(FILM_DIR) 8.3333333
 FILM_VASM=$(VASM) ./TREX/ps1/ps1_demo.s -quiet -Felf -m68030 -I. -I$(FILM_DIR) -ITREX/ps1 -DSCENE $(FILM_FLAGS)
 .PHONY: film_data
 film_data: create_dirs $(VASM) $(VLINK) ./TREX/m68030/build/ssi_dma4.o
-	@test -n "$(FILM_TABLES_$(FILM))" || { echo "FILM is hoth, hoth_hires, chase, chase_hires or destroyer"; exit 1; }
+	@test -n "$(FILM_TABLES_$(FILM))" || { echo "FILM is frost, keep, keep_lit, hoth, hoth_hires, chase, chase_hires or destroyer"; exit 1; }
 	mkdir -p $(FILM_DIR)
 	python3 $(FILM_TABLES_$(FILM))
 	$(call assemble_ps1,$(FILM_DIR),$(FILM_DIR)/model.inc)

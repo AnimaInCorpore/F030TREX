@@ -74,9 +74,14 @@ cycle-exact Hatari). `FILM=hoth` is two AT-ATs in a snowstorm (256 columns, 12.5
 second), `FILM=hoth_hires` one of them at 640x312 and `FILM=destroyer` a Star
 Destroyer before the Death Star at 640x256 (both 8.3 a second). `FILM=chase_hires` is
 the chase at 640x256 and 10 pictures a second; it needs 14 MB. `make FILM=chase
-film_run` plays the result, `film_bench` measures. They are made from locally
+film_run` plays the result, `film_bench` measures. These are made from locally
 installed games ([how to export the models](docs/asset-conversion.md#models-of-the-films)),
-so neither models nor programs are in this repository. Esc ends a film.
+so neither models nor programs are in this repository. `FILM=frost` needs no game:
+*Frostline*, gliders attacking two walking ice-drilling rigs on a frozen sea, also endless
+and never the same twice (256 columns, 12.5 a second, 4 MB), is made entirely by the
+tools here. So is `FILM=keep`, a benchmark: a run through a castle's seven rooms, all of it
+textured polygons (256x200, 6.2 a second, 4 MB; `keep_lit` has smooth light and shadows
+and needs 14 MB). Esc ends a film.
 [How they work](OPTIMIZATION.md#16-films-on-the-same-renderer-2026-12-24).
 
 **The release up to v1.3** is `make trex_release_old`. The rest of this file

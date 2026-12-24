@@ -34,7 +34,11 @@ make_triangle_table
 	rts
 
 	if	LIVE
+	ifd	LV_AROUND
+	include	"frost.s"
+	else
 	include	"chase.s"
+	endc
 	else
 engine_start
 	move.w	#SAMPLES-1,step

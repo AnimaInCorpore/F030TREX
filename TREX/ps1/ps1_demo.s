@@ -17,7 +17,7 @@
 ;                                T-Rex: ready poses in a loop, a fixed camera, a
 ;                                backdrop with shadows, no music (section 1.6)
 ;                  LIVE_SEED=n   a live scene's first random number, for tests;
-;                  LIVE_LATE=n   and a start n x 336 steps later
+;                  LIVE_LATE=n   and a start n x 336 steps later (frost.s: 192)
 ; =============================================================================
 
 	include	"src/gemdos.s"
@@ -45,7 +45,7 @@ PAGES		equ	3
 SPARES		equ	LIVE&WIDE		; as many again: the next shot's (14 MB)
 	ifd	SCENE
 BANDS		equ	1			; not used: F_CELLS says what is covered
-STREAM_BYTES	equ	64*1024*(1+WIDE*(1+LIVE*4))	; LIVE: whatever comes
+STREAM_BYTES	equ	STREAM_KB*1024*(1+WIDE*(1+LIVE*4)) ; LIVE: whatever comes
 	else
 BANDS		equ	HEIGHT/8
 STREAM_BYTES	equ	256*1024		; two of them
