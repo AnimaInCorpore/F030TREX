@@ -353,7 +353,175 @@ make PS1_DUMP=1 trex_ps1_bench          # the same, every picture in FRAMES.BIN
 draw, rest) in 1/38,400 s. Benchmarks change pages at once; `PS1_TRACE` keeps the
 real pacing and logs each picture's step and blank.
 
+### 1.6 Films on the same renderer (2026-12-24)
+
+`SCENE` turns the programs of 1.5 into a player: for prepared films, a loop of
+pictures a fixed time apart, or (`LIVE`) for a scene that the 68030 makes up as it
+goes. All of them use local game data, so their programs and tables stay out of
+the repository (`blender/films/`).
+
+| `make FILM=... film` | Picture | Content |
+|---|---|---|
+| `hoth` | 256x176 | two AT-ATs in a snowstorm, two shots, 16 s |
+| `hoth_hires` | 640x312, interlaced | the large walker alone, two shots, 16 s |
+| `destroyer` | 640x256 | a Star Destroyer cruises past the second Death Star, three shots, 25 s |
+| `chase` | 256x136 | TIE fighter behind an X-wing in an asteroid field, endless, never the same twice |
+
+| Part | File |
+|---|---|
+| Playing a film, 68030 side | [`TREX/ps1/scene.s`](TREX/ps1/scene.s), included by `ps1_demo.s` |
+| The endless chase, 68030 side | [`TREX/ps1/chase.s`](TREX/ps1/chase.s), included by `scene.s` |
+| Tables, limits, coverage | [`tools/make_scene_demo.py`](tools/make_scene_demo.py), a library |
+| The films | [`tools/make_hoth_film.py`](tools/make_hoth_film.py), [`tools/make_destroyer_film.py`](tools/make_destroyer_film.py) |
+| The chase: tables; the same model in Python | [`tools/make_chase_film.py`](tools/make_chase_film.py), [`tools/chase_model.py`](tools/chase_model.py) |
+| Sizes for the DSP program | `model.inc`; the T-Rex's is [`TREX/ps1/model.inc`](TREX/ps1/model.inc) |
+
+**Measured** in cycle-exact Hatari as a stock machine: 16 MHz, 4 MiB, RGB, Videl
+contention ([raw figures](docs/performance/films-2026-12-24.json)). No physical
+Falcon. "Unpaced" shows every picture as soon as it is ready; "DSP alone" is the
+mean of sampled pictures in the simulator rig.
+
+| | Triangles | Unpaced | Slowest | Upload | Clear | Model | Draw | DSP alone | Shown |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `hoth` | 1,589 | 67.9 ms, 14.7 FPS | 81 | 13.0 | 9.6 | | 45.2 | 63.8 | 12.5 a second |
+| `hoth_hires` | 896 | 113.8 ms, 8.8 FPS | 248 | 8.1 | 34.8 | | 70.7 | 98.0 | 8.3 a second, 4 after a cut |
+| `destroyer` | 945 | 106.3 ms, 9.4 FPS | 224 | 4.8 | 12.5 | | 88.8 | 101.4 | 8.3 a second, 4 to 5 after a cut |
+| `chase` | 2,440, about 340 drawn | 40.1 ms, 24.9 FPS | 128 | 8.1 | 4.7 | 9.6 | 17.3 | 33.4 to 39.9 | 16.7 a second |
+
+The older renderer takes 322 ms for the lone walker and 448 ms for both at 640x400
+(2.8h). That is not an A/B: its picture is larger and lit at run time. The slowest
+pictures are those after a cut, when each of the three pages gets a whole new
+backdrop. The T-Rex program did not change by a byte.
+
+**What a picture has** (`PD_FRAME`, 32 bytes of offsets): a matrix per object, the
+vertices of the one object that may change its shape (the last one), backdrop,
+shadow, points behind and in front of the model, a colour table per triangle,
+and the cells below. A new backdrop is a cut. The film script does the light;
+the DSP only knows shape.
+
+**What made it fast**, in the order of its worth at 640x312, together 158.6 to
+113.3 ms:
+
+- **Only what will show is restored.** The tool knows every pixel the model will
+  cover, because `Scene.covered()` repeats the DSP's integer arithmetic exactly.
+  A bit per 8x4 pixels says where something lies on the backdrop, another where
+  the model hides the whole cell. The 68030 restores what the page's last picture
+  touched and the new one does not hide. The DSP no longer reports extents.
+- **Lit texels** (`DIRECT`). Without changing light a texel's colour is known
+  beforehand. The rectangles the triangles use are packed into one strip of
+  screen words, and a pixel costs 6 bytes of code and one lookup, not 10 bytes
+  and two. The short spans then reach 24 pixels instead of 12. It also frees the
+  textures from 256 colours and 256x256 texels: the legs use 512x512 at 640
+  columns, where a texel used to cover about 3x3 pixels.
+- **Rigid parts.** A walker is one mesh in many poses. `rigid_parts()` finds the
+  groups of vertices that move together; they get a matrix instead of new
+  vertices. Only what is left is sent as a pose.
+
+**A set of meshes per shot** (`SETS`, `scene.new_set()`). The DSP's X and Y tables
+hold one set of triangles, but a cut may bring another: `send_set` uploads its UVs
+and triangles (2 T + 3 T words) before that picture. So each shot has its meshes
+as fine as they show: the X-wing has 480 to 1,000 triangles, the destroyer another
+hull per distance. All sets have the same sizes, `even_out()` pads them. `F_POSE`
+then holds the set's number, so such a scene cannot have an object that changes
+its shape.
+
+**Texels nested by outline** (`scene.nested`, `destroyer`). Lit texels are packed by
+the triangles' outlines instead of their boxes, neighbours on a texture sharing
+theirs. For the hull's long, slanted triangles that is 0.84 MB instead of 2.23,
+which would not fit 4 MiB beside three pages.
+
+**640 columns** (`WIDE`). A column no longer fits a byte: the stream sends a base
+for the columns and the row in words of their own (`LOOP+18`, `+42`, `+66`, `+70`).
+The transmit ring is 1,024 words. Screen X is rounded to whole pixels. Every
+drawn pixel takes a unit on the SSI link, about 2 us each. That is roughly 70 of
+the DSP's 98 ms (`hoth_hires`) and an estimate from the unit count, so at this size
+the link sets the limit, not the geometry. It suits slow scenes whose detail counts.
+
+#### The endless chase (`LIVE`)
+
+Nothing of it is recorded. The way through the field is a B-spline, whose control
+points come from five kinds of manoeuvres in random order, size and direction.
+Everything else follows from it: the X-wing banks into its turns and sometimes
+rolls, the TIE flies the same way .6 to 1.9 s (29 to 99 m) later and shoots along it,
+the rocks get places off that way. About every six seconds one is put exactly where the
+X-wing would be, had it not turned: that is what it dodges. Eight kinds of shots,
+each with random place, drift and length, follow each other in random order. The first random number
+is the time of the start; `LIVE_SEED=n` repeats a flight.
+
+- **Whole numbers, twice.** `chase_model.py` is the model in 32-bit integers and
+  `chase.s` the same line by line, so its pictures can be compared bit by bit with
+  what the 68030 makes. The Python side flies 10 hours in half a minute on eight
+  cores, which is how the rules were tested.
+- **The TIE's distance** changes all the time: a mean per shot, random within the
+  shot's range (42 m from the side to 73 m from behind the TIE, on average), and a sine about it
+  with a period of 7 to 10 s. So it lies between two steps, and the spline's and the
+  roll's tables have 52 rows a step (29 KB); whole steps would make it jerk. In two of the
+  eight shots the camera hangs on the TIE, and it is the X-wing that comes and goes.
+  It aims at where the X-wing will be when the bolt is there.
+- **Light** changes all the time, as ships and rocks turn, so texels stay
+  indexed: a level per triangle and picture picks one of 16 colour tables. A ship's
+  normals are merged to 200 (X-wing) and 70 (TIE), a dot product each. A rock has a
+  ready row of levels for each of 1,024 directions of the sun (an octahedron's map).
+- **Rocks are recycled only unseen**, and keep their mesh as long as they live, so
+  none changes its shape, appears or vanishes. New ones grow out of the dark between
+  300 and 235 m.
+- **The camera moves but never turns within a shot**, so the sky can be painted.
+- **Composed one picture ahead.** `live_ahead` makes the next picture's record right
+  after the PICTURE command, while the DSP works and the 68030 would only wait. Of
+  its 9.6 ms part is therefore free.
+
+What the DSP does differently, all under `IF LIVE`:
+
+| | Film | `LIVE` |
+|---|---|---|
+| FRAME, per object | 12 matrix words, vertices | number of vertices, then the same; bit 23 set: out of sight, nothing follows and all its vertices are rejected |
+| After PICTURE | nothing | two words per strip of four rows: columns 0 to 191 as 24 bits, then nine bits, of which the upper eight count |
+
+Nobody can know beforehand what a picture will cover, so the DSP reads those cells
+off its free mask while the transmit ring drains. The host stores them as the
+picture's `F_CELLS`. There is no mask of hidden cells.
+
+`F_FRONT` has another format too: a point is its place in the page and its colour.
+
+**Checked** over 9.6 hours of flight in the model: no rock touches a ship, none
+appears in view, all numbers keep their ranges. In 0.07 % of the pictures the near
+plane cuts a rock. Pictures dumped in Hatari equal the
+model's in every pixel: 1,500 from three flights and 400 across the point where
+the distance flown exceeds 31 bits, after 4.8 days (`LIVE_LATE=20484`). In a
+recording of five minutes 4,879 of 5,007 pictures stay exactly three blanks, 16.65 a second.
+
+**How busy the three are** (emulator; the link's share is an estimate from its units
+at 2 us each). `chase`: DSP 33 to 40 ms and 68030 about 40 ms a picture, SSI link
+about a quarter of it. `destroyer`: 101 and 106 ms, link about three quarters. The two processors are
+well balanced. What still blocks both is the hand-over of the vertices through
+the host port, 5 to 13 ms.
+
+#### Limits and checks
+
+**Limits**, checked by `Scene.check()` and `write()`: 3 T + 4 V words below X:$3EA9
+from X:$0800 (`WIDE`: $0C00), at most 1,999 triangles at 312 rows, and depth within
+2,048 buckets of 48 (`chase`: 16, up to 330 m). The near plane is at 500 units; a film
+puts a hidden object 30,000 behind the camera. The DSP program ends at P:$06EA,
+`WIDE` P:$070A, `LIVE` P:$0720, of $07A9.
+
+**Checked:** 200 pictures of `hoth`, 60 of `hoth_hires` and 100 of `destroyer`, dumped in
+Hatari, equal the DSP program's pictures in the simulator rig in every pixel, and
+those draw no pixel twice. The rig's pictures of all films were also looked at.
+In recordings of the paced programs 198 of 199 changes of `hoth` come exactly every
+fourth blank. The two at 640 columns hold six blanks, except for about four
+pictures after each cut, which take ten to twelve.
+
+**A finer walker does not pay** at 640x312. The game's next finer model, collapsed
+to 1,302, 1,495 and 1,750 triangles (`WHITEOUT_DETAIL`), takes the DSP 124 to 143 ms
+instead of 107. Side by side the difference is small, and gaps show at the leg
+joints. The larger leg texture shows more and costs nothing.
+
 ## 2. Current measured baseline
+
+**Films (2026-12-24), section 1.6.** On the release's renderer, Hatari only:
+two walkers at 256x176 **67.9 ms / 14.7 FPS**, one at 640x312 **113.8 ms / 8.8
+FPS**, a Star Destroyer at 640x256 **106.3 ms / 9.4 FPS**, the endless asteroid chase
+at 256x136 **40.1 ms / 24.9 FPS**, all unpaced.
 
 **Release (2026-12-23), section 1.5.** The PS1 demo at 256x240, 330 steps on
 Hatari `862b3eb6…`: **93.9 ms / 10.65 FPS** with music, **93.2 ms / 10.73 FPS**

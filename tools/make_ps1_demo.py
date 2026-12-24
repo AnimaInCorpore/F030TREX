@@ -212,6 +212,7 @@ class Blob:
             self.b.append(0)
         self.eq.append((name, len(self.b)))
         mask = {"L": 0xFFFFFFFF, "H": 0xFFFF, "B": 0xFF}[fmt]
+        assert all(-mask // 2 - 1 <= v <= mask for v in values), name
         self.b += struct.pack(">%d%s" % (len(values), fmt), *[v & mask for v in values])
 
     def write(self, binary, include, extra=()):

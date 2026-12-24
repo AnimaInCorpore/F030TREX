@@ -13,35 +13,60 @@
 ;                  PS1_SERIAL, PS1_STREAM=n  see draw
 ;                  PS1_TRACE     without PS1_BENCH: log step, time, camera and
 ;                                pad of every picture, written at the end
+;                  SCENE         a scene of tools/make_scene_demo.py instead of the
+;                                T-Rex: ready poses in a loop, a fixed camera, a
+;                                backdrop with shadows, no music (section 1.6)
+;                  LIVE_SEED=n   a live scene's first random number, for tests;
+;                  LIVE_LATE=n   and a start n x 336 steps later
 ; =============================================================================
 
 	include	"src/gemdos.s"
 	include	"src/xbios.s"
+	ifd	SCENE
+	include	"scene.i"			; sizes, too
+	include	"scene_dsp.i"
+	else
 	include	"ps1_data.i"
 	include	"ps1_dsp.i"
+	endc
 
 	xref	ssi_dma_claim
 	xref	ssi_dma_release
 
+	ifnd	SCENE
 WIDTH		equ	256
 HEIGHT		equ	240
+	endc
+WIDE		equ	WIDTH/512		; 1: columns do not fit a byte
 LINE_BYTES	equ	WIDTH*2
 PAGE_BYTES	equ	LINE_BYTES*(HEIGHT+16)	; 16 spare rows: a damaged stream
 						; cannot write past them
 PAGES		equ	3
-BANDS		equ	30
+	ifd	SCENE
+BANDS		equ	1			; not used: F_CELLS says what is covered
+STREAM_BYTES	equ	64*1024*(1+WIDE)
+	else
+BANDS		equ	HEIGHT/8
 STREAM_BYTES	equ	256*1024		; two of them
+	endc
 CLUT_BYTES	equ	128*512
+	ifnd	SCENE
 VERTICES	equ	1376
 TRIANGLES	equ	2724
+DIRECT		equ	0
+SETS		equ	1
+LIVE		equ	0
+	endc
 HOLES		equ	64			; see-through triangles; there are 53
 DSP_COVER	equ	$0040			; table addresses in ps1_dsp.asm
 DSP_XGRAD	equ	$00ff
 DSP_XINV	equ	$0500
-DSP_XUV		equ	$12e0
+	ifnd	SCENE
 DSP_YTRI	equ	$11fa
+DSP_XUV		equ	$12e0
 DSP_YNORM	equ	DSP_YTRI+3*TRIANGLES
 DSP_XPROJ	equ	$2a7c
+	endc
 TOS_LOADER	equ	$3ea9			; X address of TOS's DSP loader
 TOS_LOADER_WORDS equ	$7f41-$7ea9
 
@@ -51,6 +76,13 @@ HZ200		equ	$4ba
 DELAY_MAX	equ	60*256			; 300 ms, in 1/256 ticks as due
 DELAY_SPARE	equ	2*256			; time to spare that is kept
 DELAY_PICTURES	equ	16			; looked at before the delay shrinks
+
+	ifd	SCENE
+KEEP_STEPS	set	1			; each picture's step number
+	endc
+	ifd	PS1_TRACE
+KEEP_STEPS	set	1
+	endc
 
 ; Pad bits of the original's input word
 P_L2		equ	0
@@ -98,8 +130,10 @@ start
 	tst.l	d0
 	bne	.refuse
 	bsr	make_buffers
+	ifnd	SCENE
 	bsr	make_cluts
 	bsr	make_poses
+	endc
 	bsr	make_triangle_table
 	; Dsp_ExecBoot from the supervisor may never come back on TOS 4.04
 	; (F030Arcade PORTING.md), so boot the DSP in user mode.
@@ -192,6 +226,10 @@ check_machine
 	lea	text_monitor,a0
 	tst.w	d0				; 0 = ST monochrome
 	beq.s	.bad
+	if	WIDE
+	cmpi.w	#2,d0				; VGA cannot fetch 640 of these
+	beq.s	.bad
+	endc
 	moveq	#0,d0
 	rts
 .bad	moveq	#1,d0
@@ -227,6 +265,7 @@ make_buffers
 	dbra	d1,.bands
 	rts
 
+	ifnd	SCENE
 ; 128 banks (4 tints * 32 levels) of 256 screen words for each texture page
 make_cluts
 	lea	clut_memory,a3
@@ -348,6 +387,7 @@ make_triangle_table
 	move.l	d2,(a1)+
 	dbra	d7,.next
 	rts
+	endc
 
 ; Claim and boot the DSP, in user mode.  d0 = 0, else another program has it.
 dsp_boot
@@ -459,7 +499,7 @@ run
 frame	bsr	next_page
 	move.l	build_stream,draw_stream
 	move.l	built_time,drawn_time
-	ifd	PS1_TRACE
+	ifd	KEEP_STEPS
 	move.w	built_step,drawn_step
 	endc
 	sf	prepared
@@ -470,6 +510,11 @@ frame	bsr	next_page
 	bsr	clear_page
 	STAMP	2
 	bsr	draw
+	ifd	SCENE
+	if	POINTS
+	bsr	front_points
+	endc
+	endc
 	STAMP	4
 	tst.b	prepared
 	bne.s	.next_ready
@@ -545,7 +590,7 @@ prepare
 	move.l	d0,built_time
 .stepped
 	endc
-	ifd	PS1_TRACE
+	ifd	KEEP_STEPS
 	move.w	step,built_step
 	endc
 	STAMP	0
@@ -557,7 +602,11 @@ prepare
 	move.l	music_place,d0			; the DSP is busy now
 	bmi.s	.silent
 	bsr	music_fill_from
-.silent	STAMP	3
+.silent
+	if	LIVE
+	bsr	live_ahead			; the next one's model, meanwhile
+	endc
+	STAMP	3
 	rts
 
 step_is_due				; N = not yet
@@ -566,6 +615,9 @@ step_is_due				; N = not yet
 	sub.l	due,d0
 	rts
 
+	ifd	SCENE
+	include	"scene.s"
+	else
 ; -----------------------------------------------------------------------------
 ; Motion: thirteen control channels through FIR filters, as sub_80127368.
 ; Channels 0..3 (the gait) come from the pose table.
@@ -1012,6 +1064,7 @@ send_frame
 	SENDABLE
 	move.l	d5,HOST_DATA(a5)
 	rts
+	endc
 
 ; -----------------------------------------------------------------------------
 ; Pages.  Three of them, so that drawing never waits for the display.
@@ -1029,6 +1082,7 @@ next_page
 
 ; Black out what the page's last picture covered: 8-row bands, each with the
 ; first and last pixel (<<12) its triangles reached.
+	ifnd	SCENE				; which has backdrops: scene.s
 clear_page
 	move.l	draw_base,a0
 	move.l	draw_bands,a1
@@ -1071,16 +1125,21 @@ clear_page
 .empty	lea	LINE_BYTES*8(a0),a0
 	dbra	d7,.band
 	rts
+	endc
 
 ; Wait for the DSP, whose last word follows the last span.
 read_bands
 	tst.b	bands_read
 	bne.s	.have
+	if	LIVE
+	bsr	read_cells
+	else
 	move.l	bands_of+PAGES*4,a0
 	moveq	#BANDS*2-1,d1
 .band	READABLE
 	move.l	HOST_DATA(a5),(a0)+
 	dbra	d1,.band
+	endc
 	bra	record_stop
 .have	sf	bands_read
 	rts
@@ -1234,16 +1293,33 @@ record_stop
 ; a5 texture   a6 .pixels   d2 row length   d5 CLUTs of the page
 ; d7 last safe start of a span
 ; -----------------------------------------------------------------------------
+	if	DIRECT				; texels are screen words, lit already
+PIXEL	macro
+	move.w	(a1)+,d3
+	move.w	(a5,d3.l*2),(a2)+
+	endm
+PIXEL_BYTES	equ	6
+SHORT	equ	24
+	else
 PIXEL	macro
 	move.w	(a1)+,d3
 	move.b	(a5,d3.l),d4
 	move.w	(a4,d4.l*2),(a2)+
 	endm
+PIXEL_BYTES	equ	10
 SHORT	equ	12
-C_BANK	equ	138			; as in ps1_dsp.asm
-C_ROW	equ	152
-C_TRI	equ	168
-C_LONG	equ	172
+	endc
+LOOP	equ	SHORT*PIXEL_BYTES		; as in ps1_dsp.asm
+C_BANK	equ	LOOP+18
+	if	WIDE
+C_ROW	equ	LOOP+42
+C_TRI	equ	LOOP+66
+C_LONG	equ	LOOP+70
+	else
+C_ROW	equ	LOOP+32
+C_TRI	equ	LOOP+48
+C_LONG	equ	LOOP+52
+	endc
 
 draw
 	ifd	PS1_SERIAL			; experiment: the CPU's own time
@@ -1259,7 +1335,11 @@ draw
 	movec	cacr,d0
 	move.l	d0,old_cache
 	bsr	cache_off
+	if	SETS-1
+	move.l	draw_table,a0
+	else
 	lea	triangle_table,a0
+	endc
 	move.l	draw_stream,a1
 	addq.l	#2,a1				; padding unit
 	lea	.pixels(pc),a6
@@ -1289,6 +1369,23 @@ draw
 	lea	(a3,d1.l*2),a2
 	add.l	d2,a3
 	jmp	(a6,d0.w)
+	if	WIDE
+.h_bank	sub.l	d2,a3				; C_BASE: spans count from another
+	suba.w	col_base,a3			; column now
+	move.w	(a1)+,d1
+	add.w	d1,d1
+	move.w	d1,col_base
+	adda.w	d1,a3
+	moveq	#0,d1
+	bra.s	.ready
+.h_row	move.w	(a1)+,d1
+	mulu.w	#LINE_BYTES,d1
+	move.l	draw_base,a3
+	add.l	d1,a3
+	adda.w	col_base,a3
+	moveq	#0,d1
+	bra.s	.ready
+	else
 .h_bank	sub.l	d2,a3
 	lsl.l	#8,d1
 	add.l	d1,d1
@@ -1301,6 +1398,7 @@ draw
 	lea	(a3,d1.l*2),a3
 	moveq	#0,d1
 	bra.s	.ready
+	endc
 .h_tri	dc.w	$6000			; bra.w, whatever the optimizer thinks
 	dc.w	.triangle-*
 .h_long	move.w	(a1)+,d6
@@ -1318,7 +1416,7 @@ draw
 .entry	dc.w	0				; 9..12 pixels are left
 .k	set	1
 	rept	SHORT
-	dc.w	(SHORT-.k)*10
+	dc.w	(SHORT-.k)*PIXEL_BYTES
 .k	set	.k+1
 	endr
 	; "stream codes do not fit the loop" if one of these is not 0 long
@@ -1333,6 +1431,41 @@ draw
 
 .triangle
 	move.w	(a1)+,d6			; number * 8
+	ifd	SCENE
+	bmi	.end
+	moveq	#0,d1
+	move.w	(a1)+,d1			; Y, or Y<<8
+	move.l	draw_base,a3
+	if	DIRECT
+	move.l	4(a0,d6.w),a5
+	else
+	movem.l	(a0,d6.w),d5/a5
+	endc
+	if	WIDE
+	mulu.w	#LINE_BYTES,d1
+	add.l	d1,a3
+	move.w	(a1)+,d1
+	add.w	d1,d1
+	move.w	d1,col_base
+	adda.w	d1,a3
+	else
+	lea	(a3,d1.l*2),a3
+	endc
+	if	LEVELS
+	moveq	#0,d1
+	move.l	draw_levels,a4
+	lsr.w	#3,d6
+	move.b	(a4,d6.w),d1
+	lsl.w	#8,d1
+	add.l	d1,d1
+	add.l	d1,d5
+	endc
+	if	DIRECT=0
+	move.l	d5,a4
+	endc
+	moveq	#0,d1
+	bra	.span
+	else
 	bmi.s	.done
 	move.w	(a1)+,d1			; Y<<8 | bank
 	movem.l	(a0,d6.w),d5/a5
@@ -1432,6 +1565,7 @@ draw
 .hole_long
 	move.w	(a1)+,d6
 	bra.s	.hole_row
+	endc
 .end	move.l	(sp)+,a5
 	bra	cache_on
 
@@ -1448,7 +1582,7 @@ stream_limit
 	lsl.w	#8,d1
 	move.b	$ffff890d.w,d1
 	andi.w	#$fff0,d1
-	sub.l	#2*(256+8),d1
+	sub.l	#2*(WIDTH+8),d1
 	move.l	d1,d7
 	cmp.l	a1,d7
 	blo.s	.look
@@ -1503,24 +1637,38 @@ video_open
 	bsr	video_base
 	cmpi.w	#2,monitor
 	beq.s	.vga
+	if	WIDE
+	; RGB/TV, 50 Hz interlaced, 32 MHz / 2 per pixel (TOS's own values)
+	move.l	#$01fe0199,$ffff8282.w
+	move.l	#$00500071,$ffff8286.w
+	move.l	#$012201b2,$ffff828a.w
+	move.l	#$0270020e-(400-HEIGHT)/2,$ffff82a2.w
+	move.l	#$007e007e+(400-HEIGHT)/2*$10001,$ffff82a6.w
+	move.l	#$020e026b-(((400-HEIGHT)/2)<<16),$ffff82aa.w
+	move.w	#$200,$ffff820a.w
+	move.w	#$181,$ffff82c0.w
+	moveq	#6,d0
+	bra.s	.common
+	else
 	; RGB/TV, 50 Hz, 25.175 MHz / 4 per pixel; lines $4f..$22f
 	move.l	#$00c70076,$ffff8282.w
 	move.l	#$003f001e,$ffff8286.w
 	move.l	#$007600ab,$ffff828a.w
-	move.l	#$0271022f,$ffff82a2.w
-	move.l	#$004f004f,$ffff82a6.w
-	move.l	#$022f026b,$ffff82aa.w
+	move.l	#$0271022f-(240-HEIGHT),$ffff82a2.w
+	move.l	#$004f004f+(240-HEIGHT)*$10001,$ffff82a6.w
+	move.l	#$022f026b-((240-HEIGHT)<<16),$ffff82aa.w
 	move.w	#$200,$ffff820a.w
 	move.w	#$185,$ffff82c0.w
 	moveq	#0,d0
 	bra.s	.common
+	endc
 .vga	; 60 Hz, 32 MHz / 2 per pixel, every line shown twice
 	move.l	#$00fc00a9,$ffff8282.w
 	move.l	#$002502f3,$ffff8286.w
 	move.l	#$00a800c0,$ffff828a.w
-	move.l	#$041903ff,$ffff82a2.w
-	move.l	#$003f003f,$ffff82a6.w
-	move.l	#$03ff0415,$ffff82aa.w
+	move.l	#$041903ff-(240-HEIGHT)*2,$ffff82a2.w
+	move.l	#$003f003f+(240-HEIGHT)*$20002,$ffff82a6.w
+	move.l	#$03ff0415-(((240-HEIGHT)*2)<<16),$ffff82aa.w
 	move.w	#$200,$ffff820a.w
 	move.w	#$182,$ffff82c0.w
 	moveq	#5,d0
@@ -1559,6 +1707,7 @@ video_base				; d0 = address; the low byte goes last
 	move.b	d0,$ffff820d.w
 	rts
 
+	ifnd	SCENE
 ; -----------------------------------------------------------------------------
 ; Music: the original's sequence, rendered by tools/ps1ref, from a file beside
 ; the program.  Without the file the demo is silent.
@@ -1770,6 +1919,7 @@ music_fill_from				; d0 = playback's place in the ring
 .gone	moveq	#0,d0
 	rts
 
+	endc
 ; -----------------------------------------------------------------------------
 ; Keyboard: TOS hands every raw scan code to the vector below KBDVECS
 ; -----------------------------------------------------------------------------
@@ -1928,21 +2078,27 @@ trace_frame
 	move.l	HZ200.w,(a0)+
 	addq.l	#4,a0				; flip fills in the blank
 	move.w	drawn_step,(a0)+
+	ifd	SCENE
+	lea	14(a0),a0
+	else
 	move.l	angle_x,(a0)+
 	move.w	pos_x+2,(a0)+
 	move.w	pos_y+2,(a0)+
 	move.l	pos_z,(a0)+
 	bsr	read_pad_again
 	move.w	d0,(a0)+
+	endc
 	move.l	a0,trace_ptr
 	rts
 .full	st	quit
 	rts
+	ifnd	SCENE
 read_pad_again
 	move.l	a0,-(sp)
 	bsr	read_pad
 	move.l	(sp)+,a0
 	rts
+	endc
 trace_write
 	clr.w	-(sp)
 	pea	name_trace
@@ -1972,6 +2128,10 @@ name_trace	dc.b	"TRACE.BIN",0
 	bss
 trace_table	ds.b	TRACES*24
 trace_flip	ds.l	1
+	text
+	endc
+	ifd	KEEP_STEPS
+	bss
 built_step	ds.w	1
 drawn_step	ds.w	1
 	text
@@ -1980,9 +2140,17 @@ drawn_step	ds.w	1
 ; -----------------------------------------------------------------------------
 	data
 	cnop	0,4
+	ifd	SCENE
+data		incbin	"scene.bin"
+	else
 data		incbin	"ps1_data.bin"
+	endc
 	cnop	0,4
+	ifd	SCENE
+dsp_image	incbin	"scene_dsp.bin"
+	else
 dsp_image	incbin	"ps1_dsp.bin"
+	endc
 	cnop	0,4
 
 ; The program's upper part first: its address is the same RAM in Y memory.
@@ -1995,12 +2163,19 @@ dsp_loads_tables
 	dc.l	1,DSP_XGRAD,1025,data+PD_GRAD
 	dc.l	1,DSP_XUV,TRIANGLES*2,data+PD_UV
 	dc.l	2,DSP_YTRI,TRIANGLES*3,data+PD_TRI
+	ifnd	SCENE
 	dc.l	2,DSP_YNORM,3610,data+PD_NORMAL
+	endc
 	dc.l	1,DSP_COVER,97,data+PD_COVERX
 	dc.l	2,DSP_COVER,97,data+PD_COVERY
+	ifnd	SCENE
 	dc.l	1,DSP_XPROJ,VERTICES*4,stream_memory	; all 0 so far
+	endc
 	dc.l	0
 
+	ifd	SCENE
+last_blank	dc.l	-1
+	else
 targets
 	dc.l	PD_T4_FIRST,PD_T4_COUNT,data+PD_TARGET4
 	dc.l	PD_T5_FIRST,PD_T5_COUNT,data+PD_TARGET5
@@ -2024,8 +2199,13 @@ key_map		dc.b	$48,P_UP,$50,P_DOWN,$4b,P_LEFT,$4d,P_RIGHT
 zero_texel	dc.b	0
 full_texel	dc.b	-1
 name_music	dc.b	"TREX.SND",0
+	endc
 text_machine	dc.b	"This demo needs an Atari Falcon030.",13,10,0
+	if	WIDE
+text_monitor	dc.b	"This demo needs an RGB or TV monitor.",13,10,0
+	else
 text_monitor	dc.b	"This demo needs a colour monitor.",13,10,0
+	endc
 text_locked	dc.b	"The DSP is in use by another program.",13,10,0
 text_dsp	dc.b	"The DSP did not start.",13,10,0
 text_dma	dc.b	"The sound DMA is in use or has no route from the DSP.",13,10,0
@@ -2093,12 +2273,14 @@ old_sync	ds.w	1
 monitor		ds.w	1
 page		ds.w	1
 step		ds.w	1
+	ifnd	SCENE
 jaw_index	ds.w	1
 controls	ds.w	13
 active		ds.w	9			; steps until a ring is all zero
 history		ds.w	9*24
 rotation	ds.w	9
 camera		ds.w	9
+	endc
 old_shift	ds.b	1
 auto_play	ds.b	1
 quit		ds.b	1
@@ -2113,12 +2295,14 @@ music_key	ds.b	1
 keys		ds.b	128
 	cnop	0,4
 page_bands	ds.l	(PAGES+1)*BANDS*2
-triangle_table	ds.l	TRIANGLES*2
+triangle_table	ds.l	TRIANGLES*2*SETS
+	ifnd	SCENE
 pose_work	ds.w	VERTICES*3
 	cnop	0,4
 clut_memory	ds.b	6*CLUT_BYTES
 pose_memory	ds.l	PD_POSES*VERTICES*2
 music_ring	ds.b	MUSIC_RING
 music_file	ds.b	MUSIC_BLOCK
+	endc
 stream_memory	ds.b	2*STREAM_BYTES+16
 page_memory	ds.b	PAGES*PAGE_BYTES+256

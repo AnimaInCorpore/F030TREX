@@ -27,13 +27,16 @@
 ;   5 PICTURE      the span stream over SSI, then
 ;                                -> 60 words, first and last pixel << 12 that
 ;                                   was drawn in each band of eight rows
+;                                   (LIVE: per four rows a word for the columns
+;                                   0-191 and one for the rest, a bit per eight
+;                                   pixels if any of the 8 x 4 was drawn)
 ;   6 READX addr,count           -> count words
 ;
 ; A packed XYZ triple is two words: x<<8 | y>>8 & $ff, z<<8 | y & $ff.
 ;
 ; Span stream, 16-bit units over SSI; the first one of a frame is padding.
-;   code | x      a span of the next row; code = (12-n)*10 for n = 1..12
-;                 pixels, or C_LONG with n in a unit of its own; then one
+;   code | x      a span of the next row; code = (SHORT-n)*PIXEL for n =
+;                 1..SHORT pixels, or C_LONG with n in a unit of its own; then one
 ;                 V<<8 | U per pixel
 ;   C_BANK | b    tint<<5 | level of the spans from here on
 ;   C_ROW | y     the next span's row, where rows were skipped or a row has
@@ -47,25 +50,49 @@
 ; frame, so that the last real one has left the DMA FIFO.
 ; -----------------------------------------------------------------------------
 	include	'ioequ.inc'
+	include	'model.inc'		; SCENE, N_VERT, N_TRI, SCREEN_H, CENTRE_Y,
+					; SCREEN_W; N_OBJ if it is a scene
 
-N_VERT		equ	1376
-N_TRI		equ	2724
-N_NORM		equ	3610
-SCREEN_W	equ	256
-SCREEN_H	equ	240
+WIDE		equ	SCREEN_W/512		; 1: columns do not fit a byte
+	IF	SCENE
+BANDS		equ	1			; the host knows what is covered
+	ELSE
+BANDS		equ	SCREEN_H/8
+	ENDIF
+	IF	DIRECT				; ps1_demo.s's drawing loop: bytes of code per
+PIXEL		equ	6			; pixel, and pixels in it
+SHORT		equ	24
+	ELSE
+PIXEL		equ	10
+SHORT		equ	12
+	ENDIF
+LOOP		equ	SHORT*PIXEL
+	IF	WIDE
+SCREEN_H0	equ	SCREEN_H		; rows the mask has room for
+	ELSE
+SCREEN_H0	equ	240
+	ENDIF
 FLUSH		equ	32
 OVER		equ	18
-RING		equ	512		; transmit ring, and what stays in it
+RING		equ	512+512*WIDE	; transmit ring, and what stays in it
 MARGIN		equ	64		; until the next look at it
 HEADS		equ	2048		; depth buckets, more than the model is deep
-COLS		equ	11		; words of 24 pixels in a row
+COLS		equ	(SCREEN_W+23)/24	; words of 24 pixels in a row
 PIECE		equ	28		; rows the quick way does at a time
 SOME		equ	11		; rows booked at a time if BOOK is not enough
 BOOK		equ	356		; and most units it books at a time
-C_BANK		equ	138
-C_ROW		equ	152
-C_TRI		equ	168
-C_LONG		equ	172
+	IF	WIDE
+C_BASE		equ	LOOP+18
+C_ROW		equ	LOOP+42
+C_TRI		equ	LOOP+66
+C_LONG		equ	LOOP+70
+C_BANK		equ	C_BASE			; never sent
+	ELSE
+C_BANK		equ	LOOP+18
+C_ROW		equ	LOOP+32
+C_TRI		equ	LOOP+48
+C_LONG		equ	LOOP+52
+	ENDIF
 
 ; ---- X memory ($0-$FF is on chip) -------------------------------------------
 tabs		equ	$0040		; 48 masks: pixels from a column on; X for
@@ -78,19 +105,23 @@ lv		equ	$00da		; L, PIECE+1: columns : those still free
 tv		equ	$00f8		; the vertex being transformed
 xgrad		equ	$00ff		; 2^22/d - 1, d = 0..1024, d = 8*cross
 xinv		equ	$0500		; 2^23/n, n = 0..255
-xring		equ	$0600		; transmit ring, modulo: a 512-word boundary
-xnode		equ	$0800		; per triangle that is a survivor: address of
+xring		equ	$0600+$200*WIDE	; transmit ring, modulo: a boundary of its size
+xnode		equ	$0800+$400*WIDE	; per triangle that is a survivor: address of
 					; the next one's
-xbands		equ	xnode+N_TRI	; 30 * (xmin,xmax), pixels<<12
-xuv		equ	xbands+60	; U0<<16|U1<<8|U2, V0<<16|V1<<8|V2
-xproj		equ	$2a7c		; x<<12, y<<12, H/(2z), z; bit 23 = reject
+xbands		equ	xnode+N_TRI	; BANDS * (xmin,xmax), pixels<<12
+xuv		equ	xbands+2*BANDS	; U0<<16|U1<<8|U2, V0<<16|V1<<8|V2
+	IF	SCENE
+xproj		equ	xuv+2*N_TRI	; x<<12, y<<12, H/(2z), z; bit 23 = reject
+	ELSE
+xproj		equ	$2a7c		; the same
+	ENDIF
 					; -- between pictures: the morph's offsets
 ; ---- Y memory ($0-$FF is on chip) -------------------------------------------
 mask		equ	$07aa		; COLS words per row, bit 23 = left pixel,
 					; 1 = still free
 heads		equ	$0800		; last survivor per bucket, before mask is
 					; needed; modulo: a 2048-word boundary
-ytri		equ	$11fa		; 3 words per triangle, see make_ps1_demo.py
+ytri		equ	mask+SCREEN_H0*COLS	; 3 words per triangle, see make_ps1_demo.py
 ynorm		equ	ytri+N_TRI*3	; 3 signed bytes in one word
 
 WAITTX	macro
@@ -131,7 +162,7 @@ kff00		dc	$00ff00
 kbias		dc	$000080
 kotz		dc	341*512
 kbank		dc	$007f00
-khdrn		dc	-10*32768
+khdrn		dc	-PIXEL*32768
 kv		dc	$ff0000
 k24th		dc	349526		; 2^23/24, rounded up
 kdiff		dc	tabe-tabs
@@ -309,6 +340,26 @@ cmd_frame
 	move	#>over_frame,r0
 	jsr	<overlay
 	move	#matrix,r4
+	IF	SCENE			; per object: matrix, vertices, poses
+	move	#>xproj+3,r1
+	move	#>tv,r0
+	move	#11,m4
+	move	#>-2,n0
+	move	#7,n1
+	do	#N_OBJ,object_end
+	IF	LIVE			; first its vertices; bit 23: it is out of
+	GETW	x0			; sight, nothing else follows
+	jset	#23,x0,object_hidden
+	ENDIF
+	do	#12,frame_matrix
+	jclr	#m_hrdf,x:<<m_hsr,*
+	movep	x:<<m_hrx,y:(r4)+
+frame_matrix
+	IF	LIVE==0
+	GETW	x0
+	ENDIF
+	do	x0,vertex_end
+	ELSE
 	do	#12,frame_matrix
 	jclr	#m_hrdf,x:<<m_hsr,*
 	movep	x:<<m_hrx,y:(r4)+
@@ -323,6 +374,22 @@ frame_lights
 	move	#matrix,r4
 	move	#11,m4
 	move	#>-2,n0
+	ENDIF
+	IF	SCENE
+	jclr	#m_hrdf,x:<<m_hsr,*
+	movep	x:<<m_hrx,x0		; x<<8 | y>>8 & $ff
+	tfr	x0,a	x:<kbytes,y0
+	and	y0,a	x:<k8,y1
+	mpy	x0,y1,b	x:<k16,y1	; B0 = high byte of y, << 16
+	move	a1,x:(r0)+
+	jclr	#m_hrdf,x:<<m_hsr,*
+	movep	x:<<m_hrx,x0		; z<<8 | y & $ff
+	tfr	x0,a
+	and	y0,a
+	mac	x0,y1,b	a1,x0
+	mac	-x0,y1,b
+	move	b0,x:(r0)+		; y<<8
+	ELSE
 	move	#4,n1
 	do	#N_VERT,vertex_end
 	jclr	#m_hrdf,x:<<m_hsr,*
@@ -341,6 +408,7 @@ frame_lights
 	move	b0,b			; y<<8
 	add	x1,b	x:(r1)+,x1
 	add	x1,a	b1,x:(r0)+
+	ENDIF
 	move	a1,x:(r0)+n0
 	move	x:(r0)+,x0	y:(r4)+,a
 	move			y:(r4)+,y0
@@ -376,6 +444,9 @@ frame_lights
 	cmpm	y0,b
 	jge	<vertex_reject
 	asl	a	b1,x1
+	IF	SCENE
+	rnd	a			; to the nearest row, not down
+	ENDIF
 	add	y1,a	x:<k12,y1
 	cmpm	y0,a	x:<k819,y0
 	jge	<vertex_reject
@@ -387,6 +458,22 @@ frame_lights
 vertex_last
 	move	b1,x:(r1)+n1
 vertex_end
+	IF	SCENE
+	IF	LIVE
+	jmp	<object_next
+object_hidden				; reject all its vertices
+	move	#$80,x1
+	move	(r1)-
+	move	#4,n1
+	rep	x0			; its lower 16 bits
+	move	x1,x:(r1)+n1
+	move	#7,n1
+	move	(r1)+
+object_next
+	ENDIF
+	nop
+object_end
+	ENDIF
 	move	#-1,m4
 	jmp	<main_loop
 vertex_reject
@@ -634,6 +721,11 @@ sorted
 	jgt	<tri_below
 	sub	x0,b	y:<bmin,x1
 	move	b1,y:<rows
+	IF	WIDE
+	move	#>255,x0		; as many as xinv knows
+	cmp	x0,b
+	jgt	<large
+	ENDIF
 	move	y:<bmax,a
 	sub	x1,a	x:<flags,y0
 	or	y0,a	x:<kwide,y0	; F_HOLE makes any triangle too wide
@@ -877,7 +969,7 @@ row_skip
 	move	(r2)+n2
 	jmp	<row_next
 row_long				; 13 to 24 pixels
-	mac	-x0,y1,a	#>(C_LONG-120)<<16,x0
+	mac	-x0,y1,a	#>(C_LONG-LOOP)<<16,x0
 	move	a0,a
 	add	x0,a	x:<k16,x0
 	mpy	x0,y1,b	a1,x:(r3)+
@@ -964,7 +1056,7 @@ part_end
 	move	y:<pk,r4
 	jmp	<part_skip
 part_long
-	mac	-x0,y1,a	#>(C_LONG-120)<<16,x0
+	mac	-x0,y1,a	#>(C_LONG-LOOP)<<16,x0
 	move	a0,a
 	add	x0,a	x:<k16,x0
 	mpy	x0,y1,b	a1,x:(r3)+
@@ -990,9 +1082,16 @@ newrow
 	jeq	<newtri
 	move	x:<k16,x1
 	mpy	x1,x0,a	#>C_ROW<<16,x0
+	IF	WIDE
+	move	x0,x:(r3)+
+	move	a0,x:(r3)+
+	move	l:<savx,x		; there are no banks
+	rts
+	ELSE
 	move	a0,a
 	or	x0,a	#>$7fff00,x0
 	and	x0,b	a1,x:(r3)+
+	ENDIF
 	move	x:<lastbank,a
 	move	b1,x0
 	cmp	x0,a
@@ -1009,6 +1108,14 @@ newtri
 	move	#>1024,y1
 	mpy	x1,y1,a	x:<k8,x1
 	move	a0,x:(r3)+		; number * 8
+	IF	WIDE
+	move	x:<k16,y1
+	mpy	x0,y1,a	x:<xoff,x0
+	move	a0,x:(r3)+		; Y
+	mpy	x0,y1,a	l:<savx,x
+	move	a0,x:(r3)+		; the column its spans count from
+	rts
+	ENDIF
 	mpy	x1,x0,b	x:<lastbank,x0
 	move	b0,a
 	or	x0,a	l:<savx,x
@@ -1021,9 +1128,21 @@ newtri
 ; =============================================================================
 ; ---- Start of the spans: everything is free ---------------------------------
 build
+	IF	SCENE
+	clr	a			; the host knows each triangle's colours
+	move	a,y:<c0+2
+	move	a,y:<c1+2
+	move	a,y:<c2+2
+	move	a,y:<tint
+	ENDIF
 	move	#>mask,r2
 	move	#>$ffffff,x0
+	IF	WIDE
+	move	#>SCREEN_H*COLS,x1	; too many for an immediate count
+	rep	x1
+	ELSE
 	rep	#SCREEN_H*COLS
+	ENDIF
 	move	x0,y:(r2)+
 	move	#>mask+COLS-1,r2	; the last word has 16 pixels
 	move	#COLS,n2
@@ -1033,7 +1152,7 @@ build
 	move	#>xbands,r0
 	move	#>$7fffff,x0
 	move	#>$800000,x1
-	do	#30,build_bands
+	do	#BANDS,build_bands
 	move	x0,x:(r0)+
 	move	x1,x:(r0)+
 build_bands
@@ -1132,9 +1251,17 @@ run_out
 	move	b0,b
 	add	x1,b	x:<sx,a
 	add	x0,a	x:<k16,y0
+	IF	WIDE
+	move	x:<xoff,x1
+	sub	x1,a	#>255,x0
+	jmi	<run_base
+	cmp	x0,a
+	jgt	<run_base
+run_based
+	ENDIF
 	move	a1,x1			; first pixel
 	clr	a	x:<runn,y1
-	move	#>120*65536,a0
+	move	#>LOOP*65536,a0
 	mac	x1,y0,a	x:<khdrn,x0
 	mac	x0,y1,a	b1,x1		; X1 = V
 	jmi	<run_long
@@ -1150,8 +1277,18 @@ run_uv
 	add	x0,b	a1,x:(r3)+
 run_pixels
 	rts
+	IF	WIDE
+run_base				; out of reach: count from here on
+	add	x1,a	#>C_BASE<<16,x0
+	move	a1,x:<xoff
+	move	a1,x1
+	mpy	x1,y0,a	x0,x:(r3)+
+	move	a0,x:(r3)+
+	clr	a
+	jmp	<run_based
+	ENDIF
 run_long
-	mac	-x0,y1,a	#>(C_LONG-120)<<16,x0
+	mac	-x0,y1,a	#>(C_LONG-LOOP)<<16,x0
 	move	a0,a
 	add	x0,a	x:<k16,x0
 	mpy	x0,y1,b	a1,x:(r3)+
@@ -1338,6 +1475,20 @@ chain_skip
 ; The level is taken at the middle of a span, which is itself a straight line
 ; per half.  It starts at the top corner -- or, with a level top edge, at that
 ; edge's middle.
+	IF	SCENE
+chain_upper
+	move	x:<pt,r4
+	move	x:<pb,r6
+	move	y:<invt,y0
+	move	(r4)+
+	jclr	#F_LEFT,x:<flags,chain_whole
+	move	x:<pm,r6
+	move	y:<inv1,y0
+chain_whole
+	move	#0,r1
+	move	#0,n1
+	move	(r6)+
+	ELSE
 chain_upper
 	move	x:<pt,r4
 	move	x:<pb,r6
@@ -1366,6 +1517,7 @@ chain_top
 	jclr	#F_LEFT,x:<flags,chain_edge
 	move	r5,r6
 	move	y:<inv1,y0
+	ENDIF
 
 ; U and V along the left edge from corner R4 to corner R6, Y0 = 2^23/rows.
 ; They start one pixel to the right and one row early: the span subtracts the
@@ -1392,6 +1544,15 @@ chain_edge
 ; The lower half: the level's step changes, and U and V turn with the edge if
 ; the middle corner is on the left.  Keeps R0, R1 and R2.
 chain_lower
+	IF	SCENE
+	jclr	#F_LEFT,x:<flags,chain_kept
+	move	x:<pm,r4
+	move	x:<pb,r6
+	move	y:<inv2,y0
+	move	(r4)+
+	move	(r6)+
+	jmp	<chain_edge
+	ELSE
 	move	x:<pb,r4
 	move	x:<pm,n0
 	move	y:(r4)+,b
@@ -1408,6 +1569,7 @@ chain_lower
 	jclr	#F_LEFT,x:<flags,chain_kept
 	move	x1,r6
 	jmp	<chain_edge
+	ENDIF
 chain_kept
 	rts
 
@@ -1418,9 +1580,13 @@ shade
 	move	#>-1,x0
 	move	x0,x:<lastbank
 	clr	a	x:<xoff,y0	; code of 12 pixels, and column 0
-	move	#>120*65536,a0
+	move	#>LOOP*65536,a0
+	IF	WIDE			; columns count from X:xoff
+	move	x:<kytri,x0
+	ELSE
 	move	x:<k16,y1
 	mac	y0,y1,a	x:<kytri,x0
+	ENDIF
 	move	a0,y:<hdrc
 	move	x:<ptri,a
 	sub	x0,a	x:<kthird,y0
@@ -1455,6 +1621,7 @@ shade_words
 	sub	x0,a	b,y:<dy01
 	move	a,y:<dy02
 
+	IF	SCENE==0
 	; Fog from the last corner: colour factor 0..12493.
 	move	x:(r4),x0
 	move	x:<kfogk,y0
@@ -1467,6 +1634,7 @@ shade_words
 	clr	a
 fog_ok
 	move	a1,y:<fog
+	ENDIF
 
 	; U and V per corner, half a texel added.
 	move	x:<kff00,y0
@@ -1478,6 +1646,7 @@ fog_ok
 	move	#c0+4,r0
 	jsr	<unpack
 
+	IF	SCENE==0
 	; Three lights per corner: G/2 into the level, G/4 and the key light's
 	; share summed for the tint.  A corner word holds the distance of its
 	; normal from 0.65 * the corner's address.
@@ -1546,6 +1715,7 @@ light_end
 	add	x1,b
 tint_done
 	move	b1,y:<tint
+	ENDIF
 
 	; The cross product, 8 per pixel*row, and from it dy/cross * 2^20.
 	move	y:<c0+1,y0
@@ -1734,6 +1904,16 @@ large
 	move	r6,x:<pb
 	clr	a
 	move	a,x:<booked
+	IF	WIDE
+	move	y:<bmin,a
+	tst	a	x:<k12,y1
+	jpl	<large_base
+	clr	a
+large_base
+	move	a1,x0
+	mpy	x0,y1,a
+	move	a1,x:<xoff
+	ENDIF
 	jclr	#F_HOLE,x:<flags,large_solid
 	jsr	<hole_bands
 large_solid
@@ -2108,11 +2288,12 @@ walk_top
 ; The extent of what was drawn in each band of eight rows, for the next time
 ; this page is cleared, and the end of the stream.
 build_done
+	IF	SCENE==0
 	move	#>mask,r2
-	move	#77,n2
+	move	#7*COLS,n2
 	move	#COLS,n0
 	move	#>xbands,r5
-	do	#30,extent_end
+	do	#BANDS,extent_end
 	move	#>0,x1
 	jsr	<ring_wait
 	move	#lv,r4
@@ -2179,6 +2360,7 @@ extent_none
 	move	(r5)+
 	move	(r5)+
 extent_end
+	ENDIF
 	move	#>FLUSH+8,x1
 	jsr	<ring_wait
 	move	#>C_TRI<<16,x0
@@ -2187,6 +2369,28 @@ extent_end
 	rep	#FLUSH+1
 	move	x0,x:(r3)+
 	bset	#14,x:<<m_crb
+	IF	LIVE			; while the rest goes out
+	move	#>mask,r2
+	move	#>xnode,r1
+	move	#COLS,n0
+	move	#3*COLS,n2
+	move	#>$7f7f7f,y1
+	do	#SCREEN_H/4,cells_end
+	clr	b
+	do	#8,cells_left
+	jsr	<cells_word
+	nop
+cells_left
+	move	b1,x:(r1)+
+	clr	b
+	do	#COLS-8,cells_right
+	jsr	<cells_word
+	nop
+cells_right
+	move	b1,x:(r1)+
+	move	(r2)+n2
+cells_end
+	ENDIF
 build_drain
 	move	r7,a
 	move	r3,x0
@@ -2196,18 +2400,51 @@ build_drain
 	move	#-1,m3
 	move	#-1,m7
 	WAITTX
+	IF	LIVE
+	move	#>xnode,r0
+	do	#SCREEN_H/2,build_sent
+	ELSE
 	move	#>xbands,r0
-	do	#60,build_sent
+	do	#2*BANDS,build_sent
+	ENDIF
 	jclr	#m_htde,x:<<m_hsr,*
 	movep	x:(r0)+,x:<<m_htx
 build_sent
+	IF	SCENE==0
 	move	#>xproj,r0		; no offsets yet for the next picture
 	clr	a
 	rep	#N_VERT*2
 	move	a,x:(r0)+
 	rep	#N_VERT*2
 	move	a,x:(r0)+
+	ENDIF
 	jmp	<main_loop
+
+	IF	LIVE
+; 24 x 4 pixels: three more bits at the right end of B
+cells_word
+	move	r2,r0
+	move	(r2)+
+	move	y:(r0)+n0,a
+	move	y:(r0)+n0,x0
+	and	x0,a	y:(r0)+n0,x0
+	and	x0,a	y:(r0)+n0,x0
+	and	x0,a
+	not	a			; 1 = drawn
+	move	a1,x0
+	and	y1,a
+	add	y1,a			; a byte's upper bit: any of the lower ones
+	or	x0,a
+	lsl	a
+	rol	b
+	rep	#8
+	lsl	a
+	rol	b
+	rep	#8
+	lsl	a
+	rol	b
+	rts
+	ENDIF
 
 ; Constants of the command at hand, from the list at P:(R0)
 overlay
@@ -2219,9 +2456,17 @@ overlay_end
 	rts
 over_frame
 	dc	500,32,$ffffc0,320
+	IF	WIDE
+	dc	2048			; 4096 / 2
+	ELSE
 	dc	819			; .4 * 4096 / 2
+	ENDIF
+	IF	SCENE
+	dc	4095-2048		; first column with its middle at or right of
+	ELSE				; an edge
 	dc	4095-1101		; first column at or right of an edge
-	dc	120,1024,64000,$ffff00
+	ENDIF
+	dc	CENTRE_Y,1024,64000,$ffff00
 over_picture
 	dc	RING-MARGIN,RING-1,RING-24,MARGIN
 	dc	ytri-3*xnode,SCREEN_W*4096,$fff000,12,24,tabs,tabe,COLS,mask,xinv

@@ -77,6 +77,40 @@ saved LOD4 package byte for byte. Hatari 2.6.1-devel replayed the rebuilt
 package for 2,700 VBLs and exited successfully. The recording shows the
 walker progressing through distinct leg poses.
 
+### Models of the films
+
+The films of [OPTIMIZATION.md 1.6](../OPTIMIZATION.md#16-films-on-the-same-renderer-2026-12-24)
+read these from the git-ignored `blender/swbf/`:
+
+- **`whiteout-film`, `whiteout-film-hi`:** the walkers. Run
+  `three-patrol/whiteout/falcon.py` in Blender on the walker scene, then
+  `blender_export_model.py` and `blender_export_falcon.py` on the result, the first with
+  `EXPORT_FOR_SCENE=1` (it lifts the old renderer's DSP limits). `WHITEOUT_OUT`
+  names the folder and `WHITEOUT_RATE` the pictures a second: 12.5 with
+  `WHITEOUT_SWAP=11.2` (from there on the finer walker plays the far one, which then
+  is alone in the picture), or 8.3333333 with `WHITEOUT_HIRES=1 WHITEOUT_SOLO=1`.
+- **`space/xwing_*`, `space/tiefighter_*`:** the ships in several sizes, 256x256
+  texels each, exactly symmetric. Blender makes them from `lodbench/export/xwing_mesh.obj` (the
+  2015 game's LOD4, its wings opened) and `lodbench/tiefighter/gap/best.obj`:
+
+  ```sh
+  blender -b --factory-startup --python-exit-code 1 --python tools/blender_film_ship.py -- blender/swbf/lodbench blender/swbf/space xwing 480 700 900 1000
+  blender -b --factory-startup --python-exit-code 1 --python tools/blender_film_ship.py -- blender/swbf/lodbench blender/swbf/space tiefighter 240 300
+  ```
+
+- **`space/`, rocks:** `asteroid_small_01_mesh` and `asteroid_large_01_mesh` of the 2015
+  game with their `T_Asteroid_*_RGBA` textures. R and G hold the relief and A the
+  cavities, so the film script makes the colour.
+- **`space/`, Star Destroyer:** `stardestroyer_01_scale80_lod3_mesh` and
+  `stardestroyer_01_scale_80_engine_01_mesh` of the 2015 game with the
+  `T_StarDestroyer*` textures; the Death Star is the 2017 game's
+  `planetfrontenddeathstarii_01_mesh` with `T_PlanetFrontendDeathStarII_01_C`.
+
+The 2015 AT-AT's `lod2` source is sound, but automatic reductions of it can fail:
+meshoptimizer's `prune` drops the ankles whole, and without it texture seams stop
+the collapse at 8,291 of 15,570 triangles. `WHITEOUT_DETAIL=n` uses Blender's
+collapse, with the parts moved apart so that they do not merge.
+
 ### Local command-line tools
 
 The command-line tools run through the private F030MeshLab repository at

@@ -159,7 +159,7 @@ MEASURE_SPLIT_VBLS=7605
 MEASURE_SPLIT_NOPIX_VBLS=6760
 MEASURE_SPLIT_NOROWS_VBLS=5270
 
-.PHONY: dspconf measure_split_run all clean ssi_dma_package fps_package prof_package trex_m68030 trex_m68030_phase measure_phase measure_phase_control trex_m68030_run trex_m68030_prepass trex_m68030_prepass_run trex_m68030_ssi_shadow trex_m68030_ssi_rows trex_m68030_ssi_hatari trex_m68030_ssi_dma ssi_dma_verify measure_split trex_ssi_loopback ssi_rows_verify ssi_hatari_verify trex_release trex_release_old trex_ps1_bench trex_ps1_dsp trex_ps1_data trex_ps1_music trex_dsp ssi_stream_model_test ssi_dma_compile_test measure create_dirs
+.PHONY: dspconf measure_split_run all clean ssi_dma_package fps_package prof_package trex_m68030 trex_m68030_phase measure_phase measure_phase_control trex_m68030_run trex_m68030_prepass trex_m68030_prepass_run trex_m68030_ssi_shadow trex_m68030_ssi_rows trex_m68030_ssi_hatari trex_m68030_ssi_dma ssi_dma_verify measure_split trex_ssi_loopback ssi_rows_verify ssi_hatari_verify trex_release trex_release_old trex_ps1_bench trex_ps1_dsp trex_ps1_data trex_ps1_music film film_bench film_run trex_dsp ssi_stream_model_test ssi_dma_compile_test measure create_dirs
 
 all: trex_release
 
@@ -962,7 +962,7 @@ trex_m68030_fbseq: create_dirs $(VASM) $(VLINK) ./TREX/m68030/trex_fbseq.tos ./T
 ./TREX/m68030/TREXOLD.TOS: ./TREX/m68030/build/TREX.o ./TREX/m68030/build/ssi_dma4.o ./TREX/m68030/TREX.LOD
 	$(VLINK) ./TREX/m68030/build/TREX.o ./TREX/m68030/build/ssi_dma4.o -tos-fastload -b ataritos -s -e start -o $@
 
-PS1_DEPS=./TREX/ps1/ps1_demo.s ./TREX/ps1/ps1_data.bin ./TREX/ps1/ps1_data.i ./TREX/ps1/ps1_dsp.bin ./src/gemdos.s ./src/xbios.s $(wildcard ./TREX/textures/*.tim)
+PS1_DEPS=./TREX/ps1/ps1_demo.s ./TREX/ps1/scene.s ./TREX/ps1/chase.s ./TREX/ps1/ps1_data.bin ./TREX/ps1/ps1_data.i ./TREX/ps1/ps1_dsp.bin ./src/gemdos.s ./src/xbios.s $(wildcard ./TREX/textures/*.tim)
 PS1_VASM=$(VASM) ./TREX/ps1/ps1_demo.s -quiet -Felf -m68030 -I. -ITREX/ps1 -ITREX/textures
 ./TREX/m68030/build/ps1_demo.o: $(PS1_DEPS)
 	$(PS1_VASM) -o $@ -L ./TREX/m68030/build/ps1_demo.lst
@@ -982,20 +982,63 @@ ps1_bench_object: create_dirs $(PS1_DEPS)
 
 # The demo's DSP program, turned into the image the host uploads.  Assembled
 # apart from trex_dsp, in its own directory; a failed step leaves ps1.lod empty.
+# model.inc holds the sizes of the model.
+# $(call assemble_ps1,directory,model.inc)
+define assemble_ps1
+mkdir -p $(1) && \
+		cp ./TREX/ps1/ps1_dsp.asm $(1)/ps1.asm && \
+		{ [ $(2) -ef $(1)/model.inc ] || cp $(2) $(1)/model.inc; } && \
+		cp ./src/ioequ.inc ./tools/asm56k/ASM56000.EXE ./tools/asm56k/CLDLOD.EXE ./tools/asm56k/DOS4GW.EXE $(1)/ && \
+		printf 'ASM56000.EXE -q -a -bps1.cld -z -lps1.lst ps1.asm > asm.txt\r\nCLDLOD.EXE ps1.cld > ps1.lod\r\nexit\r\n' > $(1)/BUILD.BAT && \
+		SDL_VIDEODRIVER=dummy "$(DOSBOX)" $(DOSBOX_FLAGS) -exit $(1)/BUILD.BAT && \
+		cat $(1)/[Aa][Ss][Mm].[Tt][Xx][Tt]
+endef
 PS1_DSP_BUILD=./TREX/dsp/build/ps1
-./TREX/ps1/ps1_dsp.bin: ./TREX/ps1/ps1_dsp.asm ./src/ioequ.inc ./tools/make_ps1_demo.py
+./TREX/ps1/ps1_dsp.bin: ./TREX/ps1/ps1_dsp.asm ./TREX/ps1/model.inc ./src/ioequ.inc ./tools/make_ps1_demo.py
 	@if ! command -v "$(DOSBOX)" >/dev/null 2>&1; then \
 		echo "DOSBOX ($(DOSBOX)) not found - keeping the checked-in $@"; \
 		touch $@; \
 	else \
-		mkdir -p $(PS1_DSP_BUILD) && \
-		cp ./TREX/ps1/ps1_dsp.asm $(PS1_DSP_BUILD)/ps1.asm && \
-		cp ./src/ioequ.inc ./tools/asm56k/ASM56000.EXE ./tools/asm56k/CLDLOD.EXE ./tools/asm56k/DOS4GW.EXE $(PS1_DSP_BUILD)/ && \
-		printf 'ASM56000.EXE -q -a -bps1.cld -z -lps1.lst ps1.asm > asm.txt\r\nCLDLOD.EXE ps1.cld > ps1.lod\r\nexit\r\n' > $(PS1_DSP_BUILD)/BUILD.BAT && \
-		SDL_VIDEODRIVER=dummy "$(DOSBOX)" $(DOSBOX_FLAGS) -exit $(PS1_DSP_BUILD)/BUILD.BAT && \
-		cat $(PS1_DSP_BUILD)/[Aa][Ss][Mm].[Tt][Xx][Tt] && \
+		$(call assemble_ps1,$(PS1_DSP_BUILD),./TREX/ps1/model.inc) && \
 		python3 ./tools/make_ps1_demo.py dsp $(PS1_DSP_BUILD)/[Pp][Ss]1.[Ll][Oo][Dd] $@ ./TREX/ps1/ps1_dsp.i; \
 	fi
+
+# Films on the same renderer, OPTIMIZATION.md section 1.6: FILM=hoth (two
+# walkers, 256x176), hoth_hires (one, 640x312), destroyer (640x256) or chase
+# (256x136), which is no film but makes itself up as it goes, never the same way
+# twice: FILM_FLAGS=-DLIVE_SEED=n for one flight again.  They are made of local
+# game data (docs/asset-conversion.md), so everything goes to the git-ignored
+# blender/films/$(FILM), and DOSBOX is needed.
+#   make DOSBOX=... FILM=chase film        FILM.TOS
+#   make DOSBOX=... FILM=chase film_bench  FILMBNCH.TOS: FILM_PICTURES unpaced
+#   make HATARI=... FILM=chase film_run    FILM.TOS on an emulated 4 MB Falcon
+FILM=chase
+FILM_DIR=./blender/films/$(FILM)
+FILM_PICTURES=300
+FILM_FLAGS=
+FILM_BENCH_FLAGS=-DLIVE_SEED=1
+FILM_MONITOR=rgb
+FILM_TABLES_hoth=./tools/make_hoth_film.py ./blender/swbf/whiteout-film/model $(FILM_DIR) 12.5
+FILM_TABLES_hoth_hires=./tools/make_hoth_film.py ./blender/swbf/whiteout-film-hi/model $(FILM_DIR) 8.3333333
+FILM_TABLES_chase=./tools/make_chase_film.py ./blender/swbf $(FILM_DIR)
+FILM_TABLES_destroyer=./tools/make_destroyer_film.py ./blender/swbf $(FILM_DIR) 8.3333333
+FILM_VASM=$(VASM) ./TREX/ps1/ps1_demo.s -quiet -Felf -m68030 -I. -I$(FILM_DIR) -ITREX/ps1 -DSCENE $(FILM_FLAGS)
+.PHONY: film_data
+film_data: create_dirs $(VASM) $(VLINK) ./TREX/m68030/build/ssi_dma4.o
+	@test -n "$(FILM_TABLES_$(FILM))" || { echo "FILM is hoth, hoth_hires, chase or destroyer"; exit 1; }
+	mkdir -p $(FILM_DIR)
+	python3 $(FILM_TABLES_$(FILM))
+	$(call assemble_ps1,$(FILM_DIR),$(FILM_DIR)/model.inc)
+	python3 ./tools/make_ps1_demo.py dsp $(FILM_DIR)/[Pp][Ss]1.[Ll][Oo][Dd] $(FILM_DIR)/scene_dsp.bin $(FILM_DIR)/scene_dsp.i
+film: film_data
+	$(FILM_VASM) -o $(FILM_DIR)/film.o -L $(FILM_DIR)/film.lst
+	$(VLINK) $(FILM_DIR)/film.o ./TREX/m68030/build/ssi_dma4.o -tos-fastload -b ataritos -s -e start -o $(FILM_DIR)/FILM.TOS
+film_bench: film_data
+	$(FILM_VASM) $(FILM_BENCH_FLAGS) -DPS1_BENCH=$(FILM_PICTURES) -o $(FILM_DIR)/bench.o -L $(FILM_DIR)/bench.lst
+	$(VLINK) $(FILM_DIR)/bench.o ./TREX/m68030/build/ssi_dma4.o -tos-fastload -b ataritos -s -e start -o $(FILM_DIR)/FILMBNCH.TOS
+film_run:
+	@test -s $(FILM_DIR)/FILM.TOS || { echo "Build it first: make FILM=$(FILM) film"; exit 1; }
+	cd $(FILM_DIR) && "$(abspath $(HATARI))" --machine falcon --cpulevel 3 --cpuclock 16 --cpu-exact true --mmu false --videl-contention true --dsp emu --memsize 4 --ttram 0 --monitor $(FILM_MONITOR) --tos "$(abspath $(TOS402))" --fast-boot true --patch-tos true --confirm-quit off --harddrive . --auto 'C:\FILM.TOS'
 
 # The old release's DSP image, named for a self-contained Falcon directory.
 ./TREX/m68030/TREX.LOD: ./TREX/dsp/trex_dsp.lod

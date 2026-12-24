@@ -39,6 +39,7 @@ from make_backdrop_path import CAMERA_HEIGHT, PITCH  # noqa: E402
 TMD = ROOT / "TREX/model/trex.tmd"
 TANM = ROOT / "TREX/model/trex_animation.bin"
 PAGES = (10, 12, 14, 26, 28, 30)
+SCENE_PAGES = PAGES + (16, 18)  # tools/make_scene_demo.py takes two more
 VERTICES = 1376
 RECORD = 54                      # route record of make_backdrop_path.py
 UNITS_PER_METRE = 2150           # OPTIMIZATION.md 6.6e
@@ -83,7 +84,7 @@ def read_tmd(path=TMD):
             u0, v0, cba, u1, v1, tsb, u2, v2 = struct.unpack_from("<BBHBBHBB", data, body)
             pairs = struct.unpack_from("<6H", data, body + 12)
             page = tsb & 0x1F
-            assert PAGES[(cba >> 6) - 480] == page, "CLUT and texture page disagree"
+            assert SCENE_PAGES[(cba >> 6) - 480] == page, "CLUT and texture page disagree"
             triangles.append(dict(page=page, uv=[(u0, v0), (u1, v1), (u2, v2)],
                                   normals=pairs[0::2], vertices=pairs[1::2]))
         elif mode == 0x30:

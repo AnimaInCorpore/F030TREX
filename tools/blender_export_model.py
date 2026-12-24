@@ -119,9 +119,13 @@ x_words = 7 * vertex_count + triangle_count + 2 * normal_x
 budget = ("V=%d T=%d N=%d: Y %d/%d words, X %d/%d words" % (
     vertex_count, triangle_count, normal_count, 3 * triangle_count + 2 * normal_y, Y_WINDOW,
     x_words, X_WINDOW_HIRES))
-if vertex_count > MAX_VERTICES or triangle_count > MAX_INDEX or normal_count > MAX_INDEX:
+# tools/make_scene_demo.py has limits of its own: TREX/ps1 keeps no normals.
+for_scene = os.getenv("EXPORT_FOR_SCENE") == "1"
+if for_scene:
+    PAGES += (16, 18)
+if not for_scene and (vertex_count > MAX_VERTICES or triangle_count > MAX_INDEX or normal_count > MAX_INDEX):
     fail("index fields allow V <= 2048, T and N <= 4096; " + budget)
-if normal_y < 0 or x_words > X_WINDOW_HIRES:
+if not for_scene and (normal_y < 0 or x_words > X_WINDOW_HIRES):
     fail("the model does not fit the DSP RAM (decimate it); " + budget)
 
 # ------------------------------------------------------------------ materials and pages
@@ -151,7 +155,7 @@ for material in materials:
         page_of_image[image.name] = len(page_images)
         page_images.append(image)
 if len(page_images) > len(PAGES):
-    fail("%d texture images; the renderer holds six 256x256 pages" % len(page_images))
+    fail("%d texture images; the renderer holds %d 256x256 pages" % (len(page_images), len(PAGES)))
 
 
 def page_pixels(image):

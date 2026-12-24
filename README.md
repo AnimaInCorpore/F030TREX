@@ -67,6 +67,17 @@ the music, to put beside it. Without that file the demo is silent. It needs
 `TREX/ps1/ps1_dsp.asm` run `make DOSBOX=/path/to/dosbox trex_ps1_dsp`.
 `make trex_ps1_bench` builds the measuring version.
 
+**Films on the same renderer.** `make DOSBOX=/path/to/dosbox FILM=chase film` builds a
+TIE fighter hunting an X-wing through an asteroid field. It is computed while it
+runs, endless and never the same twice (256 columns, 16.7 pictures a second in
+cycle-exact Hatari). `FILM=hoth` is two AT-ATs in a snowstorm (256 columns, 12.5 a
+second), `FILM=hoth_hires` one of them at 640x312 and `FILM=destroyer` a Star
+Destroyer before the Death Star at 640x256 (both 8.3 a second). `make FILM=chase
+film_run` plays the result, `film_bench` measures. They are made from locally
+installed games ([how to export the models](docs/asset-conversion.md#models-of-the-films)),
+so neither models nor programs are in this repository. Esc ends a film.
+[How they work](OPTIMIZATION.md#16-films-on-the-same-renderer-2026-12-24).
+
 **The release up to v1.3** is `make trex_release_old`. The rest of this file
 describes it, and calls it `TREX.TOS` as it was then.
 

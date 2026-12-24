@@ -1,0 +1,226 @@
+{
+ "description": "OPTIMIZATION.md 1.6: films on the PS1 demo's renderer. 'unpaced': every picture as soon as it is ready, FILM_PICTURES of them (make film_bench), stages as in PS1STAT.RES, draw with waiting for the DSP. 'paced': refreshes between new pictures in a recording of FILM.TOS at 50 Hz. 'dsp': the DSP program alone in the simulator rig, mean of the sampled pictures; its pictures are the reference the Hatari ones are compared with. 'model': the 68030's part of the endless chase, scene mode's sixth long. The paced run of the chase is FILM.TOS built with LIVE_SEED=8. Emulator only.",
+ "hatari": "e0ba35347e5783793888a637e2d3bc181ef265910329a30cdac8b69e282ef46b",
+ "hatari_source": "a305097b80c3bda264576570b56db6e2b34e7448",
+ "hatari_options": "--machine falcon --cpulevel 3 --cpuclock 16 --fpu none --mmu false --cpu-exact true --compatible true --data-cache true --addr24 true --videl-contention true --monitor rgb --dsp emu --memsize 4 --fast-boot true --patch-tos true",
+ "films": {
+  "hoth": {
+   "size": "256x176",
+   "triangles": 1589,
+   "vertices": 1976,
+   "objects": 71,
+   "pictures": 200,
+   "tables_sha256": "d2594e5958aa640488d4a3c6d4a4b8df4cca43a7ab89e817ad450b5d839a04e0",
+   "program_sha256": "909ffaa8eaa029a11c871ed9a04f733dac632fdb14b8fb13d1d62c96a8de3d78",
+   "bench_sha256": "e9eeb498341a4539afde76d445a0e5395341669a91a61fb5e6d053b2084cbb4f",
+   "unpaced": {
+    "pictures": 300,
+    "ms": 67.9,
+    "slowest_ms": 81,
+    "stages_ms": {
+     "motion": 0.1,
+     "upload": 13.0,
+     "clear": 9.6,
+     "model": 0,
+     "draw": 45.2,
+     "rest": 0.1
+    }
+   },
+   "dsp": {
+    "pose_ms": 10.2,
+    "picture_ms": 53.6,
+    "slowest_ms": 73.0
+   },
+   "paced": {
+    "4": 198,
+    "5": 1
+   },
+   "paced_mean_a_second": 12.48,
+   "pictures_compared": 200,
+   "different_pixels": 0
+  },
+  "hoth_hires": {
+   "size": "640x312",
+   "triangles": 896,
+   "vertices": 1176,
+   "objects": 38,
+   "pictures": 133,
+   "tables_sha256": "56ffd0e14084fa25487709fa19126911089d81f8a95e629dee4a4ef894c4ab34",
+   "program_sha256": "5287ae765b97c87dac951a1690de3e37e7374e02c53b2d99a822d02fca650648",
+   "bench_sha256": "81a3fc72c7c67e14bc4d5843c658046fede67f62a58d1199ca69ca87736ec82a",
+   "unpaced": {
+    "pictures": 300,
+    "ms": 113.8,
+    "slowest_ms": 248,
+    "stages_ms": {
+     "motion": 0.1,
+     "upload": 8.1,
+     "clear": 34.8,
+     "model": 0,
+     "draw": 70.7,
+     "rest": 0.1
+    }
+   },
+   "dsp": {
+    "pose_ms": 6.8,
+    "picture_ms": 91.2,
+    "slowest_ms": 111.7
+   },
+   "paced": {
+    "6": 118,
+    "2": 3,
+    "7": 1,
+    "8": 2,
+    "10": 1,
+    "11": 1,
+    "12": 4,
+    "13": 1
+   },
+   "paced_mean_a_second": 8.0,
+   "pictures_compared": 60,
+   "different_pixels": 0
+  },
+  "chase": {
+   "size": "256x136",
+   "triangles": 2440,
+   "vertices": 1656,
+   "objects": 22,
+   "pictures": "endless",
+   "tables_sha256": "cca58699cca77799ceb03c3a2dfeb25d3e98b0243bf95b8f3d3ac1da9788f3f2",
+   "program_sha256": "108f9caf42206b9e8c0fcffd8254c15e843d8fa202ea76daa8707e1257d05ca5",
+   "bench_sha256": "1490987847e5c50e57797b37133f270da74eb9e1887851bc1aba43b917b61444",
+   "unpaced": {
+    "pictures": 1500,
+    "ms": 40.1,
+    "slowest_ms": 128,
+    "stages_ms": {
+     "motion": 0.4,
+     "upload": 8.1,
+     "clear": 4.7,
+     "model": 9.6,
+     "draw": 17.3,
+     "rest": 0.1
+    }
+   },
+   "dsp": {
+    "pose_ms": 8.2,
+    "picture_ms": 31.7,
+    "slowest_ms": 58.2
+   },
+   "paced": {
+    "2": 57,
+    "3": 4879,
+    "4": 68,
+    "5": 1,
+    "6": 2
+   },
+   "paced_mean_a_second": 16.65,
+   "pictures_compared": 1900,
+   "different_pixels": 0,
+   "meshes": "sets of these sizes, one per shot: 4",
+   "seeds": {
+    "bench and unpaced": 1,
+    "dsp": 5,
+    "paced, 15660 refreshes": 8,
+    "compared": "5, 6, 7: 500 each; 21 with LIVE_LATE=20484: 400"
+   },
+   "unpaced_other_seeds_ms": {
+    "5": 41.8,
+    "6": 37.7,
+    "11": 39.4,
+    "12": 39.6
+   },
+   "unpaced_percentiles_ms": {
+    "50": 38.8,
+    "90": 52.6,
+    "99": 63.3
+   },
+   "model_flight": {
+    "hours": 9.6,
+    "rocks_nearer_than_6_5_m_to_a_ship": 0,
+    "rocks_appearing_in_view": 0,
+    "pictures_with_a_rock_cut_by_the_near_plane": 399,
+    "pictures": 575707,
+    "distance_of_the_tie_m": [
+     29,
+     99
+    ]
+   }
+  },
+  "destroyer": {
+   "size": "640x256",
+   "triangles": 945,
+   "vertices": 808,
+   "objects": 3,
+   "pictures": 210,
+   "tables_sha256": "61c4920a080cd20986e25183675730bffbc8896c3124716d7ceb1a278fa69c3a",
+   "program_sha256": "02b67ef08dabca2c0b3fd3dc61ed7fe88e979716f9927128bd7bc904a38d35e8",
+   "bench_sha256": "ea773c4b18931106fc6c95b1d2c20a2f630e374bdbaa32ed26dc0a3a2f3fef58",
+   "unpaced": {
+    "pictures": 300,
+    "ms": 106.3,
+    "slowest_ms": 224,
+    "stages_ms": {
+     "motion": 0.1,
+     "upload": 4.8,
+     "clear": 12.5,
+     "model": 0,
+     "draw": 88.8,
+     "rest": 0.1
+    }
+   },
+   "dsp": {
+    "pose_ms": 4.3,
+    "picture_ms": 97.1,
+    "slowest_ms": 118.9
+   },
+   "paced": {
+    "2": 6,
+    "5": 1,
+    "6": 211,
+    "7": 1,
+    "8": 1,
+    "9": 1,
+    "10": 3,
+    "11": 6,
+    "12": 2
+   },
+   "paced_mean_a_second": 8.13,
+   "pictures_compared": 100,
+   "different_pixels": 0,
+   "meshes": "sets of these sizes, one per shot: 3"
+  }
+ },
+ "hires_steps": [
+  {
+   "change": "first version: indexed colour, whole poses, model's box restored",
+   "ms": 158.6
+  },
+  {
+   "change": "lit texels, rigid parts, 8x4 cells",
+   "ms": 113.3
+  }
+ ],
+ "hoth_hires_detail": [
+  {
+   "walker_triangles": 896,
+   "dsp_ms": 106.9
+  },
+  {
+   "walker_triangles": 1302,
+   "dsp_ms": 124.3
+  },
+  {
+   "walker_triangles": 1495,
+   "dsp_ms": 124.8
+  },
+  {
+   "walker_triangles": 1750,
+   "dsp_ms": 142.9
+  }
+ ],
+ "destroyer_texels_bytes": {
+  "packed by boxes": 2232320,
+  "nested by outline": 840704
+ }
+}
