@@ -1,0 +1,106 @@
+{
+  "description": "OPTIMIZATION.md 1.5 and 1.5a: steps 0-329, every one shown, pages changed at once. Stages: motion, upload, clear, music copying, draw (with waiting for the DSP), rest; 38400 ticks a second. 640x240 against 256x240 with 44 light levels a tint. Emulator only.",
+  "hatari": "e0ba35347e5783793888a637e2d3bc181ef265910329a30cdac8b69e282ef46b",
+  "hatari_options": "--machine falcon --cpulevel 3 --cpuclock 16 --fpu none --mmu false --cpu-exact true --compatible true --data-cache true --addr24 true --videl-contention true --monitor rgb --dsp emu --frameskips 4 --fast-boot true --patch-tos true",
+  "tos402": "b567366bf2a2201bf39d6e0396affac81ffba15a468cb3ad600d41e1112cdeeb",
+  "release": {
+    "trexhi": "a6bfde94694e0b8cebc5f0af35413f15960000815bc7a6f59837d26d8fd5ee8b",
+    "trextour": "b96bb029727e22a8942cf782b4c686402ba9be1b01f129e18f8ab491f3f4e469",
+    "trex": "d8a8ac504adff74ba3879a9f28829564da763c4068ff6bd708bf20220d402619",
+    "music": "e072c6f921139ffcd85d3dc248850204a0f696c2cea5978f79647629f7766a2e",
+    "dsp_image_640": "3d9704d31095607ed2332f401b5c6636cdbb2abcb33ad6b37d78ec1e88bd8cab",
+    "dsp_image_256": "4b8c5e15d762a838b28f174ee2b112d854288b37e97dcbcd39c186766b70219c",
+    "tables": "e87d3f896b0c25dc4a201dc29bcbf3585f358ce1700c7e10608acfb9830dd247"
+  },
+  "runs": {
+    "640": {
+      "host": "ea486a918cd6e798c525bad64c2951ad15439aacd5a4212c66502e0cd94a5489",
+      "tos": "4.02",
+      "memory_mib": 14,
+      "music": false,
+      "pictures": 330,
+      "stage_ticks_total": [
+        8348,
+        123528,
+        922,
+        496,
+        1972760,
+        1068
+      ],
+      "ms": 166.28,
+      "slowest_ms": 287.7
+    },
+    "640-4mb": {
+      "host": "ea486a918cd6e798c525bad64c2951ad15439aacd5a4212c66502e0cd94a5489",
+      "tos": "4.02",
+      "memory_mib": 4,
+      "music": false,
+      "pictures": 330,
+      "stage_ticks_total": [
+        8366,
+        123254,
+        557,
+        523,
+        1972998,
+        1290
+      ],
+      "ms": 166.27,
+      "slowest_ms": 289.0
+    },
+    "640-music": {
+      "host": "ea486a918cd6e798c525bad64c2951ad15439aacd5a4212c66502e0cd94a5489",
+      "tos": "4.02",
+      "memory_mib": 14,
+      "music": true,
+      "pictures": 330,
+      "stage_ticks_total": [
+        9280,
+        124284,
+        898,
+        217413,
+        1961029,
+        1334
+      ],
+      "ms": 182.63,
+      "slowest_ms": 348.3
+    },
+    "640-music-4mb": {
+      "host": "ea486a918cd6e798c525bad64c2951ad15439aacd5a4212c66502e0cd94a5489",
+      "tos": "4.02",
+      "memory_mib": 4,
+      "music": true,
+      "pictures": 330,
+      "stage_ticks_total": [
+        9262,
+        123834,
+        899,
+        217845,
+        1960395,
+        1278
+      ],
+      "ms": 182.57,
+      "slowest_ms": 347.7
+    },
+    "256": {
+      "host": "15a0ccfcce11aef63468946eef9bb2cadeee82835f81850475765661228c10c6",
+      "tos": "4.02",
+      "memory_mib": 4,
+      "music": false,
+      "pictures": 330,
+      "stage_ticks_total": [
+        7105,
+        122044,
+        71728,
+        336,
+        978824,
+        873
+      ],
+      "ms": 93.19,
+      "slowest_ms": 144.6
+    }
+  },
+  "pictures_sha256": {
+    "640": "8cbc77cd112a20f5f250e3d91bfe2b6dbafd879ffe8fb7196b8157093b5025dc",
+    "256": "ed255b2097643bc49ed9823154f5532d13f4cd43db3c13f7847930154dd2332e"
+  }
+}

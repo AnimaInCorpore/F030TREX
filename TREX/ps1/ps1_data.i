@@ -26,8 +26,8 @@ PD_PACE         equ	145164
 PD_LIGHTS       equ	145496
 PD_LFACTOR      equ	145516
 PD_RAMPS        equ	145528
-PD_FLAT         equ	157816
-PD_KIND         equ	158328
+PD_FLAT         equ	162424
+PD_KIND         equ	163128
 PD_T4_FIRST     equ	0
 PD_T5_FIRST     equ	0
 PD_T6_FIRST     equ	0

@@ -143,8 +143,11 @@ A/B.
   X scaled by 0.4 with 12 fractional bits kept. Back faces by NCLIP, order by
   the average depth in buckets of OTZ/4.
 - **Light.** Three lights per corner, vectors (-576,2884,2884),
-  (-724,1812,3624) and (795,-795,-3976) in 1/4096, plus ambient. 32 levels in
-  4 tints replace the PS1's free RGB.
+  (-724,1812,3624) and (795,-795,-3976) in 1/4096, plus ambient. 44 levels in
+  4 tints replace the PS1's free RGB; 24.4 leave a texel as it is. The show needs
+  30.7 of them and no direction more than 41.01, so nothing is clamped. Until
+  2026-12-24 there were 32, and brighter spans took the next tint's black: seen
+  only when tilting the view down by hand (see Validation).
 - **Fog** to black, brightness = clamp(19531.25/Z - 0.25, 0, 1): DQA = -5000
   and DQB = 1.25 with H = 1000.
 - **Pacing.** The original steps once a picture and takes one or two blanks for
@@ -219,7 +222,7 @@ them to 0 again at its end. The host clears the table once at the start.
 - `code | x`, then one V:U unit a pixel. `code` = (12-n)*10 for 1 to 12 pixels;
   172 means a longer span with n in its own unit. The next span is on the next
   row.
-- `138 | bank` changes tint and level, `152 | y` sets the row, where rows were
+- `138 | bank` changes tint and level (tint * 44 + level), `152 | y` sets the row, where rows were
   skipped or a row has another span.
 - `168 | 0` starts a triangle: its number * 8, then `y<<8 | bank`; $FFFF for the
   number ends the picture. 32 more units flush the DMA FIFO.
@@ -263,9 +266,9 @@ program's `Dsp_LoadProg` never returns. `dsp_start` reads the 152 words out
 with READX and `dsp_stop` writes them back. Checked by starting this program
 twice and then the old one.
 
-**68030 memory.** Text 9,564, data 565,388, BSS 2,434,698 bytes, for 4 MB
+**68030 memory.** Text 9,564, data 570,188, BSS 2,582,154 bytes, for 4 MB
 machines. Three pages of 256x240 (16 spare rows each) and four band tables, two
-256 KB record buffers, 384 KB of shaded CLUTs, 46 packed gait poses, 512 KB of
+256 KB record buffers, 528 KB of shaded CLUTs, 46 packed gait poses, 512 KB of
 sound ring.
 
 - **Pages:** one is on screen, one may wait for its time, one is drawn.
@@ -332,13 +335,20 @@ rms on average, at most 10.23 at step 232, mostly the 32 light levels and edges.
   replace it. Corners between 1,023 and 1,024 were rejected, which the GTE does
   not do. The first version has that fault too, and the comparison views where it
   shows were repeated with the fault corrected in it.
+- **Light overflow, found and fixed on 2026-12-24.** The bank was `tint<<5 |
+  level`, and a level of 32 or more became the next tint's level 0: black patches
+  with straight upper edges under the jaw and on the neck in views from above. The
+  show stops at level 30, so no picture test had met it. Now a tint has 44
+  levels, bank = tint * 44 + level, 176 banks instead of 128 (144 KB more). In
+  195 random views at both widths the highest level is 40. All 330 pictures of the
+  show and both timings are as before.
 - **Hatari:** RGB and VGA, 4 and 14 MiB, all keys, Esc and the idle exit. Started
   twice and then the old program, all three ran. The sound matches the first
   version's recording at 0.9998 or better in every second.
 
-**Not the original yet:** 256 columns instead of 640, no dithering, 32 light
-levels in 4 tints instead of free colour, mono music, and a fifth to two fifths
-of the pictures a second.
+**Not the original yet:** 256 columns instead of 640 (but see 1.5a), no
+dithering, 44 light levels in 4 tints instead of free colour, mono music, and a
+fifth to two fifths of the pictures a second.
 
 **Build and measure** (MSYS2 UCRT64 shell):
 
@@ -352,6 +362,82 @@ make PS1_DUMP=1 trex_ps1_bench          # the same, every picture in FRAMES.BIN
 `PS1STAT.RES` holds six big-endian longs a picture (motion, upload, clear, music,
 draw, rest) in 1/38,400 s. Benchmarks change pages at once; `PS1_TRACE` keeps the
 real pacing and logs each picture's step and blank.
+
+### 1.5a The PS1 demo with all its 640 columns (2026-12-24)
+
+`make trex_release_hires` builds `TREXHI.TOS`, the program of 1.5 at the
+original's own 640x240, for RGB monitors and TVs. In `TREXTOUR.TOS` the show
+goes on as a camera tour, 120 s in all ([`tour.s`](TREX/ps1/tour.s), `-DSHOW`),
+driven through the original's own control channels. Both come from the same two
+sources: `HIRES` in `ps1_dsp.asm` means `SCREEN_W` 640 without `SCENE`
+([`model640.inc`](TREX/ps1/model640.inc)), `-DHIRES` selects it in `ps1_demo.s`.
+
+**Speed.** Hatari `a305097b`, cycle-exact, 16 MHz, Videl contention, RGB, TOS 4.02;
+steps 0 to 329, each shown ([raw figures](docs/performance/ps1-demo-hires-2026-12-24.json)).
+Emulator only, no physical Falcon.
+
+| | ms/picture | FPS | Slowest | Clear | Music | Draw |
+|---|---:|---:|---:|---:|---:|---:|
+| 640x240 | 166.3 | 6.01 | 288 | 0.1 | - | 155.7 |
+| With music | 182.6 | 5.48 | 348 | 0.1 | 17.2 | 154.7 |
+| First version, without | 174.4 | 5.73 | 345 | 16.9 | - | 147 |
+| 256x240 on the same build | 93.2 | 10.73 | 145 | 5.6 | - | 77.2 |
+
+4 and 14 MiB give the same figures. The program needs 3,885,826 bytes, so on a
+4 MB Falcon it starts only without other resident programs. Music costs its full
+time here: the 68030 has none to spare, unlike at 256 columns.
+In real time, with music, a recording of `TREXTOUR.TOS` shows 563 pictures in 121 s,
+4.65 a second: its camera stays closer than the show's.
+
+**What 640 columns cost.** A picture has 2.5 times the pixels. In 640x240 at 50 Hz
+the Videl also reads 2.5 times as much a line, and the drawing loop needs about
+47.5 clocks a pixel plus 112 a span instead of about 32 a pixel (fitted to
+measured pictures). Both chips are now about equally loaded: over steps 170 to 210
+the 68030 draws for 252 ms and the DSP makes it wait 1.5.
+
+**What is different from 256 columns:**
+
+- **Three slices.** The coverage mask of 240 rows x 27 words does not fit. The
+  sorted list is walked three times for 80 rows each. A triangle that reaches into
+  the next slice stays in the list, the others leave it.
+- **Pixels in pairs.** Where neighbouring pixels of a large triangle are at most
+  half a texel apart (|dU/dx| and |dV/dx|, no see-through texels), one texel, that of
+  the pair's middle, serves both. `C_ODD` and `C_PAIR` are the entries of a second
+  row of drawing code.
+- **The DSP clears.** It knows the free pixels when it is through with a slice and
+  sends those that the page's old picture had covered (`C_FILL | y`, column, count),
+  330 to 430 runs a picture. The page is not cleared before: 16.9 ms less.
+- **Codes count words**, half the jump distance, to have room for these kinds in
+  one byte. `C_BASE` moves the column that the 8-bit x counts from, and `C_TRI` is
+  followed by one more unit with that column.
+- **Program in X memory.** The new code does not fit below the mask. X:$2828 to
+  $2A7B is P:$6828 to $6A7B, so it is loaded with the DSP program's own LOADX
+  after the start (`DI_HIGH`).
+
+| Unit | Meaning (LOOP = 60) |
+|---|---|
+| code \| x | 1 to 12 pixels, 60 - 5n |
+| 70 \| 0 | C_BASE: next unit = column |
+| 82 \| bank, 89 \| y | C_BANK, C_ROW |
+| 104 \| 0 | C_TRI: number * 8, y<<8 \| bank, column |
+| 106 \| y | C_FILL: column, count |
+| 108 \| x, 110 \| x | C_LONG2 (pairs), C_LONG: next unit = pixels |
+| 194 - 6p \| x, 250 - 7p \| x | p pairs after one pixel, p pairs |
+
+**Validation.**
+
+- **Rig:** coverage against exact edges in 240 random views, many from close by:
+  apart from one view (34 pixels), at most a few pixels each at the edges, nothing
+  left over from an old picture, no stream breaks, longest 111,768 units of 163,840.
+  Six wire speeds give the same spans.
+- **Hatari:** all 330 pictures against the rig: 316 are identical, 14 differ in 1
+  to 16 pixels by one light level. The 256-column version does the same (13 of
+  330), so it is the rig's rounding.
+- **In real time:** 12 pictures out of a recording of the tour are those of their step
+  in the rig (10 exact, two differ in 2 and 3 pixels). The tour ends by itself, and
+  this program twice and then the 256-column one start in one session, at 4 and 14 MiB.
+- **Against the original's capture:** steps 130, 175 and 250 look the same side by
+  side. There is no measured difference as at 256 columns yet.
 
 ### 1.6 Films on the same renderer (2026-12-24)
 

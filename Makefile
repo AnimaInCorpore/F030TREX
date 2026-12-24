@@ -159,7 +159,7 @@ MEASURE_SPLIT_VBLS=7605
 MEASURE_SPLIT_NOPIX_VBLS=6760
 MEASURE_SPLIT_NOROWS_VBLS=5270
 
-.PHONY: dspconf measure_split_run all clean ssi_dma_package fps_package prof_package trex_m68030 trex_m68030_phase measure_phase measure_phase_control trex_m68030_run trex_m68030_prepass trex_m68030_prepass_run trex_m68030_ssi_shadow trex_m68030_ssi_rows trex_m68030_ssi_hatari trex_m68030_ssi_dma ssi_dma_verify measure_split trex_ssi_loopback ssi_rows_verify ssi_hatari_verify trex_release trex_release_old trex_ps1_bench trex_ps1_dsp trex_ps1_data trex_ps1_music film film_bench film_run trex_dsp ssi_stream_model_test ssi_dma_compile_test measure create_dirs
+.PHONY: dspconf measure_split_run all clean ssi_dma_package fps_package prof_package trex_m68030 trex_m68030_phase measure_phase measure_phase_control trex_m68030_run trex_m68030_prepass trex_m68030_prepass_run trex_m68030_ssi_shadow trex_m68030_ssi_rows trex_m68030_ssi_hatari trex_m68030_ssi_dma ssi_dma_verify measure_split trex_ssi_loopback ssi_rows_verify ssi_hatari_verify trex_release trex_release_hires trex_release_old trex_ps1_bench trex_ps1_hires_bench trex_ps1_dsp trex_ps1_data trex_ps1_music film film_bench film_run trex_dsp ssi_stream_model_test ssi_dma_compile_test measure create_dirs
 
 all: trex_release
 
@@ -525,7 +525,7 @@ trex_ps1_bench: create_dirs $(VASM) $(VLINK) ./TREX/m68030/trex_ps1_bench.tos
 # (tools/ps1ref/README.md).
 PS1_EXE=../f030dsp3d/TREX/input/TREX.EXE
 PS1_CAPTURE=./TREX/ps1/capture
-trex_ps1_dsp: create_dirs ./TREX/ps1/ps1_dsp.bin
+trex_ps1_dsp: create_dirs ./TREX/ps1/ps1_dsp.bin ./TREX/ps1/ps1_dsp640.bin
 trex_ps1_data:
 	python3 ./tools/make_ps1_demo.py data $(PS1_EXE) ./TREX/ps1/ps1_data.bin ./TREX/ps1/ps1_data.i
 trex_ps1_music:
@@ -994,14 +994,37 @@ mkdir -p $(1) && \
 		cat $(1)/[Aa][Ss][Mm].[Tt][Xx][Tt]
 endef
 PS1_DSP_BUILD=./TREX/dsp/build/ps1
-./TREX/ps1/ps1_dsp.bin: ./TREX/ps1/ps1_dsp.asm ./TREX/ps1/model.inc ./src/ioequ.inc ./tools/make_ps1_demo.py
+# $(call ps1_dsp_image,directory,model.inc,.i file,room for the program below)
+define ps1_dsp_image
 	@if ! command -v "$(DOSBOX)" >/dev/null 2>&1; then \
 		echo "DOSBOX ($(DOSBOX)) not found - keeping the checked-in $@"; \
 		touch $@; \
 	else \
-		$(call assemble_ps1,$(PS1_DSP_BUILD),./TREX/ps1/model.inc) && \
-		python3 ./tools/make_ps1_demo.py dsp $(PS1_DSP_BUILD)/[Pp][Ss]1.[Ll][Oo][Dd] $@ ./TREX/ps1/ps1_dsp.i; \
+		$(call assemble_ps1,$(1),$(2)) && \
+		python3 ./tools/make_ps1_demo.py dsp $(1)/[Pp][Ss]1.[Ll][Oo][Dd] $@ $(3) $(4); \
 	fi
+endef
+PS1_DSP_DEPS=./TREX/ps1/ps1_dsp.asm ./src/ioequ.inc ./tools/make_ps1_demo.py
+./TREX/ps1/ps1_dsp.bin: $(PS1_DSP_DEPS) ./TREX/ps1/model.inc
+	$(call ps1_dsp_image,$(PS1_DSP_BUILD),./TREX/ps1/model.inc,./TREX/ps1/ps1_dsp.i)
+./TREX/ps1/ps1_dsp640.bin: $(PS1_DSP_DEPS) ./TREX/ps1/model640.inc
+	$(call ps1_dsp_image,$(PS1_DSP_BUILD)640,./TREX/ps1/model640.inc,./TREX/ps1/ps1_dsp640.i,0x800)
+
+# The same demo with the original's 640 columns, for an RGB monitor or a TV:
+# TREXHI.TOS is the show, TREXTOUR.TOS goes on as a tour, two minutes in all (tour.s).
+PS1_HI_DEPS=$(PS1_DEPS) ./TREX/ps1/ps1_dsp640.bin
+./TREX/m68030/build/ps1_hires.o: $(PS1_HI_DEPS)
+	$(PS1_VASM) -DHIRES -o $@ -L ./TREX/m68030/build/ps1_hires.lst
+./TREX/m68030/build/ps1_tour.o: $(PS1_HI_DEPS)
+	$(PS1_VASM) -DHIRES -DSHOW -o $@ -L ./TREX/m68030/build/ps1_tour.lst
+./TREX/m68030/TREXHI.TOS: ./TREX/m68030/build/ps1_hires.o ./TREX/m68030/build/ssi_dma4.o
+	$(VLINK) $^ -tos-fastload -b ataritos -s -e start -o $@
+./TREX/m68030/TREXTOUR.TOS: ./TREX/m68030/build/ps1_tour.o ./TREX/m68030/build/ssi_dma4.o
+	$(VLINK) $^ -tos-fastload -b ataritos -s -e start -o $@
+trex_release_hires: create_dirs $(VASM) $(VLINK) ./TREX/m68030/TREXHI.TOS ./TREX/m68030/TREXTOUR.TOS ./TREX/m68030/TREX.SND
+trex_ps1_hires_bench: create_dirs $(VASM) $(VLINK) $(PS1_HI_DEPS) ./TREX/m68030/build/ssi_dma4.o
+	$(PS1_VASM) -DHIRES -DPS1_BENCH=$(PS1_BENCH) $(if $(PS1_DUMP),-DPS1_DUMP) -o ./TREX/m68030/build/ps1_hires_bench.o -L ./TREX/m68030/build/ps1_hires_bench.lst
+	$(VLINK) ./TREX/m68030/build/ps1_hires_bench.o ./TREX/m68030/build/ssi_dma4.o -tos-fastload -b ataritos -s -e start -o ./TREX/m68030/trex_ps1_hires_bench.tos
 
 # Films on the same renderer, OPTIMIZATION.md section 1.6: FILM=hoth (two
 # walkers, 256x176), hoth_hires (one, 640x312), destroyer (640x256), chase

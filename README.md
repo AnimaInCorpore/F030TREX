@@ -67,6 +67,13 @@ the music, to put beside it. Without that file the demo is silent. It needs
 `TREX/ps1/ps1_dsp.asm` run `make DOSBOX=/path/to/dosbox trex_ps1_dsp`.
 `make trex_ps1_bench` builds the measuring version.
 
+**The same demo with all of the original's 640 columns:** `make trex_release_hires`
+builds `TREXHI.TOS` (640x240, about 6 pictures a second in cycle-exact Hatari, for an
+RGB monitor or a TV; 14 MB recommended, a 4 MB machine must have nothing else
+resident) and `TREXTOUR.TOS`, where the show goes on as a camera tour around the
+animal, two minutes in all. `TREX.SND` belongs beside them, too.
+[How it differs](OPTIMIZATION.md#15a-the-ps1-demo-with-all-its-640-columns-2026-12-24).
+
 **Films on the same renderer.** `make DOSBOX=/path/to/dosbox FILM=chase film` builds a
 TIE fighter hunting an X-wing through an asteroid field. It is computed while it
 runs, endless and never the same twice (256 columns, 16.7 pictures a second in

@@ -22,11 +22,14 @@ GAIT = (0x80152B28, 0x80152B68, 0x80152BA8, 0x80152BE8)
 
 # X/Y addresses fixed by ps1_dsp.asm
 XPROJ, YTRI, MASK = 0x2A7C, 0x11FA, 0x07AA
+HIGH, HIGH_FIRST = 0x4000, 0x2828      # X memory as program memory: from there on
 NORMAL_SCALE = 126 / 128        # headroom for the byte packing of the normals
 LIGHT_ROWS = ((-576, 2884, 2884), (-724, 1812, 3624), (795, -795, -3976))
 LIGHT_GREEN = (2313, 2056, 2056)        # key light, two white lights (Q12)
 LEVEL_ONE = 24.4                # shade level that shows a texel unchanged
+SHADES = 44                     # levels of a tint; no view needs more than 41.01
 TINTS = (1.1, 1.3, 1.5, 1.7)    # red over green of the four tints
+FULL = 255 / 128                # the GPU's brightest: twice the texel
 GAIT_FIRST, GAIT_LOOP = 14, 32  # the gait repeats every 32 steps from step 14
 # Vertical blanks (PAL) each step stayed on screen, captured from the original
 # program in an emulator; the last 17 repeat for ever.
@@ -180,14 +183,19 @@ def light_factors():
             for i in (1, 2, 0)]
 
 
+def shade(bank, ratio=None):
+    """Factor of a texel's channel in a bank: tint * SHADES + level."""
+    level = bank % SHADES / LEVEL_ONE
+    return min(FULL, level * (TINTS[bank // SHADES] if ratio is None else ratio))
+
+
 def ramps():
-    """Screen bits of a 5-bit channel per bank (tint<<5 | level)."""
+    """Screen bits of a 5-bit channel: red per bank, green and blue per level."""
     red, green, blue = [], [], []
-    for b in range(128):
-        g = (b & 31) / LEVEL_ONE
-        red += [min(31, int(c * g * TINTS[b >> 5])) << 11 for c in range(32)]
-    for b in range(32):
-        g = b / LEVEL_ONE
+    for b in range(4 * SHADES):
+        red += [min(31, int(c * shade(b))) << 11 for c in range(32)]
+    for b in range(SHADES):
+        g = shade(b, 1)
         green += [max(0, min(63, int(2 * c * g - .5))) << 5 for c in range(32)]
         blue += [min(31, int(c * g)) for c in range(32)]
     return red + green + blue
@@ -195,9 +203,9 @@ def ramps():
 
 def flat_colour(rgb):
     out = []
-    for b in range(128):
-        g = (b & 31) / LEVEL_ONE
-        out.append(min(31, int(rgb[0] / 8 * g * TINTS[b >> 5])) << 11
+    for b in range(4 * SHADES):
+        g = shade(b, 1)
+        out.append(min(31, int(rgb[0] / 8 * shade(b))) << 11
                    | max(0, min(63, int(rgb[1] / 4 * g - .5))) << 5
                    | min(31, int(rgb[2] / 8 * g)))
     return out
@@ -292,7 +300,7 @@ def see_through(self, prim):
 Exe.see_through = see_through
 
 
-def dsp(lod, binary, include):
+def dsp(lod, binary, include, room=MASK):
     mem = {"P": {}, "X": {}, "Y": {}}
     space = None
     for line in open(lod):
@@ -305,20 +313,28 @@ def dsp(lod, binary, include):
             for w in line.split():
                 mem[space][a] = int(w, 16)
                 a += 1
-    top = max(mem["P"])
-    assert not mem["Y"] and 0x200 <= top < MASK
+    high = {a - HIGH: w for a, w in mem["P"].items() if a >= HIGH}  # P as X memory
+    top = max(a for a in mem["P"] if a < HIGH)
+    assert not mem["Y"] and 0x200 <= top < int(str(room), 0)
     p = [mem["P"].get(i, 0) for i in range(max(top + 1, 0x200))]
     o = Blob()
     o.add("DI_BOOT", "B", [b for w in p[:0x200] for b in (w >> 16, w >> 8 & 255, w & 255)])
     o.add("DI_REST", "L", p[0x200:])
     x0, x1 = min(mem["X"]), max(mem["X"])
     o.add("DI_X", "L", [mem["X"].get(i, 0) for i in range(x0, x1 + 1)])
-    o.write(binary, include, [("DI_REST_COUNT", len(p) - 0x200), ("DI_X_FIRST", x0),
-                              ("DI_X_COUNT", x1 - x0 + 1)])
-    print("%s: program ends at P:$%x of $%x" % (binary, top, MASK - 1))
+    names = [("DI_REST_COUNT", len(p) - 0x200), ("DI_X_FIRST", x0),
+             ("DI_X_COUNT", x1 - x0 + 1)]
+    if high:
+        h0, h1 = min(high), max(high)
+        assert HIGH_FIRST <= h0 and h1 < XPROJ
+        o.add("DI_HIGH", "L", [high.get(i, 0) for i in range(h0, h1 + 1)])
+        names += [("DI_HIGH_FIRST", h0), ("DI_HIGH_COUNT", h1 - h0 + 1)]
+        print("%s: and X:$%x to $%x of $%x" % (binary, h0, h1, XPROJ - 1))
+    o.write(binary, include, names)
+    print("%s: program ends at P:$%x of $%x" % (binary, top, int(str(room), 0) - 1))
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 5 or sys.argv[1] not in ("data", "dsp"):
+    if len(sys.argv) not in (5, 6) or sys.argv[1] not in ("data", "dsp"):
         raise SystemExit(__doc__)
     {"data": data, "dsp": dsp}[sys.argv[1]](*sys.argv[2:])

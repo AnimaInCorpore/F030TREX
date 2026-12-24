@@ -6,12 +6,20 @@
 ; TREX.EXE (Demo One, 1995): GTE transform and projection, NCLIP, three-light
 ; corner lighting, fog to black, AVSZ3 depth buckets.  The picture is 256x240
 ; instead of 640x240; rows are the original's, X keeps 12 fractional bits.
+; With a model.inc of 640 columns (HIRES) it is the original's 640x240.
 ; OPTIMIZATION.md section 1.5 has the rules, the memory map and the results.
 ;
 ; The original paints from back to front and covers half of what it draws
 ; again.  This program goes through the same list from front to back and keeps
 ; one bit per pixel that is still free, so only what stays visible is lit,
 ; textured and sent.  The picture is the same, pixel for pixel.
+;
+; HIRES: 640 columns need 27 words a row, and the model leaves room for 97 rows
+; of them.  So the list is gone through three times, for 80 rows each, with a
+; fresh mask.  What does not reach below a slice leaves the list there.  Where a
+; texel is at least two pixels wide, a large triangle's pixels go out in pairs.
+; And the DSP says what has to become black: the free pixels of a slice where
+; the picture three before, the last one on the same page, may have drawn.
 ;
 ; The program owns the whole DSP: Dsp_ExecBoot loads P:$0-$1FF, everything
 ; else arrives through commands 1 and 2 (P:$200 up is the same RAM as Y).
@@ -38,11 +46,17 @@
 ;   code | x      a span of the next row; code = (SHORT-n)*PIXEL for n =
 ;                 1..SHORT pixels, or C_LONG with n in a unit of its own; then one
 ;                 V<<8 | U per pixel
-;   C_BANK | b    tint<<5 | level of the spans from here on
+;   C_BANK | b    tint * SHADES + level of the spans from here on
 ;   C_ROW | y     the next span's row, where rows were skipped or a row has
 ;                 another span
 ;   C_TRI | 0     a new triangle: its number * 8, then y<<8 | b; or $FFFF for
 ;                 the number: end of the frame
+;                 HIRES: one more unit, the column its spans count from
+;   C_BASE | 0    HIRES and wide scenes: they count from another one, next unit
+; HIRES: codes are half the distance, and there are three more kinds:
+;   code | x      1 to 16 pixels in pairs, an odd one first on its own
+;   C_LONG2 | x   the same with any number of pixels, in the next unit
+;   C_FILL | y    black: first column and number of pixels in two units
 ; The codes are jump distances in ps1_demo.s's drawing loop.  Triangles come
 ; front to back and no pixel twice, but for those with see-through texels:
 ; they are clipped by what is in front of them, hide nothing, and have to be
@@ -54,6 +68,11 @@
 					; SCREEN_W; N_OBJ if it is a scene
 
 WIDE		equ	SCREEN_W/512		; 1: columns do not fit a byte
+BIG		equ	WIDE*SCENE		; 1: nor do rows, and there are no banks
+HIRES		equ	WIDE-BIG		; 1: the T-Rex with 640 columns
+SLICE		equ	80			; its rows at a time
+RUN		equ	240			; and its longest span
+HIGH		equ	$4000			; X memory as program memory
 	IF	SCENE
 BANDS		equ	1			; the host knows what is covered
 	ELSE
@@ -63,24 +82,37 @@ BANDS		equ	SCREEN_H/8
 PIXEL		equ	6			; pixel, and pixels in it
 SHORT		equ	24
 	ELSE
-PIXEL		equ	10
+PIXEL		equ	10/(1+HIRES)		; HIRES: codes count words
 SHORT		equ	12
 	ENDIF
+SHADES		equ	44			; light levels of a tint: 24.4 leave a texel as
+						; it is, no view needs more than 41.01
 LOOP		equ	SHORT*PIXEL
-	IF	WIDE
+	IF	BIG
 SCREEN_H0	equ	SCREEN_H		; rows the mask has room for
 	ELSE
 SCREEN_H0	equ	240
 	ENDIF
 FLUSH		equ	32
 OVER		equ	18
-RING		equ	512+512*WIDE	; transmit ring, and what stays in it
+RING		equ	512+512*BIG	; transmit ring, and what stays in it
 MARGIN		equ	64		; until the next look at it
 HEADS		equ	2048		; depth buckets, more than the model is deep
 COLS		equ	(SCREEN_W+23)/24	; words of 24 pixels in a row
 PIECE		equ	28		; rows the quick way does at a time
 SOME		equ	11		; rows booked at a time if BOOK is not enough
 BOOK		equ	356		; and most units it books at a time
+	IF	HIRES
+C_BASE		equ	LOOP+10
+C_BANK		equ	LOOP+22
+C_ROW		equ	LOOP+29
+C_TRI		equ	LOOP+44
+C_FILL		equ	LOOP+46
+C_LONG2		equ	LOOP+48
+C_LONG		equ	LOOP+50
+C_ODD		equ	LOOP+134		; less 6 for each pair after the first pixel
+C_PAIR		equ	LOOP+190		; less 7 for each pair
+	ELSE
 	IF	WIDE
 C_BASE		equ	LOOP+18
 C_ROW		equ	LOOP+42
@@ -92,6 +124,7 @@ C_BANK		equ	LOOP+18
 C_ROW		equ	LOOP+32
 C_TRI		equ	LOOP+48
 C_LONG		equ	LOOP+52
+	ENDIF
 	ENDIF
 
 ; ---- X memory ($0-$FF is on chip) -------------------------------------------
@@ -105,8 +138,8 @@ lv		equ	$00da		; L, PIECE+1: columns : those still free
 tv		equ	$00f8		; the vertex being transformed
 xgrad		equ	$00ff		; 2^22/d - 1, d = 0..1024, d = 8*cross
 xinv		equ	$0500		; 2^23/n, n = 0..255
-xring		equ	$0600+$200*WIDE	; transmit ring, modulo: a boundary of its size
-xnode		equ	$0800+$400*WIDE	; per triangle that is a survivor: address of
+xring		equ	$0600+$200*BIG	; transmit ring, modulo: a boundary of its size
+xnode		equ	$0800+$400*BIG	; per triangle that is a survivor: address of
 					; the next one's
 xbands		equ	xnode+N_TRI	; BANDS * (xmin,xmax), pixels<<12
 xuv		equ	xbands+2*BANDS	; U0<<16|U1<<8|U2, V0<<16|V1<<8|V2
@@ -114,14 +147,25 @@ xuv		equ	xbands+2*BANDS	; U0<<16|U1<<8|U2, V0<<16|V1<<8|V2
 xproj		equ	xuv+2*N_TRI	; x<<12, y<<12, H/(2z), z; bit 23 = reject
 	ELSE
 xproj		equ	$2a7c		; the same
+xfirst		equ	xuv+2*N_TRI	; HIRES: the next slice's first survivor
+xrest		equ	xfirst+1	; and pixels of a run that are left
+xpage		equ	xfirst+2	; this page's last bands, in xbefore
+xbefore		equ	xfirst+3	; the last three pictures' xbands
 	ENDIF
 					; -- between pictures: the morph's offsets
 ; ---- Y memory ($0-$FF is on chip) -------------------------------------------
+	IF	HIRES
+mask		equ	$11fa-1-SLICE*COLS	; and a word behind it
+	ELSE
 mask		equ	$07aa		; COLS words per row, bit 23 = left pixel,
-					; 1 = still free
+	ENDIF				; 1 = still free
 heads		equ	$0800		; last survivor per bucket, before mask is
 					; needed; modulo: a 2048-word boundary
+	IF	HIRES
+ytri		equ	$11fa
+	ELSE
 ytri		equ	mask+SCREEN_H0*COLS	; 3 words per triangle, see make_ps1_demo.py
+	ENDIF
 ynorm		equ	ytri+N_TRI*3	; 3 signed bytes in one word
 
 WAITTX	macro
@@ -161,7 +205,7 @@ ktinta		dc	@cvi(0.498047*8388608.0)	; 1.25 * 3 * 544/4096
 kff00		dc	$00ff00
 kbias		dc	$000080
 kotz		dc	341*512
-kbank		dc	$007f00
+kbank		dc	$00ff00-$8000*SCENE
 khdrn		dc	-PIXEL*32768
 kv		dc	$ff0000
 k24th		dc	349526		; 2^23/24, rounded up
@@ -213,6 +257,10 @@ cn		ds	1
 sx		ds	1
 runk		ds	1
 runn		ds	1
+	IF	HIRES
+ktop		ds	1		; first row of the slice; k240: the one after it
+prev		ds	1		; last triangle kept for the next slice
+	ENDIF
 xtop		equ	*
 
 F_TWO		equ	0		; the triangle touches two words of a row
@@ -221,6 +269,7 @@ F_LOWER		equ	2		; tall: in the lower half
 F_LEFT		equ	3		; the middle corner is on the left
 F_ODD		equ	4		; no upper half, or tall
 F_TALL		equ	5		; more than PIECE rows
+F_PAIR		equ	6		; HIRES: two pixels to a unit
 F_HOLE		equ	20		; may hold see-through texels
 
 	org	y:$7
@@ -715,13 +764,21 @@ sorted
 	move	y:(r4)+,a		; first row
 	cmp	b,a	x:<k240,x1
 	jge	<tri_next
+	IF	HIRES
+	cmp	x1,b	a1,y:<rowy
+	jgt	<tri_below
+	move	x:<ktop,x0
+	cmp	x0,a	a1,x0
+	jlt	<tri_above
+	ELSE
 	tst	a	a1,y:<rowy
 	jmi	<tri_above
 	cmp	x1,b	a1,x0
 	jgt	<tri_below
+	ENDIF
 	sub	x0,b	y:<bmin,x1
 	move	b1,y:<rows
-	IF	WIDE
+	IF	BIG
 	move	#>255,x0		; as many as xinv knows
 	cmp	x0,b
 	jgt	<large
@@ -1082,7 +1139,7 @@ newrow
 	jeq	<newtri
 	move	x:<k16,x1
 	mpy	x1,x0,a	#>C_ROW<<16,x0
-	IF	WIDE
+	IF	BIG
 	move	x0,x:(r3)+
 	move	a0,x:(r3)+
 	move	l:<savx,x		; there are no banks
@@ -1108,7 +1165,7 @@ newtri
 	move	#>1024,y1
 	mpy	x1,y1,a	x:<k8,x1
 	move	a0,x:(r3)+		; number * 8
-	IF	WIDE
+	IF	BIG
 	move	x:<k16,y1
 	mpy	x0,y1,a	x:<xoff,x0
 	move	a0,x:(r3)+		; Y
@@ -1118,8 +1175,16 @@ newtri
 	ENDIF
 	mpy	x1,x0,b	x:<lastbank,x0
 	move	b0,a
+	IF	HIRES
+	or	x0,a	x:<xoff,x0
+	move	x:<k16,y1
+	mpy	x0,y1,b	a1,x:(r3)+	; Y<<16 | bank<<8
+	move	l:<savx,x
+	move	b0,x:(r3)+		; the column its spans count from
+	ELSE
 	or	x0,a	l:<savx,x
 	move	a1,x:(r3)+		; Y<<16 | bank<<8
+	ENDIF
 	rts
 
 
@@ -1135,6 +1200,11 @@ build
 	move	a,y:<c2+2
 	move	a,y:<tint
 	ENDIF
+	IF	HIRES
+	clr	a
+	move	a,x:<ktop
+	jsr	<slice_open
+	ELSE
 	move	#>mask,r2
 	move	#>$ffffff,x0
 	IF	WIDE
@@ -1149,6 +1219,7 @@ build
 	move	#>$ffff00,x0
 	rep	#SCREEN_H
 	move	x0,y:(r2)+n2
+	ENDIF
 	move	#>xbands,r0
 	move	#>$7fffff,x0
 	move	#>$800000,x1
@@ -1164,15 +1235,44 @@ build_bands
 	movep	#0,x:<<m_tx		; the padding unit
 	jmp	<tri_next
 
+	IF	HIRES
+; All pixels of a slice are free, and nothing is kept for the next one.  The
+; sender is off: it takes longer than MARGIN units.
+slice_open
+	bclr	#14,x:<<m_crb
+	move	#>xfirst,x0
+	move	x0,x:<prev
+	move	#>mask,r2
+	move	#>$ffffff,x0
+	move	#>SLICE*COLS,x1
+	rep	x1
+	move	x0,y:(r2)+
+	move	#>mask+COLS-1,r2	; the last word has 16 pixels
+	move	#COLS,n2
+	move	#>$ffff00,x0
+	rep	#SLICE
+	move	x0,y:(r2)+n2
+	rts
+	ENDIF
 
 tri_hole
 	bset	#F_HOLE,x:<flags
 	jmp	<tri_extent
 tri_above				; first row above the picture
+	IF	HIRES			; or slice
+	move	x:<ktop,x0
+	cmp	x0,b
+	ELSE
 	tst	b
+	ENDIF
 	jle	<tri_next
 	jmp	<large
 tri_below				; last row below it
+	IF	HIRES
+	move	x:<prev,r0		; the next slice wants it, too
+	move	r1,x:<prev
+	move	r1,x:(r0)
+	ENDIF
 	cmp	x1,a
 	jge	<tri_next
 	jmp	<large
@@ -1229,6 +1329,23 @@ cover2_end
 
 ; One run of the current row: X:runk pixels after the first one, X:runn long.
 run_out
+	IF	HIRES
+	move	x:<runn,a
+	move	#>RUN,x0
+	cmp	x0,a
+	jle	<run_fits
+	sub	x0,a	x0,x:<runn	; longer than the ring likes: in pieces
+	move	a1,x:>xrest
+	jsr	<run_fits
+	bset	#23,x:<lastbank		; the same row once more
+	move	x:<runk,a
+	move	#>RUN,x0
+	add	x0,a	x:>xrest,x0
+	move	a1,x:<runk
+	move	x0,x:<runn
+	jmp	<run_out
+run_fits
+	ENDIF
 	move	x:<runn,a
 	move	x:<booked,x0
 	add	x0,a	#>8,x0
@@ -1260,6 +1377,9 @@ run_out
 run_based
 	ENDIF
 	move	a1,x1			; first pixel
+	IF	HIRES
+	jset	#F_PAIR,x:<flags,run_pairs
+	ENDIF
 	clr	a	x:<runn,y1
 	move	#>LOOP*65536,a0
 	mac	x1,y0,a	x:<khdrn,x0
@@ -1704,7 +1824,7 @@ light_end
 	mpy	x0,y0,a	y:<sumg,x0
 	asl	a	x:<ktinta,x1
 	add	x1,a	x:<kbias,b
-	sub	x0,a	#>$2000,x1
+	sub	x0,a	#>SHADES*256,x1
 	jmi	<tint_done
 	add	x1,b
 	sub	x0,a
@@ -1918,13 +2038,24 @@ large_base
 	jsr	<hole_bands
 large_solid
 	jsr	<shade
+	IF	HIRES
+	jsr	>pair_test
+	ENDIF
 	move	y:<rowy,a		; mask of the first row in the picture
+	IF	HIRES
+	move	x:<ktop,x0
+	cmp	x0,a	#>COLS,y0
+	tlt	x0,a
+	move	a1,x0
+	mpy	x0,y0,a	x:<kmap,x0
+	ELSE
 	tst	a	#>COLS,y0
 	jpl	<large_row
 	clr	a
 large_row
 	move	a1,x0
 	mpy	x0,y0,a	#>mask,x0
+	ENDIF
 	asr	a
 	move	a0,a
 	add	x0,a	x:<pt,r0
@@ -2045,10 +2176,18 @@ walk_half
 	move	x:<mptr,r2
 	move	#COLS,n2
 	move	y:<rowy,a
+	IF	HIRES
+	move	x:<ktop,x1
+	cmp	x1,a	y:<rows,x0
+	jlt	<walk_top
+walk_top_ok
+	tfr	a,b	x:<k240,x1
+	ELSE
 	tst	a	y:<rows,x0
 	jmi	<walk_top
 walk_top_ok
 	tfr	a,b	#>SCREEN_H,x1
+	ENDIF
 	add	x0,a	b,x0		; X0 = first row
 	cmp	x1,a	a1,y:<rowy
 	tgt	x1,a
@@ -2239,9 +2378,12 @@ find_next
 	jgt	<find_word
 	rts
 
-; Clipped at the top: advance the chains to row 0, or over the whole half.
+; Clipped at the top: advance the chains to its row, or over the whole half.
 ; A = first row (< 0), X0 = rows.
 walk_top
+	IF	HIRES
+	sub	x1,a			; counted from the slice
+	ENDIF
 	neg	a
 	cmp	x0,a
 	tgt	x0,a
@@ -2292,8 +2434,19 @@ build_done
 	move	#>mask,r2
 	move	#7*COLS,n2
 	move	#COLS,n0
+	IF	HIRES
+	move	x:<prev,r0		; the next slice's list ends here
+	move	x:<ktop,a
+	asr	a	#0,x0
+	asr	a	x0,x:(r0)
+	move	#>xbands,x0
+	add	x0,a
+	move	a1,r5
+	do	#SLICE/8,extent_end
+	ELSE
 	move	#>xbands,r5
 	do	#BANDS,extent_end
+	ENDIF
 	move	#>0,x1
 	jsr	<ring_wait
 	move	#lv,r4
@@ -2360,6 +2513,24 @@ extent_none
 	move	(r5)+
 	move	(r5)+
 extent_end
+	ENDIF
+	IF	HIRES
+	jsr	>slice_fill
+	move	x:<kmap,a
+	move	#>SLICE*COLS,x0
+	sub	x0,a	x:<k240,b
+	move	a1,x:<kmap
+	move	b,x:<ktop
+	move	#>SLICE,x0
+	add	x0,b	#>SCREEN_H,x0
+	cmp	x0,b	b1,x:<k240
+	jgt	<slices_end
+	move	x:>xfirst,x0
+	move	x0,x:<node
+	jsr	<slice_open
+	jmp	<tri_next
+slices_end
+	jsr	>keep_bands
 	ENDIF
 	move	#>FLUSH+8,x1
 	jsr	<ring_wait
@@ -2471,13 +2642,21 @@ over_frame
 	IF	SCENE
 	dc	4095-2048		; first column with its middle at or right of
 	ELSE				; an edge
+	IF	WIDE
+	dc	4095			; the original's own columns
+	ELSE
 	dc	4095-1101		; first column at or right of an edge
+	ENDIF
 	ENDIF
 	dc	CENTRE_Y,1024,64000,$ffff00
 over_picture
 	dc	RING-MARGIN,RING-1,RING-24,MARGIN
 	dc	ytri-3*xnode,SCREEN_W*4096,$fff000,12,24,tabs,tabe,COLS,mask,xinv
+	IF	HIRES
+	dc	SLICE
+	ELSE
 	dc	SCREEN_H
+	ENDIF
 	dc	2796203			; 2^23/3, rounded up
 	dc	23*4096,PIECE
 
@@ -2546,5 +2725,242 @@ add_delta
 	add	x0,b
 	move	b1,x:(r0)+
 	rts
+
+	IF	HIRES
+; =============================================================================
+; The rest of the program lies in X memory, behind the texture coordinates.
+; =============================================================================
+	org	p:HIGH+xfirst
+	dc	0,0,xbefore
+	dup	3*BANDS				; nothing drawn yet
+	dc	$7fffff,$800000
+	endm
+
+; Header of 0 to 16 pixels in pairs
+pair_code
+	dc	0,(LOOP-PIXEL)<<16
+	dc	(C_PAIR-7)<<16,(C_ODD-6)<<16,(C_PAIR-14)<<16,(C_ODD-12)<<16
+	dc	(C_PAIR-21)<<16,(C_ODD-18)<<16,(C_PAIR-28)<<16,(C_ODD-24)<<16
+	dc	(C_PAIR-35)<<16,(C_ODD-30)<<16,(C_PAIR-42)<<16,(C_ODD-36)<<16
+	dc	(C_PAIR-49)<<16,(C_ODD-42)<<16,(C_PAIR-56)<<16
+
+; Are its texels at least two pixels wide?
+pair_test
+	jset	#F_HOLE,x:<flags,pair_no
+	move	y:<dudx,a
+	abs	a	y:<dvdx,b
+	abs	b	#>128,x0
+	cmp	x0,a
+	jgt	>pair_no
+	cmp	x0,b
+	jgt	>pair_no
+	bset	#F_PAIR,x:<flags
+pair_no
+	rts
+
+; A run in pairs: X1 = its first column, R4 and B1 = U and V there, Y0 = 2^7.
+; A pair has the texel of its middle.
+run_pairs
+	mpy	x1,y0,a	b1,x1
+	mpy	x1,y0,b	a0,x0
+	move	b0,b			; V<<16
+	move	x:<runn,a
+	move	#>17,y1
+	cmp	y1,a	a1,y1		; Y1 = pixels
+	jge	>pairs_long
+	move	#>pair_code-HIGH,x1
+	add	x1,a
+	move	a1,r0
+	nop
+	move	x:(r0),a
+	or	x0,a
+	move	a1,x:(r3)+
+pairs_first
+	move	x:<kv,y0
+	jclr	#0,y1,pairs_even
+	tfr	b,a	r4,x1
+	and	y0,a
+	or	x1,a	y:<dudx,x1
+	move	a1,x:(r3)+
+	move	r4,a
+	add	x1,a	y:<dvdx8,x0
+	move	a1,r4
+	add	x0,b
+pairs_even
+	move	y:<dudx,a		; half a pixel on
+	asr	a	r4,x1
+	add	x1,a
+	move	a1,r4
+	move	y:<dvdx8,a
+	asr	a
+	add	a,b	y1,a
+	lsr	a	y:<dudx,x0
+	jeq	>pairs_done
+	move	a1,y1
+	tfr	x0,a	y:<dvdx8,x0
+	asl	a
+	move	a1,n4			; two pixels a step
+	tfr	x0,a
+	asl	a
+	move	a1,x0
+	do	y1,pairs_out
+	tfr	b,a	r4,x1
+	and	y0,a	(r4)+n4
+	or	x1,a
+	add	x0,b	a1,x:(r3)+
+pairs_out
+	move	y:<dudx,n4
+pairs_done
+	rts
+pairs_long
+	move	#>C_LONG2<<16,a
+	or	x0,a	x:<k16,x1
+	mpy	x1,y1,a	a1,x:(r3)+
+	move	a0,x:(r3)+
+	jmp	>pairs_first
+
+; What of this slice was drawn on the page and is free now becomes black.  From
+; the last row up, for each row spoils the word behind its last one.
+; Y:us = the row, Y:vs = its header, Y:h1 = first column, Y:h2 = the one after
+; the last, both at a word's edge.
+slice_fill
+	move	x:<ktop,a
+	asr	a	x:>xpage,x0
+	asr	a	#2,n5
+	add	x0,a	#>2*(SLICE/8)-2,x0
+	add	x0,a	#>mask+SLICE*COLS-COLS,x0
+	move	a1,r5
+	move	x0,y:<us
+	move	x:<ktop,a
+	move	#>SLICE-1,x0
+	add	x0,a	x:<k16,y0
+	move	a1,x0
+	mpy	x0,y0,a	#>C_FILL<<16,x0
+	move	a0,a
+	or	x0,a
+	move	a1,y:<vs
+	do	#SLICE/8,fill_end
+	move	x:(r5)+,a		; first and last, pixels<<12
+	move	x:(r5)-,b
+	move	(r5)-n5
+	cmp	a,b	#>0,x0
+	jlt	>fill_none
+	tst	a
+	tmi	x0,a
+	move	#>(SCREEN_W-1)*4096,x0
+	cmp	x0,b	x:<k12,y1
+	tgt	x0,b
+	move	a,x0
+	mpy	x0,y1,a	x:<k24th,y0
+	move	a1,x0
+	mpy	x0,y0,a	b,x0
+	move	a1,n1			; first word
+	mpy	x0,y1,b	#>12,x1
+	move	b1,x0
+	mpy	x0,y0,b	a1,x0
+	mpy	x0,x1,a	#>1,x0
+	move	a0,y:<h1
+	add	x0,b
+	move	b1,n2			; the one after the last
+	move	b1,x0
+	mpy	x0,x1,b	y:<us,r6
+	move	b0,y:<h2
+	move	y:<vs,x0
+	move	x0,y:<etl
+	do	#8,fill_rows
+	move	#>0,x1
+	jsr	<ring_wait		; the ring must not run dry
+	move	r6,r2
+	move	r6,r1
+	move	#>$555555,x0		; ends every search
+	move	x0,y:(r2+n2)
+	move	(r1)+n1
+	move	y:<h1,r0
+	move	#24,n0
+fill_covered				; find a free pixel
+	move	y:(r1)+,a
+	tst	a	(r0)+n0
+	jeq	>fill_covered
+	move	r0,r2			; R2 = first column of the next word
+	move	(r0)-n0
+fill_bit
+	lsl	a	(r0)+
+	jcc	>fill_bit
+	move	r0,b
+	move	y:<h2,x0
+	cmp	x0,b
+	jgt	>fill_next
+	move	r0,y:<efl		; first one + 1
+fill_length				; and how many there are
+	lsl	a	(r0)+
+	jcs	>fill_length
+	move	r2,x0
+	move	r0,b
+	sub	x0,b
+	jle	>fill_emit
+	move	r2,r0
+	move	#>$ffffff,x0
+fill_free
+	move	y:(r1)+,a
+	cmp	x0,a	(r0)+n0
+	jeq	>fill_free
+	move	r0,r2
+	move	(r0)-n0
+fill_bit2
+	lsl	a	(r0)+
+	jcs	>fill_bit2
+fill_emit
+	move	a1,y:<efx
+	move	#>4,x1
+	jsr	<ring_wait
+	move	y:<etl,x0
+	move	y:<efl,a
+	move	#>1,x1
+	sub	x1,a	x:<k16,y1
+	move	x0,x:(r3)+
+	move	a1,x0
+	mpy	x0,y1,a	y:<efl,x0
+	move	r0,b
+	sub	x0,b	a0,x:(r3)+
+	move	b1,x0
+	mpy	x0,y1,b	y:<efx,a
+	tst	a	b0,x:(r3)+
+	jne	>fill_bit
+	move	r2,r0
+	jmp	>fill_covered
+fill_next
+	move	y:<etl,a		; the row above
+	move	#>$100,x0
+	sub	x0,a	#COLS,n6
+	move	a1,y:<etl
+	move	(r6)-n6
+fill_rows
+	nop
+fill_none
+	move	y:<us,a
+	move	#>8*COLS,x0
+	sub	x0,a	y:<vs,b
+	move	a1,y:<us
+	move	#>$800,x0
+	sub	x0,b
+	move	b1,y:<vs
+fill_end
+	rts
+
+; The picture is complete: its bands take the place of the page's last ones.
+keep_bands
+	move	x:>xpage,r1
+	move	#>xbands,r0
+	do	#2*BANDS,keep_end
+	move	x:(r0)+,x0
+	move	x0,x:(r1)+
+keep_end
+	move	r1,a
+	move	#>xbefore+6*BANDS,x0
+	cmp	x0,a	#>xbefore,x0
+	tge	x0,a
+	move	a1,x:>xpage
+	rts
+	ENDIF
 
 	end
