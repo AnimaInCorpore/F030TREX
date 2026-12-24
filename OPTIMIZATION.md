@@ -723,10 +723,11 @@ a rock may fill the whole picture.
 **Checked:** 1,600 pictures from five flights equal the model's in every pixel, one across the
 4.8-day wrap, with spare pages finished and unfinished (`LIVE_PAINT=n` paints n
 times a picture in a benchmark). Over 12.8 hours in the model no rock touches a ship or
-appears in view. In a recording of two minutes 1,149 of 1,232 pictures stay
-exactly five blanks, 9.82 a second. 22 take nine to eleven: 4 in the first shot, 7 within
-two pictures of one of the 28 cuts, 11 within a shot. A tenth of the pictures needs more
-than the 100 ms; when several of those follow each other, one is skipped to stay on time.
+appears in view. In a recording of two minutes (2026-12-25, Hatari) 1,100 of 1,179 pictures stay
+exactly five blanks, 9.84 a second, and 19 take nine to eleven. The program before the runs in steps
+did the same in another flight: 1,149 of 1,232, 9.82 a second, 22 (4 in the first shot, 7 within
+two pictures of one of the 28 cuts, 11 within a shot). When several pictures that need more
+than the 100 ms follow each other, one is skipped to stay on time.
 
 #### Frostline (`frost`)
 
