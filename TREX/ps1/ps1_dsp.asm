@@ -27,8 +27,8 @@
 ;   5 PICTURE      the span stream over SSI, then
 ;                                -> 60 words, first and last pixel << 12 that
 ;                                   was drawn in each band of eight rows
-;                                   (LIVE: per four rows a word for the columns
-;                                   0-191 and one for the rest, a bit per eight
+;                                   (LIVE: per four rows a word for each 192
+;                                   columns and one for the rest, a bit per eight
 ;                                   pixels if any of the 8 x 4 was drawn)
 ;   6 READX addr,count           -> count words
 ;
@@ -2377,13 +2377,20 @@ extent_end
 	move	#>$7f7f7f,y1
 	do	#SCREEN_H/4,cells_end
 	clr	b
+	IF	WIDE
+	do	#3,cells_most
+	ENDIF
 	do	#8,cells_left
 	jsr	<cells_word
 	nop
 cells_left
 	move	b1,x:(r1)+
 	clr	b
-	do	#COLS-8,cells_right
+	IF	WIDE
+	nop
+cells_most
+	ENDIF
+	do	#COLS-8-16*WIDE,cells_right
 	jsr	<cells_word
 	nop
 cells_right
@@ -2402,7 +2409,7 @@ build_drain
 	WAITTX
 	IF	LIVE
 	move	#>xnode,r0
-	do	#SCREEN_H/2,build_sent
+	do	#SCREEN_H/2*(1+WIDE),build_sent
 	ELSE
 	move	#>xbands,r0
 	do	#2*BANDS,build_sent

@@ -1004,14 +1004,16 @@ PS1_DSP_BUILD=./TREX/dsp/build/ps1
 	fi
 
 # Films on the same renderer, OPTIMIZATION.md section 1.6: FILM=hoth (two
-# walkers, 256x176), hoth_hires (one, 640x312), destroyer (640x256) or chase
-# (256x136), which is no film but makes itself up as it goes, never the same way
-# twice: FILM_FLAGS=-DLIVE_SEED=n for one flight again.  They are made of local
+# walkers, 256x176), hoth_hires (one, 640x312), destroyer (640x256), chase
+# (256x136) or chase_hires (640x256, needs 14 MB).  A chase is no film but makes
+# itself up as it goes, never the same way twice: FILM_FLAGS=-DLIVE_SEED=n for one
+# flight again.  They are made of local
 # game data (docs/asset-conversion.md), so everything goes to the git-ignored
 # blender/films/$(FILM), and DOSBOX is needed.
 #   make DOSBOX=... FILM=chase film        FILM.TOS
 #   make DOSBOX=... FILM=chase film_bench  FILMBNCH.TOS: FILM_PICTURES unpaced
-#   make HATARI=... FILM=chase film_run    FILM.TOS on an emulated 4 MB Falcon
+#   make HATARI=... FILM=chase film_run    FILM.TOS on an emulated Falcon with
+#                                          4 MB, or 14 for chase_hires
 FILM=chase
 FILM_DIR=./blender/films/$(FILM)
 FILM_PICTURES=300
@@ -1021,11 +1023,13 @@ FILM_MONITOR=rgb
 FILM_TABLES_hoth=./tools/make_hoth_film.py ./blender/swbf/whiteout-film/model $(FILM_DIR) 12.5
 FILM_TABLES_hoth_hires=./tools/make_hoth_film.py ./blender/swbf/whiteout-film-hi/model $(FILM_DIR) 8.3333333
 FILM_TABLES_chase=./tools/make_chase_film.py ./blender/swbf $(FILM_DIR)
+FILM_TABLES_chase_hires=./tools/make_chase_film.py --hires ./blender/swbf $(FILM_DIR)
+FILM_MEMORY_chase_hires=14
 FILM_TABLES_destroyer=./tools/make_destroyer_film.py ./blender/swbf $(FILM_DIR) 8.3333333
 FILM_VASM=$(VASM) ./TREX/ps1/ps1_demo.s -quiet -Felf -m68030 -I. -I$(FILM_DIR) -ITREX/ps1 -DSCENE $(FILM_FLAGS)
 .PHONY: film_data
 film_data: create_dirs $(VASM) $(VLINK) ./TREX/m68030/build/ssi_dma4.o
-	@test -n "$(FILM_TABLES_$(FILM))" || { echo "FILM is hoth, hoth_hires, chase or destroyer"; exit 1; }
+	@test -n "$(FILM_TABLES_$(FILM))" || { echo "FILM is hoth, hoth_hires, chase, chase_hires or destroyer"; exit 1; }
 	mkdir -p $(FILM_DIR)
 	python3 $(FILM_TABLES_$(FILM))
 	$(call assemble_ps1,$(FILM_DIR),$(FILM_DIR)/model.inc)
@@ -1038,7 +1042,7 @@ film_bench: film_data
 	$(VLINK) $(FILM_DIR)/bench.o ./TREX/m68030/build/ssi_dma4.o -tos-fastload -b ataritos -s -e start -o $(FILM_DIR)/FILMBNCH.TOS
 film_run:
 	@test -s $(FILM_DIR)/FILM.TOS || { echo "Build it first: make FILM=$(FILM) film"; exit 1; }
-	cd $(FILM_DIR) && "$(abspath $(HATARI))" --machine falcon --cpulevel 3 --cpuclock 16 --cpu-exact true --mmu false --videl-contention true --dsp emu --memsize 4 --ttram 0 --monitor $(FILM_MONITOR) --tos "$(abspath $(TOS402))" --fast-boot true --patch-tos true --confirm-quit off --harddrive . --auto 'C:\FILM.TOS'
+	cd $(FILM_DIR) && "$(abspath $(HATARI))" --machine falcon --cpulevel 3 --cpuclock 16 --cpu-exact true --mmu false --videl-contention true --dsp emu --memsize $(or $(FILM_MEMORY_$(FILM)),4) --ttram 0 --monitor $(FILM_MONITOR) --tos "$(abspath $(TOS402))" --fast-boot true --patch-tos true --confirm-quit off --harddrive . --auto 'C:\FILM.TOS'
 
 # The old release's DSP image, named for a self-contained Falcon directory.
 ./TREX/m68030/TREX.LOD: ./TREX/dsp/trex_dsp.lod

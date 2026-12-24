@@ -130,6 +130,8 @@ class Scene:
         self.pages, self.cluts, self.frames = [], [], []
         self.masks = None
         self.nested = False             # lit texels by the triangles' outlines, not boxes
+        self.lights = 0                 # lit texels for so many light levels, each: a page's
+                                        # colour tables follow the triangles' one
         self.sets = []
         self.new_set()
 
@@ -234,7 +236,7 @@ class Scene:
             if f["level"] is not None:
                 f["level"] = np.concatenate((f["level"], np.zeros(triangles - len(f["level"]), np.uint8)))
 
-    def point_list(self, points):
+    def point_list(self, points, f):
         if not len(points):
             return b"\0\0"
         flat = {}
@@ -243,8 +245,15 @@ class Scene:
                 flat[int(y) * self.width + int(x)] = int(word)
         out, last = [], 0
         for place in sorted(flat):
-            if place - last > 65535:
-                fail("a gap of more than 65535 pixels between points")
+            while place - last > 65535:         # a step on the way that nobody sees
+                if f["backdrop"] is None:
+                    fail("a gap of more than 65535 pixels between points")
+                hidden = self.covered(f).reshape(-1)[last + 1:last + 65536]
+                if f["shadow"] is not None or hidden.all():
+                    fail("a gap of more than 65535 pixels between points")
+                step = 65535 - int(hidden[::-1].argmin())
+                last += step
+                out.append(struct.pack(">HH", step, int(np.reshape(f["backdrop"][1], -1)[last])))
             out.append(struct.pack(">HH", place - last, flat[place]))
             last = place
         return struct.pack(">H", len(out)) + b"".join(out)
@@ -355,14 +364,31 @@ class Scene:
             out += np.packbits(c, 1).tobytes()
         return out
 
+    @staticmethod
+    def patches(all_uv, table):
+        """A number per triangle, the same for those that hang together on their page."""
+        above = list(range(len(table)))
+
+        def top(i):
+            while above[i] != i:
+                above[i] = i = above[above[i]]
+            return i
+        at = {}
+        for i, (uv, (_, page)) in enumerate(zip(all_uv, table)):
+            for corner in uv:
+                above[top(i)] = top(at.setdefault((page, corner), i))
+        return [top(i) for i in range(len(table))]
+
     def nested_texels(self, all_uv, table):
         """lit_texels for many slanted triangles: only what a triangle needs takes
         room, so that pieces of the pages interlock."""
         pieces = {}
+        patches = self.patches(all_uv, table) if self.lights else [0] * len(table)
         for i, (uv, (_, page)) in sorted(enumerate(zip(all_uv, table)), key=lambda e: min(e[1][0])):
             uv = np.array(uv)
             if np.ptp(uv, 0).max() > 255 - 2 * NEST:
                 fail("a triangle covers more than 250 texels")
+            page = page, patches[i]
             for piece in pieces.setdefault(page, []):
                 low, high = np.minimum(piece[0], uv.min(0)), np.maximum(piece[1], uv.max(0))
                 if (high - low).max() < 256 - 2 * NEST:
@@ -372,7 +398,7 @@ class Scene:
             else:
                 pieces[page].append([uv.min(0), uv.max(0), [i]])
         items = []
-        for page, those in pieces.items():
+        for (page, _), those in pieces.items():
             for low, high, who in those:
                 low = low - NEST
                 w, h = high + NEST + 1 - low
@@ -502,9 +528,17 @@ class Scene:
 
         o.add("PD_INV", "L", [0] + [min(0x7FFFFF, round((1 << 23) / n)) for n in range(1, 256)])
         o.add("PD_GRAD", "L", [0] + [max(0, min(0x7FFFFF, (1 << 22) // d - 1)) for d in range(1, 1025)])
-        direct = not live and all(f["level"] is None for f in self.frames)
+        direct = bool(self.lights) or not live and all(f["level"] is None for f in self.frames)
         tri, uvs, table, rest, counts = ([e for s in self.sets for e in s[k]] for k in ("tri", "uv", "table", "rest", "counts"))
-        if direct:                      # colour tables are applied already
+        if self.lights:                 # every level applied: takes memory, saves time
+            first = {page: clut for clut, page in table}
+            pages, self.pages = self.pages, [np.frombuffer(p, np.uint8).reshape(256, 256).astype(int) + 256 * first.get(k, 0)
+                                             for k, p in enumerate(self.pages)]
+            strip, uvs, offsets = self.nested_texels(uvs, table)
+            self.pages, light_bytes = pages, len(strip)
+            strip, cluts = np.frombuffer(strip, ">u2"), np.array(self.cluts)
+            texels = b"".join(cluts[(strip >> 8) + k, strip & 255].astype(">u2").tobytes() for k in range(self.lights))
+        elif direct:                    # colour tables are applied already
             texels, uvs, offsets = (self.nested_texels if self.nested else self.lit_texels)(uvs, table)
         elif any(clut is None for clut, _ in table):
             fail("levels need colour tables")
@@ -527,6 +561,7 @@ class Scene:
         if self.masks:                  # shadows: two (shift, mask) per darkness
             o.add("PD_MASKS", "L", [w for level in self.masks for w in level])
         places, records = {}, []
+        lights = [("LIGHTS", self.lights), ("LIGHT_BYTES", light_bytes)] if self.lights else []
 
         def store(kind, key, data):
             if key is None:
@@ -542,10 +577,11 @@ class Scene:
             self.use(f["set"])
             f["cells"] = self.cells(f)
         for f in self.frames:
+            self.use(f["set"])
             f["at"] += [store("backdrop", f["backdrop"][0], np.asarray(f["backdrop"][1]).astype(">u2").tobytes())
                         if f["backdrop"] else 0,
                         store("shadow", None, f["shadow"]) if f["shadow"] else 0]
-            f["at"] += [store("points", None, self.point_list(f[k])) for k in ("behind", "front")]
+            f["at"] += [store("points", None, self.point_list(f[k], f)) for k in ("behind", "front")]
             f["at"] += [store("level", None, bytes(f["level"])) if f["level"] is not None else 0,
                         store("cells", None, f["cells"])]
             records += f["at"]
@@ -561,7 +597,7 @@ class Scene:
                  ("LIVE", int(bool(live))), ("DIRECT", int(direct)), ("SHAPES", int(self.rest[-1] is None)),
                  ("CELL_LONGS", (self.width // CELL[0] + 31) // 32), ("CELL_ROWS", self.height // CELL[1]),
                  ("SHADOWS", int(any(f["shadow"] for f in self.frames))),
-                 ("LEVELS", int(bool(live) or any(f["level"] is not None for f in self.frames))), *more])
+                 ("LEVELS", int(bool(live) or any(f["level"] is not None for f in self.frames))), *lights, *more])
         (out / "model.inc").write_text(
             "; Written by tools/make_scene_demo.py\n" + "".join("%s\t\tequ\t%d\n" % e for e in (
                 ("SCENE", 1), ("N_OBJ", len(self.counts)), ("N_VERT", count), ("N_TRI", size),

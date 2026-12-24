@@ -42,9 +42,10 @@ LINE_BYTES	equ	WIDTH*2
 PAGE_BYTES	equ	LINE_BYTES*(HEIGHT+16)	; 16 spare rows: a damaged stream
 						; cannot write past them
 PAGES		equ	3
+SPARES		equ	LIVE&WIDE		; as many again: the next shot's (14 MB)
 	ifd	SCENE
 BANDS		equ	1			; not used: F_CELLS says what is covered
-STREAM_BYTES	equ	64*1024*(1+WIDE)
+STREAM_BYTES	equ	64*1024*(1+WIDE*(1+LIVE*4))	; LIVE: whatever comes
 	else
 BANDS		equ	HEIGHT/8
 STREAM_BYTES	equ	256*1024		; two of them
@@ -240,11 +241,11 @@ make_buffers
 	clr.b	d0
 	lea	page_base,a0
 	move.l	d0,a1
-	moveq	#PAGES-1,d1
+	moveq	#PAGES*(1+SPARES)-1,d1
 .page	move.l	d0,(a0)+
 	add.l	#PAGE_BYTES,d0
 	dbra	d1,.page
-	move.l	#(PAGES*PAGE_BYTES)/16,d1
+	move.l	#(PAGES*(1+SPARES)*PAGE_BYTES)/16,d1
 	moveq	#0,d0
 .wipe	move.l	d0,(a1)+
 	move.l	d0,(a1)+
@@ -561,7 +562,11 @@ picture_done
 prepare_now				; waits for the next step's time
 	tst.b	every_step
 	bne.s	prepare
-.wait	bsr	step_is_due
+.wait
+	if	SPARES
+	bsr	spare_paint
+	endc
+	bsr	step_is_due
 	bmi.s	.wait
 	else
 prepare_now
@@ -1150,13 +1155,27 @@ read_bands
 ; vertical blank changes the page; meanwhile the third page is being drawn.
 show_page
 	ifd	PS1_BENCH			; measured without waiting
+	if	SPARES
+	ifd	LIVE_PAINT			; for tests: as if there were time
+	moveq	#LIVE_PAINT-1,d7
+.paint	bsr	spare_paint
+	dbra	d7,.paint
+	endc
+	endc
 	move.l	draw_base,d0
 	bsr	video_base
 	move.l	$466.w,last_blank
 	rts
 	else
+	if	SPARES
+	bra.s	.look
+.time	bsr	spare_paint
+.look	tst.b	flip_waits			; the picture before is still waiting
+	bne.s	.time
+	else
 	tst.b	flip_waits			; the picture before is still waiting
 	bne.s	show_page
+	endc
 .blank	move.l	$466.w,d1			; and the page drawn next must be off
 	cmp.l	last_blank,d1			; the screen: one blank after that
 	beq.s	.blank
@@ -1291,6 +1310,7 @@ record_stop
 ;
 ; a0 triangle table   a1 stream   a2 screen   a3 row   a4 CLUT bank
 ; a5 texture   a6 .pixels   d2 row length   d5 CLUTs of the page
+; (LIGHTS: a4 light level per triangle, a5 the texture lit so)
 ; d7 last safe start of a span
 ; -----------------------------------------------------------------------------
 	if	DIRECT				; texels are screen words, lit already
@@ -1343,6 +1363,9 @@ draw
 	move.l	draw_stream,a1
 	addq.l	#2,a1				; padding unit
 	lea	.pixels(pc),a6
+	ifd	LIGHTS
+	move.l	draw_levels,a4
+	endc
 	move.l	#hole_list,hole_end
 	moveq	#0,d0
 	moveq	#0,d1
@@ -1453,12 +1476,18 @@ draw
 	endc
 	if	LEVELS
 	moveq	#0,d1
+	if	DIRECT=0
 	move.l	draw_levels,a4
+	endc
 	lsr.w	#3,d6
 	move.b	(a4,d6.w),d1
+	if	DIRECT				; another copy of all texels
+	add.l	(light_way,d1.l*4),a5
+	else
 	lsl.w	#8,d1
 	add.l	d1,d1
 	add.l	d1,d5
+	endc
 	endc
 	if	DIRECT=0
 	move.l	d5,a4
@@ -2200,6 +2229,15 @@ zero_texel	dc.b	0
 full_texel	dc.b	-1
 name_music	dc.b	"TREX.SND",0
 	endc
+	ifd	LIGHTS				; from the first level's texels to each
+	cnop	0,4
+light_way
+.k	set	0
+	rept	LIGHTS
+	dc.l	.k*LIGHT_BYTES
+.k	set	.k+1
+	endr
+	endc
 text_machine	dc.b	"This demo needs an Atari Falcon030.",13,10,0
 	if	WIDE
 text_monitor	dc.b	"This demo needs an RGB or TV monitor.",13,10,0
@@ -2215,7 +2253,7 @@ text_dma	dc.b	"The sound DMA is in use or has no route from the DSP.",13,10,0
 	cnop	0,4
 old_ssp		ds.l	1
 old_cache	ds.l	1
-page_base	ds.l	PAGES
+page_base	ds.l	PAGES*(1+SPARES)
 draw_base	ds.l	1
 draw_bands	ds.l	1
 stream_base	ds.l	1
@@ -2305,4 +2343,4 @@ music_ring	ds.b	MUSIC_RING
 music_file	ds.b	MUSIC_BLOCK
 	endc
 stream_memory	ds.b	2*STREAM_BYTES+16
-page_memory	ds.b	PAGES*PAGE_BYTES+256
+page_memory	ds.b	PAGES*(1+SPARES)*PAGE_BYTES+256

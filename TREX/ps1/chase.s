@@ -70,7 +70,14 @@ T_SIZE		equ	16
 RECORDS		equ	8			; five are in use at a time
 L_CELLS		equ	F_SIZE
 L_FRONT		equ	L_CELLS+CELL_BYTES
-L_LEVEL		equ	L_FRONT+4+LV_MOTES*8*4
+	if	WIDE
+MOTE_DOTS	equ	16			; most per streak
+MOTE_BYTES	equ	6
+	else
+MOTE_DOTS	equ	8
+MOTE_BYTES	equ	4
+	endc
+L_LEVEL		equ	L_FRONT+4+LV_MOTES*MOTE_DOTS*MOTE_BYTES
 L_SIZE		equ	L_LEVEL+(TRIANGLES+3)/4*4
 
 Q14	macro					; >> 14; the result is a word
@@ -97,6 +104,15 @@ WEIGH	macro					; \3 = four weights at \1(a1) times the
 	add.l	d5,\3
 	Q14	\3
 	ext.l	\3
+	endm
+ANOTHER	macro					; d0 = a kind of shot that is not d6
+	move.w	#LV_SHOT_COUNT-1,d0
+	bsr	live_rnd
+	add.w	d6,d0
+	addq.w	#1,d0
+	cmpi.w	#LV_SHOT_COUNT,d0
+	blo.s	\1
+	subi.w	#LV_SHOT_COUNT,d0
 	endm
 ROW	macro					; \1 = d0-d2 times three words at (a1)+
 	move.w	(a1)+,\1
@@ -140,6 +156,15 @@ engine_start
 	lea	L_SIZE(a0),a0
 	dbra	d7,.record
 
+	if	SPARES
+	move.w	#1,spare_later			; nobody knows the next shot yet
+	move.l	#spare_empty,d0
+	sub.l	#data,d0
+	move.l	d0,spare_record+F_CELLS
+	add.l	#CELL_BYTES,d0
+	move.l	d0,spare_record+F_FRONT
+	endc
+
 	move.l	#(16*LIVE_LATE+3)*LV_KNOT-1,d0
 	move.l	d0,live_now
 	move.l	d0,live_wanted
@@ -163,7 +188,7 @@ engine_start
 
 engine_step
 	add.l	#STEP_TIME,due
-	addq.l	#1,live_wanted
+	addq.l	#LV_PACE,live_wanted
 	move.w	live_slot,step
 	tst.b	keys+1				; Esc
 	beq.s	.stay
@@ -199,7 +224,9 @@ live_ahead
 	addq.w	#1,d0
 	andi.w	#RECORDS-1,d0
 	move.w	d0,live_slot
+	rept	LV_PACE
 	bsr	live_step
+	endr
 	bsr	live_picture
 	st	live_ready
 	move.l	(sp)+,a5
@@ -267,10 +294,30 @@ read_cells
 .row	READABLE
 	move.l	HOST_DATA(a5),d0		; 24 cells
 	lsl.l	#8,d0
+	if	WIDE
+	READABLE
+	move.l	HOST_DATA(a5),d2		; 24
+	swap	d2
+	move.b	d2,d0
+	move.l	d0,(a0)+
+	READABLE
+	move.l	HOST_DATA(a5),d0		; 24
+	ror.l	#8,d0
+	move.w	d0,d2
+	move.l	d2,(a0)+
+	READABLE
+	move.l	HOST_DATA(a5),d2		; 8 and one beyond the edge
+	lsr.w	#1,d2
+	swap	d0
+	move.b	d2,d0
+	swap	d0
+	clr.w	d0
+	else
 	READABLE
 	move.l	HOST_DATA(a5),d2		; 8 and one beyond the edge
 	lsr.w	#1,d2
 	move.b	d2,d0
+	endc
 	move.l	d0,(a0)+
 	dbra	d1,.row
 	rts
@@ -903,17 +950,21 @@ live_unseen
 live_cut
 	move.w	live_kind,d6
 	bmi.s	.first
-	move.w	#LV_SHOT_COUNT-1,d0
-	bsr	live_rnd
-	add.w	d6,d0
-	addq.w	#1,d0
-	cmpi.w	#LV_SHOT_COUNT,d0
-	blo.s	.chosen
-	subi.w	#LV_SHOT_COUNT,d0
+	if	SPARES
+	move.w	live_next,d0
+	else
+	ANOTHER	.chosen
+	endc
 	bra.s	.chosen
 .first	move.w	#LV_SHOT_COUNT,d0
 	bsr	live_rnd
 .chosen	move.w	d0,live_kind
+	if	SPARES				; drawn a cut early: its sky gets
+	move.w	d0,d6				; painted meanwhile
+	ANOTHER	.drawn
+.drawn	move.w	d0,live_next
+	move.w	live_kind,d0
+	endc
 	mulu.w	#S_SIZE,d0
 	lea	data+LV_SHOTS,a2
 	add.l	d0,a2
@@ -1901,12 +1952,12 @@ live_dust
 	move.w	d2,d0
 	bsr	.inside
 	bge	.out
-	muls.w	#400,d1				; its end's place
+	muls.w	#LV_ACROSS,d1			; its end's place
 	divs.w	d3,d1
 	muls.w	#1000,d2
 	divs.w	d3,d2
 	exg	d3,d6
-	muls.w	#400,d4				; and its own
+	muls.w	#LV_ACROSS,d4			; and its own
 	divs.w	d3,d4
 	muls.w	#1000,d5
 	divs.w	d3,d5
@@ -1930,9 +1981,9 @@ live_dust
 	lsl.l	#7,d2
 	divs.w	d0,d2
 	ext.l	d2
-	cmpi.w	#7,d0
+	cmpi.w	#MOTE_DOTS-1,d0
 	bls.s	.short
-	moveq	#7,d0
+	moveq	#MOTE_DOTS-1,d0
 .short	lsr.w	#8,d3
 	cmpi.w	#15,d3
 	bls.s	.shade
@@ -1952,12 +2003,22 @@ live_dust
 	cmpi.l	#HEIGHT*128,d5
 	bhs.s	.outside
 	move.l	d5,d6
+	if	WIDE
+	lsr.l	#7,d6
+	mulu.w	#LINE_BYTES,d6
+	move.l	d4,d7
+	lsr.l	#8,d7
+	lsl.l	#2,d7
+	add.l	d7,d6
+	move.l	d6,(a2)+
+	else
 	add.l	d6,d6
 	andi.w	#$ff00,d6
 	move.l	d4,d7
 	lsr.l	#7,d7
 	add.w	d7,d6
 	move.w	d6,(a2)+
+	endc
 	move.w	d3,(a2)+
 .outside
 	add.l	d1,d4
@@ -1968,7 +2029,11 @@ live_dust
 	move.l	a2,d0
 	lea	L_FRONT+2(a6),a2
 	sub.l	a2,d0
+	if	WIDE
+	divu.w	#MOTE_BYTES,d0
+	else
 	lsr.l	#2,d0
+	endc
 	move.w	d0,-(a2)
 	rts
 .out	exg	d3,d6
@@ -1983,6 +2048,9 @@ live_dust
 	bss
 	cnop	0,4
 live_random	ds.l	1
+	if	SPARES
+live_next	ds.l	1			; word: the next kind of shot
+	endc
 live_now	ds.l	1			; the model's step
 live_wanted	ds.l	1			; the picture's
 live_last	ds.l	1			; the last known control point

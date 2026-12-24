@@ -166,7 +166,13 @@ clear_page
 	add.l	#triangle_table,d0
 	move.l	d0,draw_table
 	endc
+	if	SPARES
+	bsr	spare_swap
+	endc
 	move.w	page,d0
+	if	SPARES
+	add.w	page_set,d0
+	endc
 	lea	(page_frame,d0.w*4),a4
 	move.l	(a4),d0				; what is on the page
 	move.l	a6,(a4)
@@ -279,9 +285,79 @@ whole_page
 	dbra	d0,.copy
 	bra.s	background_done
 
+	if	SPARES
+SPARE_ROWS	equ	4			; at a time: 2 ms
+; The next shot's sky gets painted on three pages nobody sees while the program
+; has to wait anyway, so that its first pictures need no whole page.
+; A cut: change to them, as far as they are ready.  a6 = record.
+spare_swap
+	move.l	F_BACKDROP(a6),d0
+	cmp.l	page_sky,d0
+	beq.s	.same
+	move.l	d0,page_sky
+	move.w	page_set,d0			; the old ones: no record holds long
+	lea	(page_frame,d0.w*4),a0
+	rept	PAGES
+	clr.l	(a0)+
+	endr
+	eori.w	#PAGES,page_set			; 0 <-> PAGES
+	clr.w	spare_page
+	clr.l	spare_at
+	clr.l	spare_sky
+	move.w	#2,spare_later			; the old ones are still to be seen
+	bra.s	.page
+.same	tst.w	spare_later
+	beq.s	.page
+	subq.w	#1,spare_later
+.page	move.w	page,d0
+	add.w	page_set,d0
+	move.l	(page_base,d0.w*4),draw_base
+	rts
+
+; Some rows more, if there is anything to do.  Keeps a5.
+spare_paint
+	tst.w	spare_later
+	bne	.none
+	move.w	spare_page,d1
+	cmpi.w	#PAGES,d1
+	beq	.none
+	moveq	#PAGES,d0
+	sub.w	page_set,d0
+	add.w	d0,d1
+	lea	(page_frame,d1.w*4),a2
+	move.l	spare_sky,d0
+	bne.s	.known				; the model is ahead: at the end of a
+	move.w	live_next,d0			; shot it has the next but one here
+	mulu.w	#S_SIZE,d0
+	lea	data+LV_SHOTS+S_PLATE,a0
+	move.l	(a0,d0.l),d0
+	move.l	d0,spare_sky
+	move.l	d0,spare_record+F_BACKDROP
+.known	add.l	#data,d0
+	move.l	d0,a0
+	move.l	(page_base,d1.w*4),a1
+	move.l	spare_at,d1
+	add.l	d1,a0
+	add.l	d1,a1
+	moveq	#LINE_BYTES*SPARE_ROWS/32/4-1,d0
+.copy	rept	4*8
+	move.l	(a0)+,(a1)+
+	endr
+	dbra	d0,.copy
+	add.l	#LINE_BYTES*SPARE_ROWS,d1
+	cmpi.l	#LINE_BYTES*HEIGHT,d1
+	bne.s	.more
+	move.l	#spare_record,(a2)		; all of it: nothing but sky
+	moveq	#0,d1
+	addq.w	#1,spare_page
+.more	move.l	d1,spare_at
+.none	rts
+	endc
+
 	if	POINTS
 ; Sorted by address, so that a word is enough for the way to the next one; if
-; LIVE it is the way from the page's start, and there is no order.
+; LIVE it is the way from the page's start, and there is no order.  LIVE and WIDE
+; it is a long of bytes, and a point is two pixels.
 ; The backdrop shows again at the points of list d0.  Keeps d2 and a0.
 points_off
 	beq.s	.none
@@ -294,7 +370,13 @@ points_off
 	endc
 	moveq	#0,d0
 	bra.s	.next
-.point	move.w	(a1)+,d0
+.point
+	if	LIVE&WIDE
+	move.l	(a1)+,d0
+	addq.l	#2,a1
+	move.l	(a3,d0.l),(a2,d0.l)
+	else
+	move.w	(a1)+,d0
 	addq.l	#2,a1
 	if	LIVE
 	move.w	(a3,d0.l*2),(a2,d0.l*2)
@@ -305,6 +387,7 @@ points_off
 	else
 	lea	(a3,d0.l*2),a3
 	move.w	(a3),(a2)
+	endc
 	endc
 	endc
 .next	dbra	d7,.point
@@ -319,12 +402,19 @@ points_on
 	move.l	draw_base,a2
 	moveq	#0,d0
 	bra.s	.next
-.point	move.w	(a1)+,d0
+.point
+	if	LIVE&WIDE
+	move.l	(a1)+,d0
+	move.w	(a1),(a2,d0.l)
+	move.w	(a1)+,2(a2,d0.l)
+	else
+	move.w	(a1)+,d0
 	if	LIVE
 	move.w	(a1)+,(a2,d0.l*2)
 	else
 	lea	(a2,d0.l*2),a2
 	move.w	(a1)+,(a2)
+	endc
 	endc
 .next	dbra	d7,.point
 .none	rts
@@ -388,7 +478,18 @@ music_where
 
 	bss
 	cnop	0,4
-page_frame	ds.l	PAGES			; record of the picture on it, or 0
+page_frame	ds.l	PAGES*(1+SPARES)	; record of the picture on it, or 0
+	if	SPARES
+page_sky	ds.l	1			; the backdrop on the pages in use
+page_set	ds.w	1			; these are 0 on or PAGES on
+spare_page	ds.w	1			; of the others, the one being painted;
+spare_later	ds.w	1			; not before so many pictures
+		ds.w	1
+spare_at	ds.l	1			; how far
+spare_sky	ds.l	1			; with this backdrop, 0: not chosen yet
+spare_record	ds.b	F_SIZE			; of a picture without anything
+spare_empty	ds.b	CELL_BYTES+4
+	endc
 draw_levels	ds.l	1			; of the one being drawn
 	if	SETS-1
 draw_table	ds.l	1			; triangle_table of its meshes

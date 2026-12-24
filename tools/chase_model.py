@@ -31,6 +31,9 @@ SPIN, SPIN_RIM = 814, 312928        # most of a rock's turn in a step, and at th
 ASIDE = 75                  # cm a step: slower ones pass from side to side
 MOTES, BOX = 34, (4096, 2048, 4096)
 M32 = 0xFFFFFFFF
+# The picture: columns, rows, columns and rows of the DSP's projection at distance 1,
+# rows of a lens of 1; and model steps per picture
+WIDTH, HEIGHT, ACROSS, LENS, PACE = 256, 136, 400, 240, 1
 
 
 def s32(v):
@@ -164,13 +167,20 @@ class Shot:
         self.grip, self.length, self.depth, self.meshes, self.plate, self.lag, self.wait = grip, length, depth, meshes, plate, lag, wait
         turn = np.asarray(turn, float)
         self.turn = [[int(v) for v in row] for row in np.rint(turn * (ONE - 1)).astype(int)]
-        scale = np.array([240 * lens * .8 / 400, 240 * lens / 1000, 1])         # to the DSP's projection
+        scale = np.array([.48 * lens, LENS * lens / 1000, 1])       # to the DSP's projection
         self.view = [[int(v) for v in row] for row in np.rint(turn * scale[:, None] * (ONE - 1)).astype(int)]
         # a rock's radius in the view's x and y
         self.wide, self.high = round(scale[0] * ONE), round(scale[1] * ONE)
 
 
 WIDE, HIGH = round(128 / 400 * ONE), round(68 / 1000 * ONE)     # half the picture at distance 1
+
+
+def hires():
+    """The same view at 640 x 256, interlaced: a pixel is .923 rows wide."""
+    global WIDTH, HEIGHT, ACROSS, LENS, PACE, HIGH
+    WIDTH, HEIGHT, ACROSS, LENS, PACE = 640, 256, 1000, 443, 2
+    HIGH = round(128 / 1000 * ONE)
 
 
 class Rock:
@@ -304,7 +314,10 @@ class Chase:
     # ---- Shots --------------------------------------------------------------------
     def cut(self):
         n = len(self.shots)
-        self.shot = self.rnd(n) if self.shot < 0 else (self.shot + 1 + self.rnd(n - 1)) % n
+        first = self.shot < 0
+        self.shot = self.next if PACE > 1 and not first else self.rnd(n) if first else (self.shot + 1 + self.rnd(n - 1)) % n
+        if PACE > 1:                    # drawn a cut early: its sky gets painted meanwhile
+            self.next = (self.shot + 1 + self.rnd(n - 1)) % n
         shot = self.shots[self.shot]
         self.cut_at = self.now + shot.length[0] + self.rnd(shot.length[1])
         self.lag, self.swing = shot.lag[0] + self.rnd(shot.lag[1]), shot.lag[2]
@@ -575,15 +588,16 @@ class Chase:
             b = [v - w for v, w in zip(a, half)]
             if min(a[2], b[2]) < 200 or abs(a[0]) >= a[2] or abs(b[0]) >= b[2] or abs(a[1]) >= a[2] or abs(b[1]) >= b[2]:
                 continue
-            ax, ay, bx, by = (quotient(v, z) for v, z in ((a[0] * 400, a[2]), (a[1] * 1000, a[2]), (b[0] * 400, b[2]), (b[1] * 1000, b[2])))
+            ax, ay, bx, by = (quotient(v, z) for v, z in ((a[0] * ACROSS, a[2]), (a[1] * 1000, a[2]), (b[0] * ACROSS, b[2]), (b[1] * 1000, b[2])))
             dx, dy = bx - ax, by - ay
             far = max(abs(dx), abs(dy), 1)
-            steps = min(7, far)
+            steps = min(7 if WIDTH == 256 else 15, far)
             dx, dy = quotient(dx << 7, far), quotient(dy << 7, far)
             shade = min(a[2] >> 8, 15)
-            x, y = ((ax + 128) << 7) + 64, ((ay + 68) << 7) + 64
+            x, y = ((ax + WIDTH // 2) << 7) + 64, ((ay + HEIGHT // 2) << 7) + 64
             for _ in range(steps + 1):
-                if 0 <= x < 256 << 7 and 0 <= y < 136 << 7:
-                    out.append(((y >> 7) * 256 + (x >> 7), shade))
+                if 0 <= x < WIDTH << 7 and 0 <= y < HEIGHT << 7:
+                    place = (y >> 7) * WIDTH + (x >> 7)
+                    out += [(place, shade)] if WIDTH == 256 else [(place & ~1, shade), (place | 1, shade)]
                 x, y = x + dx, y + dy
         return out

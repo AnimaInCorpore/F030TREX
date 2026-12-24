@@ -3,9 +3,11 @@
 same way twice: the tables of TREX/ps1/chase.s for the scene mode of TREX/ps1
 (OPTIMIZATION.md 1.6).
 
-  make_chase_film.py MODELS OUT_DIR [PICTURES_PER_SECOND [PICTURES [SEED [LATE]]]]
+  make_chase_film.py [--hires] MODELS OUT_DIR [PICTURES [SEED [LATE]]]
 
-With PICTURES it writes a film of the flight that starts with SEED instead, computed
+It is 256 x 136 at 16.7 pictures a second, or with --hires 640 x 256 at 10, of the
+same view: two steps of the model a picture, which last 50 ms then instead of 60, so
+all is a fifth faster.  With PICTURES it writes a film of the flight that starts with SEED instead, computed
 by chase_model.py: what the Falcon has to show, for tests.  LATE starts that many
 times 336 steps later (LIVE_SEED and LIVE_LATE in the program).
 
@@ -34,9 +36,11 @@ import chase_model as model  # noqa: E402
 from make_scene_demo import Scene, dither565, rgb565  # noqa: E402
 
 Image.MAX_IMAGE_PIXELS = None
-WIDTH, HEIGHT = 256, 136        # 2.35 : 1 on a 4 : 3 screen
+HIRES = "--hires" in sys.argv
+if HIRES:
+    model.hires()
+WIDTH, HEIGHT = model.WIDTH, model.HEIGHT       # 2.35 : 1 on a 4 : 3 screen
 UNITS = 100                     # per metre: the near plane is at 5 m
-FOCAL = 240                     # rows; columns are 5/4 as wide as rows are high
 LEVELS = 16
 SUN = np.array([.72, .42, .30]) / np.linalg.norm([.72, .42, .30])
 MOON, MOON_SIZE = np.array([.60, -.03, .80]) / np.linalg.norm([.60, -.03, .80]), math.radians(8)
@@ -200,7 +204,11 @@ def sky(rays):
     ring = np.hypot(px, py / .22)
     grain = clouds(np.stack([ring * 9, ring * 0, ring * 0], -1), 51, 3)
     on = (ring > 1.35) & (ring < 2.15) & (along > 0) & ~(disc & (py > 0))
-    shade = np.where((px * (side @ SUN) < 0) & (np.abs(py) < .5) & (np.abs(px) < 1.6), .35, 1)
+    # the planet's shadow on it: a cylinder away from the sun
+    place = px[..., None] * side + py[..., None] / .22 * (.22 * up + math.sqrt(1 - .22 ** 2) * PLANET)
+    depth = place @ SUN
+    beside = np.sqrt(np.maximum((place ** 2).sum(-1) - depth ** 2, 0))
+    shade = np.where(depth < 0, .3 + .7 * np.clip((beside - .93) / .12, 0, 1), 1)
     a = np.where(on, np.clip(grain * 1.5 - .25, 0, .85), 0)[..., None]
     return rgb * (1 - a) + a * np.array([196, 176, 150.]) * shade[..., None]
 
@@ -226,7 +234,7 @@ class Camera:
         down = np.cross(ahead, right)
         c, s = math.cos(roll), math.sin(roll)
         self.turn = np.stack([right * c + down * s, down * c - right * s, ahead])
-        self.fy, self.fx = FOCAL * lens, FOCAL * lens * .8
+        self.fy, self.fx = model.LENS * lens, .48 * model.ACROSS * lens
 
     def backdrop(self):
         over = 3
@@ -243,7 +251,7 @@ class Camera:
 # ---- The endless flight -------------------------------------------------------
 def shots():
     """The kinds of shots, each with a sky of its own; chase_model.Shot has the
-    meanings; times are seconds here."""
+    meanings; times are seconds here, of steps of 60 ms."""
     def steps(seconds):
         if isinstance(seconds, tuple):
             return tuple(map(steps, seconds))
@@ -275,12 +283,18 @@ def shots():
     shot([0, -.01, 1], 1.1, model.Shot.TIE, (0, 90, 480), (40, 30, 0), (0, 0, 0), 3, (3.8, 2.6), (1300, 5500), 3, lag=(1.1, .4, .35))
     # From the front, on the sunny side.
     shot([-.655, .10, -.75], 1.0, 0, (2050, -330, 1550), (200, 90, 160), (15, 11, 37), 3, (4.2, 2.6), (1300, 12000), 2, lag=(.9, .15, .25))
+    if HIRES:
+        for kind, meshes in zip(out, (0, 1, 0, 0, 0, 1, 1, 0)):
+            kind.meshes = meshes
     return out
 
 
 # Triangles of X-wing and TIE; objects for large and small rocks and pebbles
 SETS = ((700, 300), (3, 4, 6)), ((480, 300), (3, 5, 7)), ((1000, 240), (2, 4, 5)), ((900, 240), (2, 4, 6))
 SIZES = (700, 1500), (240, 480), (90, 170)     # their radii, cm: least, most further
+if HIRES:                       # wider pictures leave the DSP less memory, and lit texels
+                                # the 68030 none for more than two X-wings
+    SETS = ((1000, 240), (2, 3, 4)), ((480, 240), (3, 3, 5))
 
 
 def by_normal(mesh, most):
@@ -307,9 +321,9 @@ def by_normal(mesh, most):
     return [(tuple(int(v) for v in np.rint(unit(t) * 16383)), len(g)) for t, g in zip(total, groups)]
 
 
-def main(models, out, rate=50 / 3, film=0, seed=1, late=0):
+def main(models, out, film=0, seed=1, late=0):
     models = Path(models)
-    scene = Scene(WIDTH, HEIGHT, rate)
+    scene = Scene(WIDTH, HEIGHT, 10 if HIRES else 50 / 3)
     # Pages of 256 colours; a colour table per light level.
     space = models / "space"
     pictures = [rock_page(space / ("T_Asteroid_%s_01_RGBA.png" % n)) for n in ("Small", "Large")] + [effects_page()]
@@ -359,6 +373,8 @@ def main(models, out, rate=50 / 3, film=0, seed=1, late=0):
         casts.append(model.Cast((normals["xwing", big], normals["tiefighter", little]), rooms))
         casts[-1].faces = [len(mesh.faces) for mesh in cast]
         print("set %d: %d triangles, %d vertices" % (number, len(scene.tri), scene.vertex_count))
+    if HIRES:                           # 14 MB: every light's texels
+        scene.nested, scene.lights = True, LEVELS
     kinds_of_shots = shots()
     motes = np.random.default_rng(77).integers(0, model.BOX, (model.MOTES, 3)).tolist()
     shades = [int(rgb565(np.array([150, 160, 176]) * min(1, 9 / (k * 2.56 + 1.28) + .18))) for k in range(16)]
@@ -367,7 +383,8 @@ def main(models, out, rate=50 / 3, film=0, seed=1, late=0):
     if film:                            # so many pictures of the model's, for the tools
         chase = model.Chase(kinds_of_shots, casts, kinds, SUN, motes, seed, late)
         for _ in range(film):
-            chase.step()
+            for _ in range(model.PACE):
+                chase.step()
             p = chase.picture()
             shot = kinds_of_shots[p["shot"]]
             scene.use(shot.meshes)
@@ -411,7 +428,7 @@ def main(models, out, rate=50 / 3, film=0, seed=1, late=0):
         o.add("LV_KINDS", "H", [w for k, at in zip(kinds, rows) for w in (
             *k["size"], k["factor"], (k["levels"].shape[1] + 3) // 4 * 4, *halves(at))])
         return [("LV_" + name, value) for name, value in (
-            ("STEP", model.STEP), ("KNOT", model.KNOT), ("FINE", model.FINE), ("AHEAD", model.AHEAD), ("SALVO", model.SALVO), ("PAUSE", model.PAUSE),
+            ("STEP", model.STEP), ("PACE", model.PACE), ("ACROSS", model.ACROSS), ("KNOT", model.KNOT), ("FINE", model.FINE), ("AHEAD", model.AHEAD), ("SALVO", model.SALVO), ("PAUSE", model.PAUSE),
             ("PAUSE_MORE", model.PAUSE_MORE), ("STRAIGHT", model.STRAIGHT), ("TRAP", model.TRAP), ("LEAD", model.LEAD),
             ("SPARE", model.SPARE), ("SPARE_MORE", model.SPARE_MORE), ("PATIENCE", model.PATIENCE), ("PASSED", model.PASSED),
             ("SPIN", model.SPIN), ("SPIN_RIM", model.SPIN_RIM), ("ASIDE", model.ASIDE), ("FAR", model.FAR), ("GROWN", model.GROWN), ("ROLL", model.ROLL),
@@ -422,6 +439,7 @@ def main(models, out, rate=50 / 3, film=0, seed=1, late=0):
 
 
 if __name__ == "__main__":
-    if not 3 <= len(sys.argv) <= 7:
+    words = [w for w in sys.argv[1:] if w != "--hires"]
+    if not 2 <= len(words) <= 5:
         raise SystemExit(__doc__)
-    main(sys.argv[1], sys.argv[2], *map(float, sys.argv[3:4]), *map(int, sys.argv[4:]))
+    main(words[0], words[1], *map(int, words[2:]))
