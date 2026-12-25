@@ -30,6 +30,12 @@ WALK = 16                       # seconds in the export
 SHOTS = (("wide", 0, 11.2, 1, (128, 107)), ("far", 11.2, 16, 1.95, (66, 131)))
 SOLO_SHOTS = (("wide", 0, 10.8, 1, (128, 112)), ("feet", 10.8, 16, 1.5, (166, 165)))
 
+# Scene.fit: triangles a shot keeps of what is in view, how many may come of halving long
+# ones, and the pixels a picture from which on a view into the hull and a wrong order are
+# mended, by the picture's width
+MOST = {256: 1050, 640: 760}
+EXTRA, INSIDE, WRONG = {256: 100, 640: 60}, {256: .2, 640: .5}, {256: 5, 640: 15}
+
 
 class Shot:
     def __init__(self, export, width, height, zoom, aim):
@@ -234,7 +240,7 @@ def main(model, out, rate, height=None):
     x = (export.poses[0] @ export.rotation.T + export.move)[used]
     split = x[:, 2] > 85 * UNITS
     walkers = [used[~split]] + ([used[split]] if split.any() else [])
-    film = []
+    film, parts = [], []
     samples = len(export.poses)
     if len(walkers) > 1:
         cut = round(SHOTS[1][1] * rate)
@@ -247,9 +253,11 @@ def main(model, out, rate, height=None):
         plate = backdrop(shot, export)
         horizon = shot.project(np.array([[0, 1e5, EYE]]))[1][0]
         snow = Snow(shot, len(span), zoom, len(name), horizon)
+        parts.append([len(scene.frames) + i for i in range(len(span))])
         for i, n in enumerate(span):
             scene.add_frame(*export.pose(scene, n, shot.rotation, shot.move, shot.fx, shot.fy), (name, plate),
                             shadow_levels(darkness(shot, export, n, walkers)), front=snow.points(i))
+    scene.fit(parts, MOST[width], EXTRA[width], inside=INSIDE[width], wrong=WRONG[width])
     scene.write(out)
 
 

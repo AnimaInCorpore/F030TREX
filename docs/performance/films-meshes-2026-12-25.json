@@ -1,0 +1,291 @@
+{
+ "description": "OPTIMIZATION.md 1.6 with the revised meshes, the chase's swings and its runs between big rocks. 'unpaced': every picture as soon as it is ready, PS1_BENCH. 'before_same_pictures': the tables before the revision with the present program, same day and options. The chases fly other ways than before, so their earlier figures (films-ships-2026-12-25.json) are of other flights. 'audit': shares of the model's pixels, 40 to 60 pictures through the film's own cameras.",
+ "hatari": "e0ba35347e5783793888a637e2d3bc181ef265910329a30cdac8b69e282ef46b",
+ "hatari_options": "--machine falcon --cpulevel 3 --cpuclock 16 --fpu none --mmu false --cpu-exact true --compatible true --data-cache true --addr24 true --videl-contention true --monitor rgb --dsp emu --memsize 4 --fast-boot true --patch-tos true",
+ "films": {
+  "hoth": {
+   "size": "256x176",
+   "memory_mib": 4,
+   "triangles": 1151,
+   "vertices": 1616,
+   "film_tos_bytes": 1907951,
+   "film_tos_sha256": "7bdbe5aa4a657fbeb9cb80972e862d3e25e96b279c54346cda49723e9892ae86",
+   "tables_sha256": "1a30ba3fbcf68c4ef549a2fd4d8b8a73e02c7eb1d6b886a8aef4afaf6239ec6a",
+   "unpaced": {
+    "pictures": 200,
+    "ms": 63.7,
+    "slowest_ms": 86,
+    "stages_ms": {
+     "motion": 0.1,
+     "upload": 11.6,
+     "clear": 9.6,
+     "model": 0,
+     "draw": 42.3
+    }
+   },
+   "dsp_alone_ms": 60.9,
+   "pictures_compared": 200,
+   "different_pixels": 0,
+   "before_same_pictures": {
+    "ms": 66.1,
+    "slowest_ms": 82
+   }
+  },
+  "hoth_hires": {
+   "size": "640x312",
+   "memory_mib": 4,
+   "triangles": 821,
+   "vertices": 1080,
+   "film_tos_bytes": 2144077,
+   "film_tos_sha256": "1c1c61f39cbbf9be35d5af8bc1fce461c54c34d5d233c5a5f67c59969dd84a84",
+   "tables_sha256": "d1d11d884c9a00b4c4b43cc04cca89193355da49331767382047dfaa0e32c0ee",
+   "unpaced": {
+    "pictures": 133,
+    "ms": 112.8,
+    "slowest_ms": 248,
+    "stages_ms": {
+     "motion": 0.1,
+     "upload": 7.7,
+     "clear": 33.9,
+     "model": 0,
+     "draw": 71.0
+    }
+   },
+   "dsp_alone_ms": 93.0,
+   "pictures_compared": 133,
+   "different_pixels": 0,
+   "before_same_pictures": {
+    "ms": 111.1,
+    "slowest_ms": 244
+   }
+  },
+  "chase": {
+   "size": "256x136",
+   "memory_mib": 4,
+   "triangles": 2534,
+   "vertices": 1576,
+   "film_tos_bytes": 1634053,
+   "film_tos_sha256": "542f21e4af2145f51cb0d8a2e221a3f63b3ad95c69533c66d3dee0633a4579c7",
+   "tables_sha256": "e42569c243bad60f139eb2b213761115905792495e5b36fb2db47a74e18c0dc3",
+   "unpaced": {
+    "pictures": 2400,
+    "ms": 39.3,
+    "slowest_ms": 125,
+    "stages_ms": {
+     "motion": 0.2,
+     "upload": 7.4,
+     "clear": 5.3,
+     "model": 9.2,
+     "draw": 17.2
+    },
+    "ms_per_seed": {
+     "1": 33.8,
+     "2": 35.0,
+     "3": 40.1,
+     "5": 44.6,
+     "6": 36.5,
+     "11": 47.4,
+     "12": 38.1,
+     "21": 39.1
+    }
+   },
+   "dsp_alone_ms": [
+    27.1,
+    28.3,
+    26.7,
+    29.6
+   ],
+   "pictures_compared": 460,
+   "different_pixels": 0
+  },
+  "chase_hires": {
+   "size": "640x256",
+   "memory_mib": 14,
+   "triangles": 2384,
+   "vertices": 1488,
+   "film_tos_bytes": 11165159,
+   "film_tos_sha256": "c065dd9ddf2c78f326b3b7a04e17e8e31bcbcfcfdca0c1925100ae69be7f9aac",
+   "tables_sha256": "12c849efd4e7f1b78269cca61fdcb92ac024151c70510f14d7c2dd3f859d3450",
+   "unpaced": {
+    "pictures": 1500,
+    "ms": 86.0,
+    "slowest_ms": 257,
+    "stages_ms": {
+     "motion": 0.8,
+     "upload": 7.7,
+     "clear": 25.9,
+     "model": 11.4,
+     "draw": 40.0
+    },
+    "ms_per_seed": {
+     "1": 82.1,
+     "5": 87.5,
+     "6": 84.7,
+     "11": 88.7,
+     "12": 87.1
+    }
+   },
+   "dsp_alone_ms": [
+    58.8,
+    58.9
+   ],
+   "pictures_compared": 250,
+   "different_pixels": 0
+  },
+  "keep": {
+   "size": "256x200",
+   "memory_mib": 4,
+   "triangles": 1672,
+   "vertices": 1296,
+   "film_tos_bytes": 1364527,
+   "film_tos_sha256": "95146b375f8d5421f0f9709b96666dbd1690248cf228000f4b024e0b0d6ad93e",
+   "tables_sha256": "239ca22271f5ff93ea4134b479e4ad2c541ea3c327fe86c16cbc4ad18685a63d",
+   "unpaced": {
+    "pictures": 162,
+    "ms": 140.8,
+    "slowest_ms": 185,
+    "stages_ms": {
+     "motion": 0.1,
+     "upload": 8.0,
+     "clear": 1.4,
+     "model": 0,
+     "draw": 131.2
+    }
+   },
+   "dsp_alone_ms": 78.4,
+   "pictures_compared": 162,
+   "different_pixels": 0,
+   "before_same_pictures": {
+    "ms": 140.6,
+    "slowest_ms": 185
+   }
+  },
+  "keep_lit": {
+   "size": "256x200",
+   "memory_mib": 14,
+   "triangles": 1662,
+   "vertices": 1288,
+   "film_tos_bytes": 12251227,
+   "film_tos_sha256": "a4c53d0204b44947a218caf484fb845ebd5ed4b5b92dd18c03b1aee58e9da0e0",
+   "tables_sha256": "6382a61f20f542cb5f8f413f9fd2aeacfb0bf27d656e954172f24301fccc4b7f",
+   "unpaced": {
+    "pictures": 220,
+    "ms": 101.8,
+    "slowest_ms": 145,
+    "stages_ms": {
+     "motion": 0.1,
+     "upload": 7.7,
+     "clear": 1.2,
+     "model": 0,
+     "draw": 92.8
+    }
+   },
+   "dsp_alone_ms": 78.5,
+   "pictures_compared": 220,
+   "different_pixels": 0,
+   "before_same_pictures": {
+    "ms": 101.9,
+    "slowest_ms": 145
+   }
+  },
+  "frost": {
+   "size": "256x136",
+   "memory_mib": 4,
+   "triangles": 2151,
+   "vertices": 1496,
+   "film_tos_bytes": 813622,
+   "film_tos_sha256": "5d6dbc268b4ef8264816fc3f8617cdb2a1110f9b4d28e0a7b4b7a12e828a2b04",
+   "tables_sha256": "f75d05e51ef6b4370679a9dd86f0125950cfbc7348e8565c13623b3569bfb6e7",
+   "unpaced": {
+    "pictures": 600,
+    "ms": 54.2,
+    "slowest_ms": 120,
+    "stages_ms": {
+     "motion": 0.2,
+     "upload": 9.8,
+     "clear": 7.1,
+     "model": 17.2,
+     "draw": 20.0
+    },
+    "ms_per_seed": {
+     "3": 55.8,
+     "8": 52.6
+    }
+   },
+   "dsp_alone_ms": [
+    39.7,
+    49.6
+   ],
+   "pictures_compared": 240,
+   "different_pixels": 0,
+   "before_same_pictures": {
+    "ms": 53.0,
+    "slowest_ms": 119
+   }
+  }
+ },
+ "recording": {
+  "film": "chase_hires",
+  "seed": 180,
+  "seconds": 120,
+  "pictures": 1152,
+  "per_second": 9.6,
+  "exactly_five_blanks": 1020,
+  "nine_blanks_or_more": 47
+ },
+ "audit_percent": {
+  "frost": {
+   "battles": [
+    8,
+    3
+   ],
+   "holes_before": [
+    0.79,
+    0.85
+   ],
+   "holes": [
+    0.11,
+    0.07
+   ],
+   "wrong_order_before": [
+    0.95,
+    1.07
+   ],
+   "wrong_order": [
+    1.12,
+    0.77
+   ]
+  },
+  "keep": {
+   "holes_before": 0.02,
+   "holes": 0.02,
+   "wrong_order_before": 0.12,
+   "wrong_order": 0.1,
+   "most_wrong_pixels_before": 329,
+   "most_wrong_pixels": 167
+  },
+  "keep_lit": {
+   "holes_before": 0.02,
+   "holes": 0.02,
+   "wrong_order_before": 0.1,
+   "wrong_order": 0.09
+  },
+  "hoth": {
+   "wrong_order_before": 0.81,
+   "wrong_order": 0.52
+  },
+  "hoth_hires": {
+   "wrong_order_before": 0.89,
+   "wrong_order": 0.31
+  },
+  "destroyer": {
+   "wrong_order": 0.29
+  },
+  "church": {
+   "wrong_order": 0.14
+  },
+  "church_hires": {
+   "wrong_order": 0.05
+  }
+ }
+}

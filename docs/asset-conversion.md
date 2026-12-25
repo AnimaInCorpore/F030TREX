@@ -89,18 +89,27 @@ read these from the git-ignored `blender/swbf/`:
   names the folder and `WHITEOUT_RATE` the pictures a second: 12.5 with
   `WHITEOUT_SWAP=11.2` (from there on the finer walker plays the far one, which then
   is alone in the picture), or 8.3333333 with `WHITEOUT_HIRES=1 WHITEOUT_SOLO=1`.
-- **`space/xwing_*`, `space/tiefighter_*`:** the ships in several sizes, 256x256
-  texels each, exactly symmetric. Blender makes them from `lodbench/export/xwing_mesh.obj` (the
-  2015 game's LOD4, its wings opened) and `lodbench/tiefighter/gap/best.obj`:
+  The walker scene for them is the game's LOD4 with only its larger pieces collapsed, and
+  `WHITEOUT_WHOLE=1` exports all of it, back faces too: `Scene.fit` picks what the film's cameras see.
 
   ```sh
-  blender -b --factory-startup --python-exit-code 1 --python tools/blender_film_ship.py -- blender/swbf/lodbench blender/swbf/space xwing 480 700 900 1000
-  blender -b --factory-startup --python-exit-code 1 --python tools/blender_film_ship.py -- blender/swbf/lodbench blender/swbf/space tiefighter 240 300
+  AFTERGLOW_LOD=4 AFTERGLOW_FLAT=5 AFTERGLOW_LEGS=.33 AFTERGLOW_BODY=.35 AFTERGLOW_SUFFIX=_film blender -b blender/swbf/atat/atat_scene.blend --python-exit-code 1 --python three-patrol/build_scene.py
+  AFTERGLOW_LOD=4 AFTERGLOW_FLAT=5 AFTERGLOW_LEGS=.6 AFTERGLOW_BODY=.5 AFTERGLOW_SUFFIX=_film_hi blender -b blender/swbf/atat/atat_scene.blend --python-exit-code 1 --python three-patrol/build_scene.py
+  ```
+- **`space/xwing_*`, `space/tiefighter_*`:** the ships, 256x256 texels each, exactly
+  symmetric. Blender makes them from the 2015 game's own coarse meshes: `lod5` is LOD5
+  (X-wing 476 triangles, its wings opened; TIE 446, with a window), `fine` the X-wing with LOD4's
+  engines, guns and droid (926). Sources are `xwing_mesh.obj`, `tiefighter_mesh.obj` and their
+  textures in `lodbench/export/`. Collapsed versions had holes (OPTIMIZATION.md 1.6):
+
+  ```sh
+  blender -b --factory-startup --python-exit-code 1 --python tools/blender_film_ship.py -- blender/swbf/lodbench blender/swbf/space xwing lod5 fine
+  blender -b --factory-startup --python-exit-code 1 --python tools/blender_film_ship.py -- blender/swbf/lodbench blender/swbf/space tiefighter lod5
   ```
 
 - **`space/`, rocks:** `asteroid_small_01_mesh` and `asteroid_large_01_mesh` of the 2015
   game with their `T_Asteroid_*_RGBA` textures. R and G hold the relief and A the
-  cavities, so the film script makes the colour.
+  cavities, so the film script makes the colour, smoothed across the seams of the page.
 - **`space/`, Star Destroyer:** `stardestroyer_01_scale80_lod3_mesh` and
   `stardestroyer_01_scale_80_engine_01_mesh` of the 2015 game with the
   `T_StarDestroyer*` textures; the Death Star is the 2017 game's

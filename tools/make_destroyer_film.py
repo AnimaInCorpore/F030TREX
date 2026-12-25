@@ -172,9 +172,9 @@ def star_destroyer(space):
     return Model(*(np.concatenate([q[k] for q in parts]) for k in range(4)), materials + [None])
 
 
-def tie_fighter(space, size=240):
-    p, uv, n, _ = read_obj(space / ("tiefighter_%d.obj" % size))
-    colour = np.clip((texture(space / ("tiefighter_%d.png" % size)) - .5) * 1.1 + .42, .02, 1)
+def tie_fighter(space):
+    p, uv, n, _ = read_obj(space / "tiefighter_lod5.obj")
+    colour = np.clip((texture(space / "tiefighter_lod5.png") - .5) * 1.1 + .42, .02, 1)
     return Model(p / TIE, uv, n, np.zeros(len(p), int), [dict(colour=colour, glow=np.zeros((2, 2, 3)), relief=np.zeros((2, 2, 2)))])
 
 

@@ -26,6 +26,7 @@ from make_ps1_demo import Blob, coverage  # noqa: E402
 
 DSP_H, DSP_X = 1000, 400        # the DSP's projection: y = Y*1000/z, x = X*400/z
 XTOP, BUCKET, BUCKETS = 0x3EA9, 48, 2048
+GAP = 40                        # Scene.fit
 MASK = 0x07AA                   # ps1_dsp.asm
 TINTS = (1.378, 1.529, 1.649)   # red over green, trex_dsp.asm
 EXPORT_PAGES = (10, 12, 14, 26, 28, 30, 16, 18)
@@ -162,6 +163,8 @@ class Scene:
         self.full = False               # do polygons fill the picture?
         self.close_fit = False          # for big ones: no gaps between the texels, and the
                                         # stream's buffer in steps of 64 KB, not doubled
+        self.depth = 1                  # so many times finer than BUCKET are the depth buckets,
+        self.depth_most = 16            # at most; a live scene's own depth is not known here: 1
         self.steps = None               # how long each picture stays, in blanks of 1/50 s, if
                                         # not all the same: a heavy one gets the time it takes
         self.sets = []
@@ -299,9 +302,19 @@ class Scene:
             at += count
         return out
 
+    def bucket(self, depth):
+        """The DSP's depth bucket for a sum of three depths"""
+        return np.asarray(depth) * (341 * 512 * self.depth) >> 23
+
+    def finest(self, spread):
+        """Sets how fine the depth buckets are: as fine as so deep a model allows"""
+        self.depth = 1
+        while spread * 3 / BUCKET * 2 * self.depth < BUCKETS - 2 and self.depth < self.depth_most:
+            self.depth *= 2
+
     def check(self):
         """Depth and reach of every vertex, as the DSP will see them."""
-        worst = 0
+        worst = spread = 0
         for n, f in enumerate(self.frames):
             self.use(f["set"])
             view = self.view(f)
@@ -314,6 +327,7 @@ class Scene:
             good = z[~bad]
             if len(good) and np.ptp(good) * 3 / BUCKET > BUCKETS - 2:
                 fail("picture %d is deeper than the depth buckets" % n)
+            spread = max(spread, np.ptp(good) if len(good) else 0)
             if bad.any():               # its triangles are not drawn: may nobody see it
                 t = np.array(self.tri)
                 t = t[bad[t].any(1)]
@@ -324,11 +338,15 @@ class Scene:
                     & (sy.min(1) < self.height / 2) & (sy.max(1) > -self.height / 2) \
                     & (np.abs((x[t] * (z[t] > DSP_H / 2)).min(1)) < 4000)
                 worst += int((hit & front.all(1)).sum())
+        if self.frames:
+            self.finest(spread)
         if worst:
             print("make_scene_demo: %d triangles reach into the picture but have a vertex too far outside" % worst)
 
-    def covered(self, f):
-        """The pixels ps1_dsp.asm draws in picture f: its arithmetic, to the bit."""
+    def spans(self, f, tri=None):
+        """What ps1_dsp.asm draws in picture f, by its arithmetic, to the bit: per span its
+        triangle's number, row, first column and the one after the last, and per triangle
+        the sum of its corners' depths."""
         x, y, deep, bad = (np.zeros(self.vertex_count, np.int64) for _ in range(4))
         at = 0
         for m, rest, count in zip(f["matrices"], self.rest, self.counts):
@@ -347,14 +365,15 @@ class Scene:
             x[at:at + count] = (sx >> 24) * (4096 if wide else 1638) + 4095 - 2048
             y[at:at + count], bad[at:at + count], deep[at:at + count] = sy, no, vz
             at += count
-        t = np.array(self.tri)
-        t = t[~(bad[t] > 0).any(1)]
-        tx, ty, far = x[t], y[t], deep[t].sum(1)
+        t = np.array(self.tri if tri is None else tri)
+        depth, number = deep[t].sum(1), np.flatnonzero(~(bad[t] > 0).any(1))
+        t = t[number]
+        tx, ty = x[t], y[t]
         t = (tx[:, 1] - tx[:, 0]) * (ty[:, 2] - ty[:, 0]) > (tx[:, 2] - tx[:, 0]) * (ty[:, 1] - ty[:, 0])
         t &= (tx.max(1) >= 0) & (tx.min(1) < self.width * 4096) & (tx.min(1) >> 12 != tx.max(1) >> 12)
         order = np.argsort(ty, 1, kind="stable")
         t &= (ty.max(1) > 0) & (ty.min(1) < self.height) & (ty.max(1) > ty.min(1))
-        tx, ty, order, far = np.take_along_axis(tx, order, 1)[t], np.take_along_axis(ty, order, 1)[t], order[t], far[t]
+        tx, ty, order, number = np.take_along_axis(tx, order, 1)[t], np.take_along_axis(ty, order, 1)[t], order[t], number[t]
         left = (order[:, 1] - order[:, 0]) % 3 == 2         # an odd order: the middle corner is on the left
         (x0, x1, x2), (y0, y1, y2) = tx.T, ty.T
 
@@ -373,14 +392,19 @@ class Scene:
         a = np.clip(np.where(left[k], two, one) >> 12, 0, self.width)
         b = np.clip(np.where(left[k], one, two) >> 12, 0, self.width)
         ok = (b > a) & (line >= 0) & (line < self.height)
+        return number[k[ok]], line[ok], a[ok], b[ok], depth
+
+    def covered(self, f):
+        """The pixels ps1_dsp.asm draws in picture f"""
+        k, line, a, b, far = self.spans(f)
         edge = np.zeros((self.height, self.width + 1), int)
-        np.add.at(edge, (line[ok], a[ok]), 1)
-        np.add.at(edge, (line[ok], b[ok]), -1)
+        np.add.at(edge, (line, a), 1)
+        np.add.at(edge, (line, b), -1)
         cover = edge.cumsum(1)[:, :-1] > 0
         if cover.mean() > .5:           # a full stream: count its spans, the farthest triangles first
-            own, first = -np.ones(cover.size, np.int32), np.argsort(-far[k[ok]], kind="stable")
-            row = line[ok] * self.width
-            for p, q, n in zip((row + a[ok])[first].tolist(), (row + b[ok])[first].tolist(), k[ok][first].tolist()):
+            own, first = -np.ones(cover.size, np.int32), np.argsort(-far[k], kind="stable")
+            row = line * self.width
+            for p, q, n in zip((row + a)[first].tolist(), (row + b)[first].tolist(), k[first].tolist()):
                 own[p:q] = n
             own = np.pad(own.reshape(cover.shape), ((0, 0), (1, 1)), constant_values=-1).ravel()
             ends = np.flatnonzero(own[1:] != own[:-1]) + 1
@@ -391,6 +415,213 @@ class Scene:
             need = 2.3 * cover.sum() + 6144
         self.stream = max(self.stream, int(need))
         return cover
+
+    # ---- A film's triangles from its own pictures ----
+    def pixels(self, f, tri):
+        """Every pixel of every triangle that faces the camera in picture f: triangle, place in
+        the picture and how near it is there (1 / distance)."""
+        k, line, a, b, depth = self.spans(f, tri)
+        wide = b - a
+        n = np.repeat(np.arange(len(k)), wide)
+        col = a[n] + np.arange(len(n)) - np.repeat(np.cumsum(wide) - wide, wide)
+        k, row = k[n], line[n]
+        v = self.view(f)[np.asarray(tri)]
+        z = np.maximum(v[..., 2], 1.)
+        x, y = v[..., 0] / z * self.dsp_x + self.width / 2, v[..., 1] / z * DSP_H + self.height / 2
+        near = 1 / z
+        ax, ay, bx, by = x[:, 1] - x[:, 0], y[:, 1] - y[:, 0], x[:, 2] - x[:, 0], y[:, 2] - y[:, 0]
+        area = ax * by - bx * ay
+        area = np.where(np.abs(area) < 1e-9, 1e-9, area)
+        px, py = col + .5 - x[k, 0], row + .5 - y[k, 0]
+        here = near[k, 0] + ((px * by[k] - bx[k] * py) * (near[k, 1] - near[k, 0])
+                             + (ax[k] * py - px * ay[k]) * (near[k, 2] - near[k, 0])) / area[k]
+        return k, row * self.width + col, np.clip(here, near.min(1)[k], near.max(1)[k]), depth
+
+    def winners(self, k, at, key):
+        """Per pixel of the picture the triangle with the least key, -1: none"""
+        first = np.lexsort((key, at))
+        first = first[np.append(True, np.diff(at[first]) > 0)] if len(at) else first
+        own = -np.ones(self.width * self.height, int)
+        own[at[first]] = k[first]
+        return own
+
+    def darker(self, table, by):
+        """A triangle's colour table and page in the shade"""
+        clut, page = table
+        words = np.asarray(self.pages[page] if clut is None else self.cluts[clut])
+        dark = sum(((words >> s & m) * by).astype(np.int64) << s for s, m in ((11, 31), (5, 63), (0, 31)))
+        return (None, self.add_lit(dark)) if clut is None else (self.add_clut(dark), page)
+
+    def fit(self, parts, most, extra=0, inside=0, shade=.5, wrong=0, rounds=12):
+        """Makes the only set into one for each of parts (lists of pictures), as these need it:
+
+        - Where they look into the model, at the back of a triangle over more than <inside>
+          pixels a picture, the triangle gets a second side, darker by <shade>.
+        - With more than <most> triangles in view, those go whose loss shows least: small ones
+          with nearly the same surface behind them.  A gap to something farther away or to
+          the backdrop counts GAP times as much as another texel.
+        - The DSP draws by the mean depth of the triangles, so a long one can cover what is in
+          front of it.  Those are halved until no more than <wrong> pixels a picture are
+          wrong or <extra> triangles have come of it.
+        - Triangles that no picture shows are left out; that changes nothing else.
+        """
+        if len(self.sets) != 1 or any(r is None for r in self.rest) or any(f["level"] is not None for f in self.frames):
+            fail("fit needs one set of rigid objects without light levels")
+        owner = np.repeat(np.arange(len(self.counts)), self.counts)
+        place = np.concatenate(self.rest).astype(float)
+        base_tri, base_uv, base_table = list(self.tri), list(self.uv), list(self.table)
+        shaded_tables, results = {}, []
+        deep = [self.view(f)[:, 2] for f in self.frames]
+        self.finest(max(np.ptp(z[(z > DSP_H / 2) & (z <= 65000)]) for z in deep if (z > DSP_H / 2).any()))
+
+        def load(points, whose, tri):   # the set, for the time being: every vertex may hang on any object
+            order = np.argsort(whose, kind="stable")
+            self.rest[:] = [points[whose == o] for o in range(len(self.counts))]
+            self.counts[:] = [len(r) for r in self.rest]
+            to = np.empty(len(order), int)
+            to[order] = np.arange(len(order))
+            return to[np.asarray(tri)]
+        for number, part in enumerate(parts):
+            points, whose = place, owner
+            tri, uv, table = np.array(base_tri), list(base_uv), list(base_table)
+            frames = [self.frames[n] for n in part]
+            if inside:
+                both, seen = np.concatenate((tri, tri[:, ::-1])), np.zeros(2 * len(tri))
+                now = load(points, whose, both)
+                for f in frames:
+                    k, at, near, _ = self.pixels(f, now)
+                    first = self.winners(k, at, -near)
+                    front = k < len(tri)
+                    behind = np.zeros(len(first))       # nearly as near as the back: an edge, not a view inside
+                    np.maximum.at(behind, at[front], near[front])
+                    back = np.zeros(len(first))
+                    np.maximum.at(back, at[~front], near[~front])
+                    look = (first >= len(tri)) & (behind < back * .996)
+                    seen += np.bincount(first[look], minlength=len(seen))
+                more = np.flatnonzero(seen[len(tri):] > inside * len(frames))
+                for i in more:
+                    if table[i] not in shaded_tables:
+                        shaded_tables[table[i]] = self.darker(table[i], shade)
+                    uv.append(uv[i][::-1])
+                    table.append(shaded_tables[table[i]])
+                tri = np.concatenate((tri, tri[more][:, ::-1]))
+                print("part %d: %d triangles get an inside, %.1f of %.1f pixels a picture" % (
+                    number, len(more), seen[len(base_tri):][more].sum() / len(frames), seen.sum() / len(frames)))
+            while True:
+                now, lost, gaps = load(points, whose, tri), np.zeros(len(tri)), np.zeros(len(tri))
+                for f in frames[::2]:
+                    k, at, near, _ = self.pixels(f, now)
+                    order = np.lexsort((-near, at))
+                    k, at, near = k[order], at[order], near[order]
+                    first = np.flatnonzero(np.append(True, np.diff(at) > 0))
+                    second = np.minimum(first + 1, len(at) - 1)
+                    same = (second > first) & (at[second] == at[first]) & (near[second] > near[first] * .985)
+                    lost += np.bincount(k[first], np.where(same, 1, GAP), len(tri))
+                    gaps += np.bincount(k[first], ~same, len(tri))
+                left = int((lost > 0).sum())
+                keep = lost > 0
+                if left > most:         # in steps, as one's loss depends on the others
+                    keep[np.argsort(lost)[:len(tri) - max(most, int(left * .88))]] = False
+                print("part %d: %d triangles in view, %d stay; without the others %.1f pixels a picture show what is behind" % (
+                    number, left, keep.sum(), gaps[~keep].sum() / len(frames[::2])))
+                tri, uv, table = tri[keep], [u for u, s in zip(uv, keep) if s], [t for t, s in zip(table, keep) if s]
+                if left <= most:
+                    break
+            room = len(tri) + extra
+            for turn in range(rounds + 1):
+                now = load(points, whose, tri)
+                shown, score, total = np.zeros(len(tri), bool), np.zeros(len(tri)), 0
+                for f in frames:
+                    k, at, near, depth = self.pixels(f, now)
+                    key = self.bucket(depth) * len(tri) + np.arange(len(tri))   # the first of a bucket is in front
+                    least = np.full(self.width * self.height, 1 << 60)
+                    np.minimum.at(least, at, key[k])
+                    shown[k[key[k] <= least[at]]] = True
+                    if not wrong:
+                        continue
+                    drawn, true = self.winners(k, at, key[k]), self.winners(k, at, -near)
+                    far = np.zeros(len(drawn))
+                    mine = drawn[at] == k
+                    far[at[mine]] = near[mine]
+                    best = np.zeros(len(drawn))
+                    np.maximum.at(best, at, near)
+                    bad = (drawn >= 0) & (drawn != true) & (far * 1.01 < best)
+                    a, b, total = drawn[bad], true[bad], total + bad.sum()
+                    # the one that is farther from its mean depth there is the one to halve
+                    off_a, off_b = np.abs(1 / far[bad] - depth[a] / 3), np.abs(1 / best[bad] - depth[b] / 3)
+                    score += np.bincount(np.where(off_a > off_b, a, b), minlength=len(score))
+                print("part %d, round %d: %d of %d triangles show, %.1f pixels a picture in the wrong order" % (
+                    number, turn, shown.sum(), len(tri), total / len(frames)))
+                tri, uv, table = tri[shown], [u for u, s in zip(uv, shown) if s], [t for t, s in zip(table, shown) if s]
+                score = score[shown]
+                if turn == rounds or total <= wrong * len(frames) or len(tri) >= room:
+                    break
+                points, whose, tri, uv, table = self.halve(points, whose, tri, uv, table, score, room, total)
+            results.append((points, whose, tri, uv, table))
+        for part, (points, whose, tri, uv, table) in zip(parts, results):
+            used = np.zeros(len(points), bool)
+            used[np.unique(tri)] = True
+            to, keep = np.full(len(points), -1), [o for o in range(len(self.sets[0]["counts"])) if (used & (whose == o)).any()]
+            now = self.new_set()
+            for o in keep:
+                those = np.flatnonzero(used & (whose == o))
+                to[those] = self.add_object(points[those]) + np.arange(len(those))
+            for t, u, c in zip(tri, uv, table):
+                self.add_triangle(to[t], u, *c)
+            for n in part:
+                self.frames[n]["matrices"] = [self.frames[n]["matrices"][o] for o in keep]
+                self.frames[n]["set"] = now - 1
+        self.sets.pop(0)
+        self.use(0)
+        if any(f["set"] is None for f in self.frames) or sorted(n for p in parts for n in p) != list(range(len(self.frames))):
+            fail("every picture has to belong to one part")
+
+    @staticmethod
+    def halve(points, whose, tri, uv, table, score, room, total):
+        """The triangles with the most wrong pixels, cut across their longest edge, and those
+        that share it, so that no gap opens."""
+        place = np.unique(np.column_stack((whose, points)), axis=0, return_inverse=True)[1].reshape(-1)
+        edges = {}
+        for i, t in enumerate(tri):
+            for j in range(3):
+                edges.setdefault(tuple(sorted((place[t[j]], place[t[(j + 1) % 3]]))), []).append((i, j))
+        cut, busy, count = {}, set(), len(tri)
+        for i in np.argsort(-score):
+            if score[i] < max(1, total * .004) or count >= room:
+                break
+            t = tri[i]
+            # only within a rigid part, and not below a hand's breadth
+            sides = [(np.linalg.norm(points[t[j]] - points[t[(j + 1) % 3]]), j) for j in range(3) if whose[t[j]] == whose[t[(j + 1) % 3]]]
+            if not sides:
+                continue
+            _, j = max(sides)
+            key = tuple(sorted((place[t[j]], place[t[(j + 1) % 3]])))
+            those = edges[key]
+            if key[0] == key[1] or any(k in busy for k, _ in those) or max(np.abs(np.diff(uv[i], axis=0)).max(), 0) < 2:
+                continue
+            busy |= {k for k, _ in those}
+            count += len(those)
+            cut.update(those)
+        out, out_uv, out_table, new, new_whose, middle = [], [], [], [], [], {}
+        for i, t in enumerate(tri):
+            if i not in cut:
+                out.append(t); out_uv.append(uv[i]); out_table.append(table[i])
+                continue
+            j = cut[i]
+            a, b, c = (int(t[(j + n) % 3]) for n in range(3))
+            ua, ub, uc = (uv[i][(j + n) % 3] for n in range(3))
+            key = tuple(sorted((place[a], place[b])))
+            if key not in middle:
+                middle[key] = len(points) + len(new)
+                new.append(np.rint((points[a] + points[b]) / 2))
+                new_whose.append(whose[a])
+            m, um = middle[key], tuple(int(round((p + q) / 2)) for p, q in zip(ua, ub))
+            out += [np.array((a, m, c)), np.array((m, b, c))]
+            out_uv += [(ua, um, uc), (um, ub, uc)]
+            out_table += [table[i]] * 2
+        if new:
+            points, whose = np.concatenate((points, new)), np.concatenate((whose, new_whose))
+        return points, whose, np.array(out), out_uv, out_table
 
     def cells(self, f):
         """What picture f does to its page, a bit per CELL: first where anything
@@ -673,7 +904,7 @@ class Scene:
             "; Written by tools/make_scene_demo.py\n" + "".join("%s\t\tequ\t%d\n" % e for e in (
                 ("SCENE", 1), ("N_OBJ", len(self.counts)), ("N_VERT", count), ("N_TRI", size),
                 ("SCREEN_W", self.width), ("SCREEN_H", self.height), ("CENTRE_Y", self.height // 2),
-                ("LIVE", int(bool(live))), ("DIRECT", int(direct)), ("RING", ring),
+                ("LIVE", int(bool(live))), ("DIRECT", int(direct)), ("RING", ring), ("DEPTH", self.depth),
                 ("SMALL", int(not self.full))))) # small triangles, not a full picture: draw_film.s
         kinds = {}
         for (kind, _), place in places.items():
@@ -797,13 +1028,18 @@ class Export:
         # Its parts are objects of their own: self.motion has their rotation and
         # place per sample; what is left over changes its shape.
         groups, self.rest = rigid_parts(self.poses)
+        groups, self.rest = self.small_parts(groups)
         number, self.motion = np.zeros(self.poses.shape[1], int), []
         for g in groups:
-            home = self.poses[0][g] - self.poses[0][g].mean(0)
-            home = np.rint(home * min(8, 30000 / np.abs(home).max()))
+            home = self.home(g)
+            home = np.rint(home * min(8, 30000 / max(1, np.abs(home).max())))
             number[g] = scene.add_object(home) + np.arange(len(g))
-            fit = np.linalg.lstsq(np.concatenate([home, np.ones((len(g), 1))], 1),
-                                  self.poses[:, g].transpose(1, 0, 2).reshape(len(g), -1).astype(float), rcond=1e-9)[0]
+            track = self.poses[:, g].transpose(1, 0, 2).reshape(len(g), -1).astype(float)
+            for least in 1e-9, 1e-3, 1e-2:      # a nearly flat part has no say in its third direction
+                fit = np.linalg.lstsq(np.concatenate([home, np.full((len(g), 1), max(1, np.abs(home).max()))], 1), track, rcond=least)[0]
+                if np.abs(fit[:3]).max() < 2:
+                    break
+            fit[3] *= max(1, np.abs(home).max())
             fit = fit.reshape(4, -1, 3).transpose(1, 2, 0)
             self.motion.append((fit[:, :, :3], fit[:, :, 3]))
         if len(self.rest):
@@ -830,6 +1066,53 @@ class Export:
             if key not in tables:
                 tables[key] = scene.add_clut(shaded(colours, self.ramp[b], grade))
             scene.add_triangle(number[list(t["vertices"])], uv, tables[key], pages.get(page, 0))
+
+    def home(self, group):
+        """A part's own shape: from the first sample, or, if it is shrunk there, as a bolt
+        between two shots is, from the one in which it is largest."""
+        size = np.ptp(self.poses[:, group], axis=1).max(1)
+        p = self.poses[0 if size[0] * 2 > size.max() else size.argmax()][group]
+        return p - p.mean(0)
+
+    def small_parts(self, groups, tolerance=1.5):
+        """What is too flat or too small for rigid_parts: a piece that hangs together is an
+object, too, if one matrix a sample moves all of it, or else each of its vertices."""
+        left = set(self.rest.tolist())
+        for v in self.rest:             # one that rounding keeps from its neighbours' part
+            near = {q for t in self.triangles if v in t["vertices"] for q in t["vertices"]} - left
+            best = []
+            for i, g in enumerate(groups):
+                if near & set(g.tolist()):
+                    home, at = self.poses[0][g].mean(0), lambda p, h: np.append((p - h) / 1000, 1.)
+                    fit = np.linalg.lstsq(np.array([at(p, home) for p in self.poses[0][g]]),
+                                          self.poses[:, g].transpose(1, 0, 2).reshape(len(g), -1).astype(float), rcond=1e-9)[0]
+                    best.append((np.abs(at(self.poses[0][v], home) @ fit - self.poses[:, v].reshape(-1)).max(), i))
+            if best and min(best)[0] < 6 * tolerance:
+                i = min(best)[1]
+                groups[i] = np.append(groups[i], v)
+                left.remove(int(v))
+        above = {v: v for v in left}
+
+        def top(v):
+            while above[v] != v:
+                v = above[v]
+            return v
+        for t in self.triangles:
+            those = [v for v in t["vertices"] if v in left]
+            for v in those[1:]:
+                above[top(v)] = top(those[0])
+        pieces = {}
+        for v in above:
+            pieces.setdefault(top(v), []).append(v)
+        for piece in pieces.values():
+            track = self.poses[:, piece].transpose(1, 0, 2).reshape(len(piece), -1).astype(float)
+            home = self.home(piece)
+            home = np.concatenate((home, np.full((len(piece), 1), max(1, np.abs(home).max()))), 1)
+            if np.abs(home @ np.linalg.lstsq(home, track, rcond=1e-3)[0] - track).max() < tolerance:
+                groups.append(np.array(piece))
+            else:                       # between parts: every vertex goes its own way
+                groups += [np.array([v]) for v in piece]
+        return groups, np.array([], int)
 
     def pose(self, scene, sample, rotation, move, focal_x, focal_y):
         """add_frame's matrices and pose for a camera."""

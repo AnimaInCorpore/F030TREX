@@ -529,22 +529,31 @@ the repository (`blender/films/`).
 
 **Measured** in cycle-exact Hatari as a stock machine: 16 MHz, 4 MiB (`chase_hires`, `keep_lit`, `church`, `church_hires`: 14), RGB, Videl
 contention ([raw figures](docs/performance/films-steps-2026-12-24.json),
-[of the version before](docs/performance/films-2026-12-24.json)). No physical
-Falcon. "Unpaced" shows every picture as soon as it is ready; "DSP alone" is the
-mean of all pictures in the simulator rig (`chase`, `chase_hires`, `frost`: of samples, with the version before).
+[of the version before](docs/performance/films-2026-12-24.json); `chase`, `chase_hires` and `destroyer`
+[with their present ships](docs/performance/films-ships-2026-12-25.json), all but `destroyer` and the churches
+[with their present meshes](docs/performance/films-meshes-2026-12-25.json)). No physical
+Falcon. "Unpaced" shows every picture as soon as it is ready, "Before" was the span stream without steps, with the old ships;
+"DSP alone" is the mean of all pictures in the simulator rig (`chase`, `chase_hires`, `frost`: of the
+first 80 to 220 of two to four flights or battles each).
 
 | | Triangles | Unpaced | Before | Slowest | Upload | Clear | Model | Draw | DSP alone | Shown |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| `hoth` | 1,589 | 67.3 ms, 14.9 FPS | 67.9 | 82 | 13.0 | 9.6 | | 44.6 | 63.3 | 12.5 a second |
-| `hoth_hires` | 896 | 110.6 ms, 9.0 FPS | 113.8 | 244 | 8.1 | 34.7 | | 67.6 | 90.0 | 8.3 a second, 4 after a cut |
-| `destroyer` | 945 | 91.0 ms, 11.0 FPS | 106.3 | 224 | 4.8 | 12.5 | | 73.6 | 74.8 | 8.3 a second, 4 to 5 after a cut |
-| `chase` | 2,440, about 340 drawn | 39.5 ms, 25.3 FPS | 40.1 | 127 | 8.1 | 4.7 | 9.5 | 16.9 | 33.4 to 39.9 | 16.7 a second |
-| `frost` | 1,879, 270 to 620 drawn | 52.4 ms, 19.1 FPS | 52.0 | 105 | 9.2 | 6.6 | 17.0 | 18.6 | 40.4 | 12.5 a second |
-| `chase_hires` | 2,246, about 450 drawn | 78.0 ms, 12.8 FPS | 81.7 | 268 | 8.2 | 22.4 | 11.6 | 34.8 | 62.1 to 70.7 | 10 a second |
-| `keep` | 948 to 1,640 a room, 227 drawn | 139.9 ms, 7.1 FPS | 150.2 | 169 | 7.9 | 0.8 | | 131.1 | 78.1 | 6.9 a second |
-| `keep_lit` | 942 to 1,660 a room, 224 drawn | 101.3 ms, 9.9 FPS | 146.0 | 129 | 7.6 | 0.7 | | 92.8 | 78.6 | 9.3 a second |
+| `hoth` | 1,151 a shot | 63.7 ms, 15.7 FPS | 67.9 | 86 | 11.6 | 9.6 | | 42.3 | 60.9 | 12.5 a second |
+| `hoth_hires` | 821 a shot | 112.8 ms, 8.9 FPS | 113.8 | 248 | 7.7 | 33.9 | | 71.0 | 93.0 | 8.3 a second, 4 after a cut |
+| `destroyer` | 945 | 91.0 ms, 11.0 FPS | 106.3 | 224 | 4.8 | 12.3 | | 73.8 | 75.2 | 8.3 a second, 4 to 5 after a cut |
+| `chase` | 2,534 | 39.3 ms, 25.4 FPS | 40.1 | 125 | 7.4 | 5.3 | 9.2 | 17.2 | 26.7 to 29.6 | 16.7 a second |
+| `frost` | 2,151 | 54.2 ms, 18.5 FPS | 52.0 | 120 | 9.8 | 7.1 | 17.2 | 20.0 | 39.7 and 49.6 | 12.5 a second |
+| `chase_hires` | 2,384 | 86.0 ms, 11.6 FPS | 81.7 | 257 | 7.7 | 25.9 | 11.4 | 40.0 | 58.8 and 58.9 | 10 a second |
+| `keep` | 952 to 1,672 a room, 227 drawn | 140.8 ms, 7.1 FPS | 150.2 | 185 | 8.0 | 1.4 | | 131.2 | 78.4 | 6.9 a second |
+| `keep_lit` | 944 to 1,662 a room, 224 drawn | 101.8 ms, 9.8 FPS | 146.0 | 145 | 7.7 | 1.2 | | 92.8 | 78.5 | 9.3 a second |
 | `church` | 157 to 966 a stretch, 338 drawn | 106.8 ms, 9.4 FPS | 142.2 | 161 | 6.4 | 2.2 | | 98.0 | 94.3 | 8.8 a second |
 | `church_hires` | 124 to 1,209 a stretch, 361 drawn | 258.1 ms, 3.9 FPS | 353.6 | 305 | 8.4 | 2.1 | | 247.4 | 188.9 | 3.76 a second |
+
+The revised meshes (below) against the ones before, in the same pictures and by the same program: `hoth` 63.7 against
+66.1 ms, `hoth_hires` 112.8 against 111.1, `frost` 54.2 against 53.0 (300 pictures each of battles 3 and 8), `keep` 140.8
+against 140.6, `keep_lit` 101.8 against 101.9. The chases fly other ways now, past larger rocks: `chase` 39.3 ms over 2,400
+pictures of eight flights (38.0 before, over 5,400 of 14), `chase_hires` 86.0 over 1,500 of five (79.2 before, over 3,000 of
+five).
 
 The older renderer takes 322 ms for the lone walker and 448 ms for both at 640x400
 (2.8h). That is not an A/B: its picture is larger and lit at run time. The slowest
@@ -578,10 +587,68 @@ the DSP only knows shape.
 **A set of meshes per shot** (`SETS`, `scene.new_set()`). The DSP's X and Y tables
 hold one set of triangles, but a cut may bring another: `send_set` uploads its UVs
 and triangles (2 T + 3 T words) before that picture. So each shot has its meshes
-as fine as they show: the X-wing has 480 to 1,000 triangles, the destroyer another
+as fine as they show: the X-wing has 926 triangles near by and 476 far away, the destroyer another
 hull per distance. All sets have the same sizes, `even_out()` pads them. `F_POSE`
 then holds the set's number, so such a scene cannot have an object that changes
 its shape.
+
+**Ships from the game's own LODs** (2026-12-25, [`tools/blender_film_ship.py`](tools/blender_film_ship.py)). Until then Blender's
+collapse made the X-wing from LOD4 (3,276 triangles) and the TIE from F030MeshLab's automatic LOD. An X-wing is many small closed parts, and the
+collapse opens them: the wings had black patches, engines and guns were splinters. The game's LOD5 is
+sound at the same size. Measured over 200 directions (a hole: the nearest surface is a back face, which is
+culled; the outline against LOD4's):
+
+| | Triangles | Holes | Worst view | Outline missing |
+|---|---:|---:|---:|---:|
+| X-wing, game's LOD4 | 3,276 | 0.24 % | | |
+| X-wing collapsed, near | 994 | 4.47 % | 6.5 % | 6.8 % |
+| X-wing collapsed, far | 478 | 7.8 % | 12.8 % | 18.9 % |
+| **X-wing `fine`**: LOD5 with LOD4's engines, guns, droid | 926 | 0.31 % | 1.1 % | 2.4 % |
+| **X-wing `lod5`** | 476 | 0.22 % | 0.9 % | 4.9 % |
+| TIE collapsed | 240 | 0.02 % | | |
+| **TIE `lod5`** | 446 | 0.01 % | 0.5 % | 0.5 % |
+
+The collapsed TIE was closed, but its ball pointed and white in patches behind. LOD5 lacks the window: its frame
+is closed with 8 triangles and a picture of LOD0's. What the cut along the middle split and what lies within 5 degrees of a plane is joined
+again. The page's texels are looked up on the surface before that joining. Both halves
+are exact mirror images in places, triangles and texels. In `chase_hires`, where the flights are the same, a picture takes 79.2 ms
+instead of 78.0 (3,000 pictures, the smaller transmit ring included). `chase` has two sets instead of four, with other rocks and so other
+flights: 38.0 against 39.6 ms over 5,400 pictures of 14 seeds. `destroyer` stays at 91.0.
+
+**Meshes seen through the film's own cameras** (2026-12-25). A mesh that is sound by itself can still fail in a film, so
+all but the chases were audited there: for every pixel of 24 to 60 pictures the surface the DSP draws against the one that is nearest.
+Three faults come out: one looks at a surface's back, which is culled, so a hole; a hole with the backdrop behind it; and a farther triangle
+that covers a nearer one, because **the DSP sorts by the mean of a triangle's three depths**: a long triangle beside a
+short one is sorted wrongly, whatever the size of the buckets. Shares of the model's pixels:
+
+| | Holes before | now | Wrong order before | now | What was done |
+|---|---:|---:|---:|---:|---|
+| `hoth` | 0.24 to 0.26 % | 0.00 to 0.01 % | 0.81 % | 0.52 % | `Scene.fit`, whole LOD4 walkers |
+| `hoth_hires` | the same | the same | 0.89 % | 0.31 % | the same |
+| `frost` | 0.79 and 0.85 % | 0.11 and 0.07 % | 0.95 and 1.07 % | 1.12 and 0.77 % | knees, soles and gun muzzles closed, limbs cut where their plates are |
+| `keep` | 0.02 % | 0.02 % | 0.12 %, at most 329 pixels | 0.10 %, 167 | `misplaced()` |
+| `keep_lit` | 0.02 % | 0.02 % | 0.10 % | 0.09 % | the same |
+| `destroyer` | 0 | | 0.29 % | | nothing: single pixels along seams |
+| `church`, `church_hires` | 0 | | 0.14, 0.05 % | | nothing: single pixels, columns one wide |
+
+What is left in the wrong order is mostly such single pixels too; in `frost` also spots of up to about 125 pixels where dark shadows on the
+ice overlap, which hardly show.
+
+- **`Scene.fit`** (`hoth`) makes the only set into one per shot. It leaves out what that shot never shows, gives a
+  second, darker side to a triangle whose back shows, drops first those whose loss shows least, and halves long ones that
+  cover something nearer until at most `wrong` pixels a picture are left. So the walkers can come whole from the game's
+  LOD4 (legs collapsed to .33, body .35; hi-res .6 and .5) instead of from a collapse of everything.
+- **Finer buckets** (`DEPTH` in `model.inc`, at most `depth_most`). A model of little depth leaves most of the
+  2,048 buckets empty; `finest()` makes them up to 16 times finer. Only the constant `kotz` changes. The live scenes and all others stay
+  at 1: their depth is not known beforehand. A test film of a live scene must use the live program's buckets
+  (`depth_most = 1`), or it differs from it (411 pixels in one flight).
+- **`misplaced()`** (castle) halves the deeper of two tiles if one hides 20 pixels or more of the other, three rounds
+  at most. Comparing the tiles' mean depths does not find these: where a beam meets a pillar the means are equal. It has to ask
+  whether they belong to different faces.
+
+**Asteroid texture** (`rock_page`). The game's page holds hollows and edges, and these jump where its islands meet, so a
+rock showed its seams. Close to a seam a texel now takes the mean of what is around it on the rock, from either
+side, and patches of tone run on in space. The rocks' shapes were sound.
 
 **Texels nested by outline** (`scene.nested`, `destroyer`). Lit texels are packed by
 the triangles' outlines instead of their boxes, neighbours on a texture sharing
@@ -604,7 +671,7 @@ waited for that. Now, as in 1.5a:
   says how many rows can follow until the next look, in steps of 11. Without it the 68030 had to keep a triangle
   of full height behind the DMA, which cost 2 to 4 ms at the end of a picture.
 - **A larger transmit ring.** Triangles in steps come faster than the link takes them. The tool gives the ring what X memory is left:
-  2,048 words, `hoth` and `chase_hires` 1,024, `chase` 512 (`RING` in `model.inc`).
+  2,048 words, `hoth` 1,024, `chase` and `chase_hires` 512 (`RING` in `model.inc`).
 - **The order of the 68030's code** (`SMALL`). Its instruction cache has 256 bytes, one place for each address. With small triangles the code for
   triangles and rows has to stay in it beside the short spans; in a full picture the code for runs. With the wrong one of the two orders
   `church_hires` takes 282 ms instead of 271 (150 pictures, 68030 alone), and `frost` and `chase` were slower than before.
@@ -640,12 +707,22 @@ magnified, but change the picture; not built.
 Nothing of it is recorded. The way through the field is a B-spline, whose control
 points come from five kinds of manoeuvres in random order, size and direction.
 Everything else follows from it: the X-wing banks into its turns and sometimes
-rolls, the TIE flies the same way .6 to 1.9 s (29 to 99 m) later and shoots along it,
+swings 25 degrees to the side and back, the TIE flies the same way .6 to 1.9 s (29 to 99 m) later and shoots along it,
 the rocks get places off that way. About every six seconds one is put exactly where the
-X-wing would be, had it not turned: that is what it dodges. Eight kinds of shots,
+X-wing would be, had it not turned: that is what it dodges. A sixth kind is a run between big rocks (below). Eight kinds of shots,
 each with random place, drift and length, follow each other in random order. The first random number
 is the time of the start; `LIVE_SEED=n` repeats a flight.
 
+- **Never all the way round.** A fighter used to roll through 360 degrees, which looked as if it had been hit. Now neither
+  passes 95 degrees; the X-wing is beyond 90 for 0.02 % of the time (3.17 % before). It still changes from
+  one side to the other about 15 times a minute.
+- **Runs between big rocks** (`RUN`), 2.1 to 2.45 a minute, about 40 % of the time. Four or five pairs of control points lead
+  hard from side to side. At each bend a rock of 12 to 22 m radius lies on the outside and one of 6 to 11 m inside,
+  7 m or more beside the way. A run begins with a cut to one of three kinds of shot
+  made for it (behind the TIE, before the X-wing looking back, close behind the X-wing looking ahead). The rocks for it are put
+  there while out of sight; one that is refused is tried up to five times, each time further out, instead of being made smaller. That
+  places 94 to 99 % of the big ones (4 % by the old rule). So a rock of more than 5 m passes within 13 m six to ten times a
+  minute.
 - **Whole numbers, twice.** `chase_model.py` is the model in 32-bit integers and
   `chase.s` the same line by line, so its pictures can be compared bit by bit with
   what the 68030 makes. The Python side flies 10 hours in half a minute on eight
@@ -682,15 +759,16 @@ picture's `F_CELLS`. There is no mask of hidden cells.
 `F_FRONT` has another format too: a point is its place in the page and its colour.
 With `WIDE` the place is a long of bytes and a point is two pixels.
 
-**Checked** over 9.6 hours of flight in the model: no rock touches a ship, none
-appears in view, all numbers keep their ranges. In 0.07 % of the pictures the near
-plane cuts a rock. Pictures dumped in Hatari equal the
+**Checked** over 43 hours of flight in the model: no rock touches a ship (the closest corner stays 95 cm away, at 640
+columns 40 cm), all numbers keep their ranges. In 0.07 to 0.09 % of the pictures the near
+plane cuts a rock. None appears within the picture; about 36 an hour, fast ones, enter at its edge already large. The present program's
+pictures equal the model's in every pixel: 460 from four flights and 250 of `chase_hires` from two. With the version before the runs: Pictures dumped in Hatari equalled the
 model's in every pixel: 1,500 from three flights and 400 across the point where
 the distance flown exceeds 31 bits, after 4.8 days (`LIVE_LATE=20484`). In a
 recording of five minutes 4,879 of 5,007 pictures stay exactly three blanks, 16.65 a second (with the stream before).
 
 **How busy the three are** (emulator; the link's share is an estimate from its units
-at 2 us each). `chase`: DSP 33 to 40 ms and 68030 about 40 ms a picture, SSI link
+at 2 us each). `chase`: DSP 30 to 40 ms and 68030 about 40 ms a picture, SSI link
 about a quarter of it. `destroyer`: 75 and 91 ms, with the stream before 101 and 106 and the link about three quarters. In `chase` the two are
 well balanced. What still blocks both is the hand-over of the vertices through
 the host port, 5 to 13 ms.
@@ -706,8 +784,7 @@ With indexed texels a picture takes 91.1 ms and the 68030 sets the pace (the DSP
   all textures lie ready as screen words, `LIGHT_BYTES` apart. A triangle's level picks
   the copy, and the pixel loop is that of `DIRECT`. By least squares over 67 pictures
   a pixel costs 27.7 clocks instead of 41.9. The same flight: draw 48.0 to 36.1 ms, a
-  picture 91.1 to 80.9. It takes 7.7 MB, therefore two X-wings (1,000 and 480
-  triangles) instead of four, and texels packed by connected patches: 85 % of
+  picture 91.1 to 80.9. It takes 7.7 MB, therefore only two sets of ships and texels packed by connected patches: 85 % of
   the strip is used, by whole pages 62 %, which did not fit.
 - **Three more pages for the next shot** (`SPARES`). A cut used to cost three pictures of
   about 185 ms, one new sky per page. Now the next kind of shot is drawn a cut
@@ -717,16 +794,15 @@ With indexed texels a picture takes 91.1 ms and the 68030 sets the pace (the DSP
   two pictures, as they are still on the screen. Benchmarks do not wait, so their
   times contain the full cost of the cuts.
 
-The program takes 13.3 MiB with its buffers. The stream buffers are 384 KB each:
+The program takes 13.5 MiB with its buffers. The stream buffers are 384 KB each:
 a rock may fill the whole picture.
 
 **Checked:** 1,600 pictures from five flights equal the model's in every pixel, one across the
 4.8-day wrap, with spare pages finished and unfinished (`LIVE_PAINT=n` paints n
 times a picture in a benchmark). Over 12.8 hours in the model no rock touches a ship or
-appears in view. In a recording of two minutes (2026-12-25, Hatari) 1,100 of 1,179 pictures stay
-exactly five blanks, 9.84 a second, and 19 take nine to eleven. The program before the runs in steps
-did the same in another flight: 1,149 of 1,232, 9.82 a second, 22 (4 in the first shot, 7 within
-two pictures of one of the 28 cuts, 11 within a shot). When several pictures that need more
+appears in view. In a recording of two minutes (2026-12-25, Hatari, `LIVE_SEED=180`) with the runs between big rocks 1,020 of 1,152 pictures
+stay exactly five blanks, 9.60 a second, and 47 take nine to twelve: a rock that fills much of the picture costs time.
+Before them it was 1,100 of 1,179, 9.84 a second and 19, in another flight. When several pictures that need more
 than the 100 ms follow each other, one is skipped to stay on time.
 
 #### Frostline (`frost`)
@@ -759,11 +835,13 @@ textures and landscape are this repository's own, computed by its tools.
   both sides hide an object from 310 m on: a glider is five to seven rows high there. It
   happens to 0.3 % of the gliders' steps within the picture.
 
-A picture takes 52.0 ms; of 2,500 from three battles 1.9 % take more than the 80 ms of
-a step. The DSP alone needs 40.4 ms (mean of 15 pictures). Of the 16.9 ms of "model"
+A picture takes 54.2 ms with the closed machines of 2026-12-25. With those before, and the span stream without steps, it was 52.0,
+and of 2,500 from three battles 1.9 % took more than the 80 ms of
+a step. The DSP alone needs 39.7 and 49.6 ms (120 pictures each of two battles). Of the 16.9 ms of "model"
 the part before the first spans arrive is free, as in the chase.
 
-**Checked:** 1,300 pictures from eight battles equal the model's in every pixel, 400
+**Checked:** with the closed machines 240 pictures of two battles equal the model's in every pixel, before that 1,300
+pictures from eight battles, 400
 of them across the point where the control points' count exceeds 16 bits, after 17.5 hours
 (`LIVE_LATE=4095`, 192 steps each). In a recording of 63 s (`LIVE_SEED=136`) 770 of
 781 pictures stay exactly four blanks, 12.48 a second. In 8 hours of battle in the model two gliders
@@ -918,7 +996,7 @@ refresh is a little faster than 50 Hz.
 
 **Limits**, checked by `Scene.check()` and `write()`: 3 T + 4 V words below X:$3EA9
 from X:$0800 (with the larger rings $0C00 or $1000), at most 1,999 triangles at 312 rows, and depth within
-2,048 buckets of 48 (`chase`, `frost`: 16, up to 327 m). The near plane is at 500 units; a film
+2,048 buckets of 48 (`chase`, `frost`: 16, up to 327 m), or finer ones by `DEPTH`. The near plane is at 500 units; a film
 puts a hidden object 30,000 behind the camera. The DSP program ends at P:$073B,
 `WIDE` P:$076F, `LIVE` P:$0771, both P:$07A8, of $07A9: `chase_hires` has one word left. The film player's stream buffers
 have 64 KB (`WIDE`: 128) unless the tool sees that the fullest picture needs more (`STREAM_KB`,
@@ -927,7 +1005,8 @@ so that a long film can be compared in parts side by side.
 
 **Checked:** all pictures of `hoth` (200), `hoth_hires` (133) and `destroyer` (210), dumped in
 Hatari, equal the DSP program's pictures in the simulator rig in every pixel, and
-those draw no pixel twice. 100 pictures each of `chase`, `chase_hires` and `frost` equal those of the program before the new
+those draw no pixel twice. With the present meshes (2026-12-25) that holds again for all of `hoth`, `hoth_hires`, `destroyer`,
+`keep` (162) and `keep_lit` (220), and for the live scenes as said above. 100 pictures of `frost`, and of both chases with the old ships, equal those of the program before the new
 stream. For the castle and the church the rig also compared the old stream with the new one pixel by pixel: the same triangle and
 the same texel everywhere (148, 148, 312 and 816 pictures). The rig's pictures of all films were also looked at.
 In recordings of the paced programs (stream before) 198 of 199 changes of `hoth` come exactly every
@@ -942,10 +1021,10 @@ joints. The larger leg texture shows more and costs nothing.
 ## 2. Current measured baseline
 
 **Films (2026-12-24), section 1.6.** On the release's renderer, Hatari only:
-two walkers at 256x176 **67.3 ms / 14.9 FPS**, one at 640x312 **110.6 ms / 9.0
+two walkers at 256x176 **63.7 ms / 15.7 FPS**, one at 640x312 **112.8 ms / 8.9
 FPS**, a Star Destroyer at 640x256 **91.0 ms / 11.0 FPS**, the endless asteroid chase
-at 256x136 **39.5 ms / 25.3 FPS** and at 640x256 **78.0 ms / 12.8 FPS**, the endless battle on the ice at 256x136
-**52.4 ms / 19.1 FPS**. Every pixel a polygon: a castle at 256x200 **139.9 ms / 7.1 FPS**, with lit textures **101.3 ms / 9.9 FPS**, a
+at 256x136 **39.3 ms / 25.4 FPS** and at 640x256 **86.0 ms / 11.6 FPS**, the endless battle on the ice at 256x136
+**54.2 ms / 18.5 FPS**. Every pixel a polygon: a castle at 256x200 **140.8 ms / 7.1 FPS**, with lit textures **101.8 ms / 9.8 FPS**, a
 church at 256x176 **106.8 ms / 9.4 FPS**, and at 640x216 **258.1 ms / 3.9 FPS**. All unpaced.
 
 **Release (2026-12-23), section 1.5.** The PS1 demo at 256x240, 330 steps on

@@ -1,15 +1,21 @@
-"""The ships of tools/make_chase_film.py: symmetric, the X-wing's wings open.
+"""The ships of tools/make_chase_film.py and make_destroyer_film.py: the 2015 game's own
+coarse meshes, symmetric, the X-wing's wings open.
 
-  blender -b --factory-startup --python-exit-code 1 --python tools/blender_film_ship.py -- LODBENCH OUT SHIP TRIANGLES...
+  blender -b --factory-startup --python-exit-code 1 --python tools/blender_film_ship.py -- LODBENCH OUT SHIP VERSION...
 
-LODBENCH is the local blender/swbf/lodbench (docs/asset-conversion.md), SHIP one of
-xwing (the game's LOD4, its folded upper and lower wings turned apart about the
-ship's axis) and tiefighter (F030MeshLab's mesh, for smaller ones than that).  Only
-the left half goes on: what no direction sees is dropped, the rest collapsed to half
-of TRIANGLES and unwrapped onto one page; the right half is its mirror image, texels
-included, so the ship cannot come out lopsided and a texel serves twice.
-Writes OUT/SHIP_<triangles>.obj and .png (256 x 256, with the light that the ship's
-own parts keep off each other, if they are not in it already), for every number.
+LODBENCH is the local blender/swbf/lodbench (docs/asset-conversion.md), SHIP xwing or
+tiefighter.  Versions: lod5, the game's coarsest, and for the X-wing fine, the same with
+LOD4's engines, guns (not their thin barrels) and droid, for near by.  The X-wing's folded upper and lower wings are
+turned apart about the ship's axis; the TIE's LOD5 lacks the window, so its frame is
+closed and gets a picture of LOD0's.
+
+Nothing is collapsed: Blender's collapse tore these meshes, which consist of many small
+parts, open (OPTIMIZATION.md 1.6).  Only what no direction sees is dropped, and what is
+almost flat is joined.  The left half is
+unwrapped onto one page and the right half is its mirror image, texels included, so
+the ship cannot come out lopsided and a texel serves twice.
+Writes OUT/SHIP_<version>.obj and .png (256 x 256, with the light that the ship's
+own parts keep off each other).
 """
 import math
 import sys
@@ -23,21 +29,22 @@ from mathutils.bvhtree import BVHTree
 from PIL import Image
 
 args = sys.argv[sys.argv.index("--") + 1:]
-BENCH, OUT, SHIP, BUDGETS = Path(args[0]), Path(args[1]), args[2], [int(a) for a in args[3:]]
+BENCH, OUT, SHIP, VERSIONS = Path(args[0]), Path(args[1]), args[2], args[3:]
+FOLDER = BENCH / "export"
 OPEN = math.radians(13)             # each wing's way from the folded position
-# mesh, its LOD, textures of its groups or materials, and whether to darken them
-SOURCE, LOD, TEXTURES, SHADED = dict(
-    xwing=("export/xwing_mesh.obj", "lod4", dict(
-        FuselageShader="T_Fuselage_01_C", Wings="T_Wings_01_C", Astrodroid_mat="T_AstroDroid_02_C",
-        pilot="T_XWingCockpit_01_CS"), True),
-    tiefighter=("tiefighter/gap/best.obj", "", dict(page="best"), False))[SHIP]
-FOLDER = (BENCH / SOURCE).parent
+SOURCE = FOLDER / (SHIP + "_mesh.obj")
+TEXTURES = dict(                    # of the meshes' groups
+    xwing=dict(FuselageShader="T_Fuselage_01_C", Wings="T_Wings_01_C", Astrodroid_mat="T_AstroDroid_02_C",
+               pilot="T_XWingCockpit_01_CS"),
+    tiefighter=dict(Body_Mat="T_TieFighterBody_01_C", Wings_Mat="T_TieFighterWing_01_C", window=None))[SHIP]
+GLASS = 30, 34, 42
+FLAT = 5.                           # degrees between triangles that become one polygon
 OVER = 4                            # samples per texel and direction
 
 
-def read(path, lod):
+def read(path, lod, names=tuple(TEXTURES)):
     """Corner places, texels and texture number of a LOD's triangles."""
-    v, vt, parts, names, name = [], [], [], list(TEXTURES), None
+    v, vt, parts, name = [], [], [], None
     for line in open(path):
         w = line.split()
         if not w:
@@ -85,6 +92,70 @@ def opened(corners, kind):
     return out
 
 
+def fine():
+    """LOD5 with LOD4's engine tubes, guns (but for the barrels, 10 cm thin) and droid.
+    Both consist of whole pieces, so there is nothing to join."""
+    out = []
+    for lod in "lod5", "lod4":
+        corners, texels, kind = read(SOURCE, lod)
+        number, take = pieces(corners), np.zeros(len(corners), bool)
+        for k in np.unique(number):
+            mine = number == k
+            x, _, z = corners[mine].mean((0, 1))
+            part, size = list(TEXTURES)[kind[mine][0]], np.ptp(corners[mine].reshape(-1, 3), 0)
+            barrel = abs(x) > 4.5 and size[2] > 3
+            detail = part == "Wings" and (abs(x) > 4.5 or z < -5) and not barrel or part == "Astrodroid_mat"
+            if lod == "lod4" and (part == "Wings" and (abs(x) > 5.42 or size[:2].max() < .06) or
+                                  part == "Astrodroid_mat" and size[0] < .2):
+                continue                # plates on the guns, their points, the droid's neck
+            take |= mine & (detail == (lod == "lod4"))
+        out.append((corners[take], texels[take], kind[take]))
+    return [np.concatenate(p) for p in zip(*out)]
+
+
+def windowed(corners, texels, kind):
+    """The TIE with its window: a flat cone on the inner rim of the frame, whose texels
+    are places in window_picture()."""
+    rim = np.unique(np.rint(corners[(corners[..., 2] > .87).all(1) | (np.abs(corners[..., 2] - .88) < .006).any(1)].reshape(-1, 3) * 1000), axis=0) / 1000
+    rim = rim[np.abs(rim[:, 2] - .88) < .006]
+    rim = rim[np.argsort(np.arctan2(rim[:, 1], rim[:, 0]))]
+    assert len(rim) == 8, rim
+    new = np.array([(p, q, (0, 0, .97)) for p, q in zip(rim, np.roll(rim, -1, 0))])
+    return (np.concatenate([corners, new]), np.concatenate([texels, new[..., :2] / 1.4 + .5]),
+            np.concatenate([kind, np.full(8, list(TEXTURES).index("window"))]))
+
+
+def window_picture(size=256):
+    """LOD0 from ahead, 1.4 m wide, with dark glass."""
+    names = "Body_Mat", "Window_Mat"
+    corners, texels, kind = read(SOURCE, "lod0", names)
+    near = (corners[..., 2].max(1) > .5) & (np.abs(corners[..., :2]).min(1) < .8).all(1)
+    corners, texels, kind = corners[near], texels[near], kind[near]
+    body = texture(TEXTURES["Body_Mat"])
+    tree, image = tree_of(corners), np.zeros((size, size, 3))
+    for j in range(size):
+        for i in range(size):
+            x, y = (np.array([i, size - 1 - j]) + .5) / size * 1.4 - .7
+            hit = tree.ray_cast(Vector((x, y, 3)), Vector((0, 0, -1)), 3.)
+            image[j, i] = GLASS
+            if hit[0] is None or kind[hit[2]]:
+                continue
+            a, b, c = corners[hit[2]][:, :2]
+            u, v = np.linalg.solve(np.array([b - a, c - a]).T, np.array([x, y]) - a)
+            uv = np.array([1 - u - v, u, v]) @ texels[hit[2]]
+            h, w = body.shape[:2]
+            if hit[0][2] > .84:         # not what lies behind the glass
+                image[j, i] = body[int((1 - uv[1]) % 1 * h) % h, int(uv[0] % 1 * w) % w]
+    return image
+
+
+def texture(name):
+    im = Image.open(FOLDER / (name + ".png")).convert("RGB")
+    if im.width > 256:
+        im = im.resize((im.width // 2, im.height // 2), Image.Resampling.BOX)
+    return np.asarray(im, float)
+
+
 def sphere(count):
     k = np.arange(count) + .5
     z, a = 1 - 2 * k / count, math.pi * (1 + 5 ** .5) * k
@@ -97,20 +168,16 @@ def tree_of(corners):
                                 all_triangles=True)
 
 
-def seen(corners, tree, directions, share=.03):
-    """Triangles that more than a few directions see from their front."""
+def seen(corners, tree, directions):
+    """Triangles that any direction sees from their front, at any of 21 places."""
     a, b, c = corners.transpose(1, 0, 2)
     normal = np.cross(b - a, c - a)
     normal /= np.linalg.norm(normal, axis=1)[:, None] + 1e-12
-    keep = np.zeros(len(corners), bool)
-    for t in range(len(corners)):
-        ways = directions[directions @ normal[t] > .08]
-        free = 0
-        for w in ((1 / 3, 1 / 3, 1 / 3), (.8, .1, .1), (.1, .8, .1), (.1, .1, .8)):
-            p = Vector(w @ corners[t] + normal[t] * .004)
-            free += sum(tree.ray_cast(p, Vector(d), 30.)[0] is None for d in ways)
-        keep[t] = free > share * 4 * max(1, len(ways))
-    return keep
+    places = [(i + 1 / 3, j + 1 / 3, 5 - i - j + 1 / 3) for i in range(6) for j in range(6 - i)]
+    places = np.array(places) / 6
+    return np.array([any(tree.ray_cast(Vector(w @ t + n * .004), Vector(d), 30.)[0] is None
+                         for w in places for d in directions[directions @ n > .02])
+                     for t, n in zip(corners, normal)])
 
 
 def mirrored(corners):
@@ -144,40 +211,22 @@ def half(corners, texels, kind):
     return mesh
 
 
+def flattened(mesh):
+    """The mesh with one polygon for what is flat; the game cuts that where a texture
+    begins anew, which does not matter to the page."""
+    bm = bmesh.new()
+    bm.from_mesh(mesh)
+    bmesh.ops.dissolve_limit(bm, angle_limit=math.radians(FLAT), use_dissolve_boundaries=False, verts=list(bm.verts),
+                             edges=list(bm.edges))
+    bmesh.ops.triangulate(bm, faces=list(bm.faces))
+    bm.to_mesh(mesh)
+
+
 def corners_of(mesh, layer):
     v = np.array([p.co[:] for p in mesh.vertices])
     f = np.array([p.vertices[:] for p in mesh.polygons])
     uv = np.array([d.uv[:] for d in mesh.uv_layers[layer].data]).reshape(-1, 3, 2)
     return v, f, uv, np.array([p.material_index for p in mesh.polygons])
-
-
-def reduced(mesh, target):
-    """Collapsed to the target; what lay on the cut stays there."""
-    o = bpy.data.objects.new("half", mesh.copy())
-    bpy.context.scene.collection.objects.link(o)
-    low, high, best = 0., 1., None
-    for _ in range(12):                 # the modifier's ratio counts what it can collapse only
-        mid = (low + high) / 2
-        o.modifiers.clear()
-        m = o.modifiers.new("collapse", "DECIMATE")
-        m.ratio, m.use_collapse_triangulate = mid, True
-        got = o.evaluated_get(bpy.context.evaluated_depsgraph_get()).data
-        if len(got.polygons) <= target:
-            low, best = mid, bpy.data.meshes.new_from_object(o.evaluated_get(bpy.context.evaluated_depsgraph_get()))
-        else:
-            high = mid
-    bpy.data.objects.remove(o)
-    bm = bmesh.new()
-    bm.from_mesh(best)
-    for v in bm.verts:
-        if v.co.x < .004 or v.co.x < .05 and v.is_boundary:
-            v.co.x = 0
-    bmesh.ops.dissolve_degenerate(bm, dist=1e-4, edges=list(bm.edges))
-    bmesh.ops.triangulate(bm, faces=list(bm.faces))
-    # nothing stands on the cut itself
-    bmesh.ops.delete(bm, geom=[f for f in bm.faces if all(v.co.x < 1e-6 for v in f.verts)], context="FACES")
-    bm.to_mesh(best)
-    return best
 
 
 def unwrap(mesh):
@@ -198,14 +247,39 @@ def unwrap(mesh):
     bpy.ops.object.mode_set(mode="OBJECT")
 
 
-def bake(corners, page, game, kind, tree, size=256):
-    """The page: the game's texels, darkened where the ship keeps the sky away."""
-    images = []
-    for name in TEXTURES.values():
-        im = Image.open(FOLDER / (name + ".png")).convert("RGB")
-        if im.width > 256:
-            im = im.resize((im.width // 2, im.height // 2), Image.Resampling.BOX)
-        images.append(np.asarray(im, float))
+def bake(corners, page, source, tree, size=256):
+    """The page: the game's texels at the same places of the source, darkened where
+    the ship keeps the sky away."""
+    from_, game, kind = source
+    first, e1, e2 = from_[:, 0], from_[:, 1] - from_[:, 0], from_[:, 2] - from_[:, 0]
+    out = np.cross(e1, e2)
+    twice = np.linalg.norm(out, axis=1)
+    out /= twice[:, None] + 1e-12
+    low, high = from_.min(1) - .03, from_.max(1) + .03
+
+    def texel(t, w):
+        """Colours at places w of triangle t."""
+        p = w @ corners[t]
+        near = np.flatnonzero((low < corners[t].max(0)).all(1) & (high > corners[t].min(0)).all(1) & (out @ normal[t] > .9)
+                              & (twice > 1e-7))
+        best, colours = np.full(len(p), -np.inf), np.zeros((len(p), 3))
+        for k in near:
+            d = p - first[k]
+            u, v = np.cross(d, e2[k]) @ out[k] / twice[k], np.cross(e1[k], d) @ out[k] / twice[k]
+            # metres beyond its edges and off its plane
+            good = np.minimum(0, np.minimum(np.minimum(u, v), 1 - u - v)) * twice[k] ** .5 - np.abs(d @ out[k])
+            mine = good > best
+            uv = np.stack([1 - u - v, u, v], 1)[mine]
+            uv = np.clip(uv, 0, None)
+            uv = uv / uv.sum(1, keepdims=True) @ game[k]
+            im = images[kind[k]]
+            h, wide = im.shape[:2]
+            colours[mine] = im[((1 - uv[:, 1]) % 1 * h).astype(int) % h, (uv[:, 0] % 1 * wide).astype(int) % wide]
+            best[mine] = good[mine]
+        assert len(near), t
+        return colours
+
+    images = [texture(name) if name else window_picture() for name in TEXTURES.values()]
     rays = sphere(160)
     big = size * OVER
     colour, weight = np.zeros((big, big, 3)), np.zeros((big, big))
@@ -235,17 +309,13 @@ def bake(corners, page, game, kind, tree, size=256):
             if got is None:
                 continue
             x, y, w = got
-            uv = w @ game[t]
-            im = images[kind[t]]
-            h, wide = im.shape[:2]
             if grow:
-                w = np.clip(w, 0, None)
-                uv = w / w.sum(1, keepdims=True) @ game[t]
                 free = weight[y, x] == 0
-                x, y, uv = x[free], y[free], uv[free]
-            colour[y, x] = im[((1 - uv[:, 1]) % 1 * h).astype(int), (uv[:, 0] % 1 * wide).astype(int)]
+                x, y, w = x[free], y[free], np.clip(w[free], 0, None)
+                w /= w.sum(1, keepdims=True)
+            colour[y, x] = texel(t, w)
             weight[y, x] = 1
-    for grow in (2.2, .5) if SHADED else ():
+    for grow in 2.2, .5:
         for t in range(len(corners)):
             got = inside(t, size, grow)
             if got is None:
@@ -269,28 +339,31 @@ def bake(corners, page, game, kind, tree, size=256):
 
 
 OUT.mkdir(parents=True, exist_ok=True)
-corners, texels, kind = read(BENCH / SOURCE, LOD)
-if SHIP == "xwing":
-    corners = opened(corners, kind)
-whole = half(corners, texels, kind)
-v, f, uv, k = corners_of(whole, "game")
-side = v[f]
-keep = seen(side, tree_of(np.concatenate([side, mirrored(side)])), sphere(300))
-print("%d triangles, left half %d, seen %d" % (len(corners), len(f), keep.sum()))
-bm = bmesh.new()
-bm.from_mesh(whole)
-bm.faces.ensure_lookup_table()
-bmesh.ops.delete(bm, geom=[bm.faces[i] for i in np.flatnonzero(~keep)], context="FACES")
-bm.to_mesh(whole)
-for budget in BUDGETS:
-    low = reduced(whole, budget // 2)
-    unwrap(low)
-    v, f, game, k = corners_of(low, "game")
-    page = corners_of(low, "page")[2]
+for version in VERSIONS:
+    corners, texels, kind = fine() if version == "fine" else read(SOURCE, version)
+    if SHIP == "xwing":
+        corners = opened(corners, kind)
+    else:
+        corners, texels, kind = windowed(corners, texels, kind)
+    mesh = half(corners, texels, kind)
+    v, f, _, _ = corners_of(mesh, "game")
+    side = v[f]
+    keep = seen(side, tree_of(np.concatenate([side, mirrored(side)])), sphere(300))
+    print("%s %s: %d triangles, left half %d, seen %d" % (SHIP, version, len(corners), len(f), keep.sum()))
+    bm = bmesh.new()
+    bm.from_mesh(mesh)
+    bm.faces.ensure_lookup_table()
+    bmesh.ops.delete(bm, geom=[bm.faces[i] for i in np.flatnonzero(~keep)], context="FACES")
+    bm.to_mesh(mesh)
+    v, f, game, k = corners_of(mesh, "game")
+    source = v[f], game, k
+    flattened(mesh)
+    unwrap(mesh)
+    v, f, page, _ = corners_of(mesh, "page")
     side = v[f]
     both = np.concatenate([side, mirrored(side)])
-    Image.fromarray(bake(side, page, game, k, tree_of(both))).save(OUT / ("%s_%d.png" % (SHIP, budget)))
-    with open(OUT / ("%s_%d.obj" % (SHIP, budget)), "w") as o:
+    Image.fromarray(bake(side, page, source, tree_of(both))).save(OUT / ("%s_%s.png" % (SHIP, version)))
+    with open(OUT / ("%s_%s.obj" % (SHIP, version)), "w") as o:
         o.write("# tools/blender_film_ship.py\n")
         for p in both.reshape(-1, 3):
             o.write("v %.5f %.5f %.5f\n" % tuple(p + 0.))
@@ -298,4 +371,4 @@ for budget in BUDGETS:
             o.write("vt %.6f %.6f\n" % tuple(p))
         for t in range(len(both)):
             o.write("f " + " ".join("%d/%d" % (3 * t + i, 3 * t + i) for i in (1, 2, 3)) + "\n")
-    print("%s_%d: %d triangles, %d vertices" % (SHIP, budget, len(both), len(np.unique(np.rint(both.reshape(-1, 3) * 1000), axis=0))))
+    print("%s_%s: %d triangles, %d vertices" % (SHIP, version, len(both), len(np.unique(np.rint(both.reshape(-1, 3) * 1000), axis=0))))

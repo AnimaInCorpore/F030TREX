@@ -244,6 +244,7 @@ def quads(box):
 
 def main(out, film=0, seed=1, late=0):
     scene = Scene(WIDTH, HEIGHT, 12.5)
+    scene.depth_most = 1
     page = meshes.page()
     glows = np.zeros((256, 256, 3))
     glows[128:, 128:] = page[128:, 128:]

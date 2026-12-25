@@ -1,5 +1,6 @@
 """Run in the existing Afterglow LOD4 scene. Produce a separate Falcon scene."""
 from pathlib import Path
+import json
 import math
 import os
 import bpy
@@ -23,6 +24,9 @@ rate = float(os.getenv("WHITEOUT_RATE", "4"))
 # The walk has 10.7 poses a second.  Slower scenes show the nearest one, faster
 # ones a blend of two; their bolts fly on instead of flashing up once.
 smooth = rate > 5
+# WHITEOUT_WHOLE=1: with every triangle, back faces and toe plates too, for a film whose
+# tools pick what its own cameras see (tools/make_scene_demo.py, Scene.fit).
+whole = os.getenv("WHITEOUT_WHOLE") == "1"
 scene = bpy.context.scene
 lead = bpy.data.objects["ATAT"]
 with bpy.data.libraries.load(str(BASE / "patrol/afterglow_lo.blend")) as (src, dst):
@@ -106,8 +110,14 @@ def add(track, tris, uv, mat):
     uvs.extend(uv)
     slots.extend(np.broadcast_to(mat,len(tris)))
 
+# Where a triangle is tried: near its corners, on its edges and inside, as one
+# that only peeks out behind another leaves a hole if it is missing.
+PLACES=np.array([(i+.12,j+.12,6-i-j+.12) for i in range(7) for j in range(7-i)])/6.36
+
 def visible(track, tris):
     # This fixed shot only. Admit a triangle if any sample exposes it.
+    if whole:
+        return np.arange(len(tris))
     seen = set()
     for points in track:
         a,b,c = points[tris].transpose(1,0,2)
@@ -117,8 +127,7 @@ def visible(track, tris):
         for k in ids:
             if k in seen:
                 continue
-            centre = (a[k]+b[k]+c[k])/3
-            for sample in [centre, *(.09*centre+.91*points[tris[k]])]:
+            for sample in PLACES@points[tris[k]]:
                 hit = tree.ray_cast(eye, sample-eye)[2]
                 if hit is not None and ids[hit]==k:
                     seen.add(k)
@@ -254,6 +263,11 @@ for index,actor in enumerate((lead,) if solo else (lead,rear)):
     # Omit the thin separate toe plates at this resolution. The cylindrical
     # pad and its lower rim stay intact, including in the lift poses.
     pad = basis[tris,2].max(axis=1) < .4
+    if whole and not far:
+        # by their joints, so that the pads keep all of their rims
+        joints=json.loads(actor["rig_joints"])
+        toes=[int(k) for k,name in joints.items() if "Toe" in name]
+        pad=np.isin(rig[tris],toes).any(axis=1)
     print("Loose toe faces",pad.sum())
     tris,uv,slot=tris[~pad],uv[~pad],slot[~pad]
     edges=np.stack((tris,np.roll(tris,1,axis=1)),axis=2)

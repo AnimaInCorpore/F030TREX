@@ -13,6 +13,15 @@ OUT = ROOT / "blender/swbf/patrol"
 # afterglow_lod4_lo.blend.
 LOD = int(os.environ.get("AFTERGLOW_LOD", "5"))
 LOD_TRIANGLES = int(os.environ.get("AFTERGLOW_TRIANGLES", "2300"))
+# AFTERGLOW_FLAT=<degrees>: the LOD as the game has it, not collapsed and with its
+# own head: only neighbours within that angle, on one texture island, are joined.
+# A collapse opens the many small pieces (OPTIMIZATION.md 1.6).  For the films,
+# which drop what their camera never sees.
+LOD_FLAT = float(os.environ.get("AFTERGLOW_FLAT", "0"))
+# AFTERGLOW_LEGS=<ratio>, AFTERGLOW_BODY=<ratio>: with that, a collapse of only the
+# legs' or the hull's pieces of more than SMALL_PIECE triangles; the head stays whole.
+LOD_LEGS = float(os.environ.get("AFTERGLOW_LEGS", "1"))
+LOD_BODY = float(os.environ.get("AFTERGLOW_BODY", "1"))
 TAG = "" if LOD == 5 else "_lod%d" % LOD
 FBX_OFFSET = np.array([0, -1.34, 0.16])   # FBX world minus the scene mesh / 0.4
 scene = bpy.context.scene
@@ -286,6 +295,50 @@ def seen_faces(points_per_pose, faces, views=42, grid=128):
     return seen
 
 
+def collapse_part(obj, joints, ratio):
+    """The object with the larger pieces on these joints collapsed to that share of their
+    triangles."""
+    limb = {g.index for g in obj.vertex_groups if g.name.startswith(joints)}
+    rest = obj.copy()
+    rest.data = obj.data.copy()
+    scene.collection.objects.link(rest)
+    for target, wanted in ((obj, True), (rest, False)):
+        bm = bmesh.new()
+        bm.from_mesh(target.data)
+        deform, visited, drop = bm.verts.layers.deform.active, set(), []
+        for f0 in bm.faces:
+            if f0 in visited:
+                continue
+            piece, stack = [], [f0]
+            visited.add(f0)
+            while stack:
+                f = stack.pop()
+                piece.append(f)
+                for e in f.edges:
+                    for g in e.link_faces:
+                        if g not in visited:
+                            visited.add(g)
+                            stack.append(g)
+            mine = len(piece) > SMALL_PIECE and all(set(v[deform].keys()) <= limb for f in piece for v in f.verts)
+            if mine != wanted:
+                drop += piece
+        bmesh.ops.delete(bm, geom=drop, context="FACES_ONLY")
+        bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
+        bm.to_mesh(target.data)
+        bm.free()
+    before = len(obj.data.polygons)
+    mod = obj.modifiers.new("decimate", "DECIMATE")
+    mod.ratio, mod.use_collapse_triangulate, mod.use_symmetry, mod.symmetry_axis = ratio, True, True, "X"
+    bpy.context.view_layer.objects.active = obj
+    bpy.ops.object.modifier_apply(modifier=mod.name)
+    print("LOD4 %s: %d -> %d triangles, %d others stay" % (joints[0], before, len(obj.data.polygons), len(rest.data.polygons)))
+    bpy.ops.object.select_all(action="DESELECT")
+    obj.select_set(True)
+    rest.select_set(True)
+    bpy.ops.object.join()
+    return obj
+
+
 def game_lod_mesh(level, triangles):
     """The game's LOD <level> as the scene mesh, rigged, cleaned and collapsed.
 
@@ -434,7 +487,7 @@ def game_lod_mesh(level, triangles):
     # blender/swbf/patrol/lato/, baked onto its own page (OPTIMIZATION.md
     # 6.6l); AFTERGLOW_SHELLS= (empty) builds the plain collapse instead.
     dump_dir = os.environ.get("AFTERGLOW_SHELLS_DUMP")
-    shell_dir = os.environ.get("AFTERGLOW_SHELLS", str(OUT / "lato")) or None
+    shell_dir = None if LOD_FLAT else os.environ.get("AFTERGLOW_SHELLS", str(OUT / "lato")) or None
     if shell_dir and not dump_dir and not all(
             os.path.exists(os.path.join(shell_dir, j + "_pred.obj")) for j in SHELL_JOINTS):
         raise SystemExit("no LATO.2 shells in %s: run LATO.2 on AFTERGLOW_SHELLS_DUMP's output "
@@ -577,6 +630,29 @@ def game_lod_mesh(level, triangles):
         group = obj.vertex_groups.new(name=joint)
         group.add([i for i, j in enumerate(joint_of) if j == joint], 1.0, "REPLACE")
     cleaned = (len(mesh.vertices), len(mesh.polygons))
+    if LOD_FLAT:
+        bm = bmesh.new()
+        bm.from_mesh(mesh)
+        def shell(face):
+            # whiteout/falcon.py draws these from a picture of the whole hull or head,
+            # by their place: their seams on the game's page do not matter
+            c = face.calc_center_median() / 0.4
+            return 0 if c.z <= (14.4 if c.y < -9 else 14.55) + .02 else 1 if c.y < -9.02 else 2 if c.y > -8.98 else 0
+
+        kind = {f: shell(f) for f in bm.faces}
+        free = [e for e in bm.edges if len({kind[f] for f in e.link_faces}) == 1 and kind[e.link_faces[0]]]
+        bmesh.ops.dissolve_limit(bm, angle_limit=np.radians(LOD_FLAT), use_dissolve_boundaries=False,
+                                 verts=[v for v in bm.verts if v.link_edges and set(v.link_edges) <= set(free)], edges=free)
+        bmesh.ops.dissolve_limit(bm, angle_limit=np.radians(LOD_FLAT), use_dissolve_boundaries=False,
+                                 verts=bm.verts[:], edges=bm.edges[:], delimit={"UV"})
+        bmesh.ops.triangulate(bm, faces=bm.faces[:])
+        bm.to_mesh(mesh)
+        bm.free()
+        for what, ratio in ((LIMBS, LOD_LEGS), (("Spine", "Hips"), LOD_BODY)):
+            if ratio < 1:
+                obj = collapse_part(obj, what, ratio)
+        mesh = obj.data
+        triangles = len(mesh.polygons)
     if len(mesh.polygons) + shell_triangles > triangles:
         # Small loose pieces (hatches, plates, piston rods: up to SMALL_PIECE
         # triangles) go through whole: a collapse turns a two-triangle hatch

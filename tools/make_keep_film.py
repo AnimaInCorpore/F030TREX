@@ -560,6 +560,23 @@ def lit(tile, areas):
     return int(np.abs(np.log(STEPS) - math.log(a)).argmin()), 0 if warm > .30 else 2 if warm < -.25 else 1
 
 
+def misplaced(tiles, cameras, home, count):
+    """The DSP sorts by the mean depth of a triangle, so a long one can come before something
+    nearer.  Those tiles, and whether to cut them across: the deeper one of each two."""
+    out = {}
+    for eye, turn in cameras:
+        q = seen_by(tiles, eye, turn, home, count)
+        right, own = draw(q)[0], draw(q, True)[0]
+        off = (own >= 0) & (right >= 0) & (own // 2 != right // 2)
+        pairs, pixels = np.unique(np.stack([own[off] // 2, right[off] // 2]), axis=1, return_counts=True)
+        for (a, b), n in zip(pairs.T, pixels):
+            if n >= MISPLACED and tiles[a].face is not tiles[b].face:
+                k = max(a, b, key=lambda k: np.ptp(q[k, :, 2]))
+                z = q[k, :, 2]
+                out[k] = abs(z[0] - z[1]) + abs(z[3] - z[2]) > abs(z[0] - z[3]) + abs(z[1] - z[2])
+    return out
+
+
 def section(job):
     """The tiles for the pictures from one room"""
     home, places = job
@@ -575,7 +592,8 @@ def section(job):
         seen |= {tiles[k // 2].area for k in np.unique(own[own >= 0])}
     tiles = [t for t in tiles if t.area in seen]
     shown = np.zeros(len(tiles))
-    for turn_number in range(9):
+    sorts = 0
+    for turn_number in range(9 + SORTS):
         split, shown, closest = {}, np.zeros(len(tiles)), np.full(len(tiles), 1e9)
         for eye, turn in cameras:
             q = seen_by(tiles, eye, turn, home, count)
@@ -609,6 +627,9 @@ def section(job):
                             a, b = (lit(h, areas)[0] for h in t.halves(across))
                             if abs(a - b) > 1:
                                 split[k] = across
+        if not split and sorts < SORTS:         # those that hide what is before them
+            sorts += 1
+            split = misplaced(tiles, cameras, home, count)
         split = {k: a for k, a in split.items() if (tiles[k].wide if a else tiles[k].high) > .5 or max(tiles[k].wide, tiles[k].high) > .5}
         if not split:
             break
@@ -630,6 +651,7 @@ def depth_of(q, own):
 
 
 BEND = 5.
+MISPLACED, SORTS = 20, 3     # pixels at which a tile in the wrong order is cut, and how often
 SHARP = (3.2, 8.) if LIT else (6.5, 2e9)    # metres up to which a texture has all its detail, and half
 TEXTURES = textures()
 METRES = {k: m for k, (_, m) in TEXTURES.items()}

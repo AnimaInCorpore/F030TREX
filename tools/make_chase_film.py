@@ -12,8 +12,8 @@ by chase_model.py: what the Falcon has to show, for tests.  LATE starts that man
 times 336 steps later (LIVE_SEED and LIVE_LATE in the program).
 
 MODELS is the local blender/swbf folder, of which space/ has the ships of
-tools/blender_film_ship.py in several sizes and the 2015 game's asteroids, whose own
-low LODs do (docs/asset-conversion.md).
+tools/blender_film_ship.py and the 2015 game's asteroids, all from the game's own
+low LODs (docs/asset-conversion.md).
 
 World: metres here and centimetres in the tables, x left, y up, z ahead; the ships fly
 along z.  Every object is rigid, so a picture is a matrix per object, a light level
@@ -81,9 +81,12 @@ def read_obj(path, group=None):
 
 class Mesh:
     """Places once each, as integers; normals; texels of the page."""
-    def __init__(self, corners, texels, page):
+    def __init__(self, corners, texels, page, most=0):
+        """most: the largest radius it is drawn with, cm, if it has no size of its own"""
         size = np.abs(corners).max()
         self.scale = min(30000 / size, 4 * UNITS)       # units per metre in the DSP's words
+        if most:
+            self.scale = 1.02 * most / np.linalg.norm(corners, axis=-1).max()
         words = np.rint(corners * self.scale).astype(int)
         self.points, index = np.unique(words.reshape(-1, 3), axis=0, return_inverse=True)
         self.faces = index.reshape(-1, 3)
@@ -96,22 +99,69 @@ class Mesh:
         self.page, self.radius = page, np.linalg.norm(corners, axis=-1).max()
 
 
-def rock_page(path):
-    """The game's rocks have relief (R, G) and cavities (A), and get their
-    colour from a shader: a warm grey here, with the relief worked in."""
-    rgba = np.asarray(Image.open(path).resize((512, 512), Image.Resampling.BOX), float) / 255
-    known = rgba[..., 3] > .02
-    relief = (rgba[..., 0] - .5) * .8 + (rgba[..., 1] - .5) * .8
-    tone = .30 + .62 * rgba[..., 3] + .75 * relief
-    tone = np.where(known, tone, np.nan)
+def rock_page(path, mesh, seed):
+    """The game's rocks have relief (R, G), hollows (B) and edges (A), and get their colour
+    from a shader: here a warm grey.  Only what is the same from all sides goes into it, as
+    the light is the film's: hollows are darker, edges brighter, and the stone has patches
+    that run on in space, so that no seam of the page shows."""
+    size = 512
+    image = np.asarray(Image.open(path), np.float32) / 255
+    step = len(image) // size
+    known = image[..., 3] > .02
+    # reduced from known texels only: what is between the islands is black
+    small = lambda x: x.reshape(size, step, size, step).mean((1, 3))
+    share = small(known.astype(np.float32))
+    hollow, edge = (small(image[..., k] * known) / np.maximum(share, 1e-6) for k in (2, 3))
+    known = share > .3
+    even = lambda x: (x - np.median(x[known])) / np.ptp(np.percentile(x[known], (10, 90)))
+    tone = np.exp(.38 * np.clip(even(hollow), -1.8, .8) + .26 * np.clip(even(edge), -1.2, 1.2))
+    # where on the rock a texel lies
+    corners, texels = mesh
+    place, found = np.zeros((size, size, 3)), np.zeros((size, size), bool)
+    radius = np.linalg.norm(corners, axis=-1).max()
+    for p, t in zip(corners / radius, np.stack([texels[..., 0], 1 - texels[..., 1]], -1) * size - .5):
+        x0, y0 = np.maximum(np.floor(t.min(0)).astype(int) - 2, 0)
+        x1, y1 = np.minimum(np.ceil(t.max(0)).astype(int) + 3, size)
+        y, x = np.mgrid[y0:y1, x0:x1]
+        m = np.linalg.pinv(np.concatenate([t.T, np.ones((1, 3))]))
+        w = np.stack([x, y, np.ones_like(x)], -1) @ m.T
+        far = np.maximum(0, -w.min(-1))                 # a little beyond the edges, too
+        inside = (far < 1e-6) | (far < .2) & ~found[y0:y1, x0:x1]
+        place[y0:y1, x0:x1][inside] = (w @ p)[inside]
+        found[y0:y1, x0:x1] |= far < 1e-6
+    # The hollows jump at the seams.  Close to them a texel takes the mean of what is around it
+    # on the rock, from either side, by way of a grid in space.
+    known &= found
+    area = np.linalg.norm(np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0]), axis=1).sum() / 2 / radius ** 2
+    at = (place[known] + 1) / (2.5 * np.sqrt(area / known.sum())) + 3
+    shape = tuple(np.ceil(at.max(0)).astype(int) + 4)
+    low = np.floor(at).astype(int)
+    near = [(low + d, np.prod(np.where(np.array(d) == 1, at - low, 1 - at + low), 1)) for d in np.ndindex(2, 2, 2)]
+    sums = np.zeros((2,) + shape)
+    for cell, share in near:
+        np.add.at(sums[0], tuple(cell.T), share * tone[known])
+        np.add.at(sums[1], tuple(cell.T), share)
+    for axis in (1, 2, 3) * 2:
+        sums = (np.roll(sums, 1, axis) + 2 * sums + np.roll(sums, -1, axis)) / 4
+    mean = sum(sums[0][tuple(c.T)] * share for c, share in near) / sum(sums[1][tuple(c.T)] * share for c, share in near)
+    inner, depth = known.copy(), known.astype(float)        # texels from the island's edge
+    for _ in range(9):
+        inner = inner & np.all([np.roll(inner, s, a) for a in (0, 1) for s in (1, -1)], 0)
+        depth += inner
+    tone[known] += (mean - tone[known]) * np.clip(1.25 - depth[known] / 8, 0, 1)
+    tone *= .56 / tone[known].mean()
+    patch = clouds(place * 2.3 + 40, seed, 4) - .5
+    warm = clouds(place * 1.5 + 90, seed + 50, 3) - .5
+    grain = clouds(place * 19 + 200, seed + 90, 2) - .5
+    rgb = (tone * (1 + .55 * patch + .40 * grain))[..., None] * (np.array([1.0, .93, .84]) + warm[..., None] * [.12, 0, -.16])
+    rgb = np.where(known[..., None], rgb, np.nan)
     for _ in range(12):                                 # margins
-        shifts = [np.roll(tone, s, a) for a in (0, 1) for s in (1, -1)]
-        near = np.nanmean(np.where(np.isnan(shifts).all(0), .5, shifts), 0)
-        tone = np.where(np.isnan(tone) & ~np.isnan(shifts).all(0), near, tone)
-    tone = np.nan_to_num(tone, nan=.5)
-    tone = np.asarray(Image.fromarray(np.uint8(np.clip(tone, 0, 1) * 255)).resize((256, 256), Image.Resampling.BOX), float)
-    grain = np.random.default_rng(3).normal(0, 5, tone.shape)
-    return np.clip((tone + grain)[..., None] * [1.0, .93, .84], 0, 255)
+        shifts = np.array([np.roll(rgb, s, a) for a in (0, 1) for s in (1, -1)])
+        none = np.isnan(shifts).all(0)
+        near = np.nanmean(np.where(none, 0, shifts), 0)
+        rgb = np.where(np.isnan(rgb) & ~none, near, rgb)
+    rgb = np.nan_to_num(rgb, nan=.5).reshape(256, 2, 256, 2, 3).mean((1, 3))
+    return np.clip(rgb * 255, 0, 255)
 
 
 def effects_page():
@@ -260,12 +310,12 @@ def shots():
             return tuple(map(steps, seconds))
         return seconds if seconds in (None, model.Shot.TIE) else round(seconds / .06)
 
-    def shot(look, lens, anchor, offset, jitter, drift, grip, length, *rest, lag, wait=0):
+    def shot(look, lens, anchor, offset, jitter, drift, grip, length, *rest, lag, wait=0, run=0):
         rest = [anchor, offset, jitter, drift, grip, length, *rest]
         camera = Camera(look, lens)
         for k in 0, 5:                  # seconds
             rest[k] = steps(rest[k])
-        kind = model.Shot(camera.turn, lens, *rest, plate=len(out), wait=steps(wait),
+        kind = model.Shot(camera.turn, lens, *rest, plate=len(out), wait=steps(wait), run=run,
                           lag=[round(v / .06 * model.FINE) for v in lag])
         kind.camera = camera
         out.append(kind)
@@ -273,31 +323,31 @@ def shots():
     # They come out of the depth and tear past.
     shot([.14, .10, -1], 1.0, None, (-550, -340, 0), (150, 120, 0), (0, 0, 0), 0, (5.4, .6), (1500, 24000), 0, wait=3.28, lag=(1.0, .4, .3))
     # Behind the TIE.
-    shot([.02, -.06, 1], 1.0, model.Shot.TIE, (150, 420, -2100), (260, 90, 250), (30, 15, 22), 2, (5.1, 3.2), (1300, 5500), 1, lag=(1.2, .4, .3))
+    shot([.02, -.06, 1], 1.0, model.Shot.TIE, (150, 420, -2100), (260, 90, 250), (30, 15, 22), 2, (5.1, 3.2), (1300, 5500), 1, lag=(1.2, .4, .3), run=1)
     # In front of the X-wing, looking back.
-    shot([.10, -.13, -1], 1.0, 0, (-220, 340, 1750), (150, 60, 200), (22, 9, 15), 2, (4.5, 2.9), (1300, 6500), 2, lag=(.95, .4, .3))
+    shot([.10, -.13, -1], 1.0, 0, (-220, 340, 1750), (150, 60, 200), (22, 9, 15), 2, (4.5, 2.9), (1300, 6500), 0, lag=(.95, .4, .3), run=1)
     # From the side, past the rocks in between.
-    shot([-1, -.05, -.14], 1.12, .42, (5500, 420, 960), (400, 250, 200), (0, 15, 37), 2, (4.6, 2.6), (1300, 16000), 3, lag=(.75, .14, .16))
-    # Close behind the X-wing, with the bolts coming past.
-    shot([.46, -.13, .88], 1.0, 0, (-880, 330, -1750), (150, 60, 150), (19, 8, 22), 3, (3.8, 2.4), (1300, 5500), 2, lag=(1.1, .5, .3))
+    shot([-1, -.05, -.14], 1.12, .42, (5500, 420, 960), (400, 250, 200), (0, 15, 37), 2, (4.6, 2.6), (1300, 16000), 0, lag=(.75, .14, .16))
+    # Close behind the X-wing, with the bolts coming past: the rocks of a run grow ahead of it.
+    shot([.07, -.07, 1], 1.0, 0, (-260, 330, -1950), (110, 60, 150), (8, 4, 12), 3, (4.6, 2.8), (1300, 5500), 0, lag=(1.1, .5, .3), run=1)
     # From high behind.
-    shot([-.45, -.31, .84], 1.0, .4, (3900, 2550, -6300), (350, 200, 300), (37, 15, 37), 2, (4.4, 2.6), (1500, 10000), 0, lag=(.75, .2, .2))
+    shot([-.45, -.31, .84], 1.0, .4, (3900, 2550, -6300), (350, 200, 300), (37, 15, 37), 2, (4.4, 2.6), (1500, 10000), 1, lag=(.75, .2, .2))
     # What the TIE's pilot sees.
-    shot([0, -.01, 1], 1.1, model.Shot.TIE, (0, 90, 480), (40, 30, 0), (0, 0, 0), 3, (3.8, 2.6), (1300, 5500), 3, lag=(1.1, .4, .35))
+    shot([0, -.01, 1], 1.1, model.Shot.TIE, (0, 90, 480), (40, 30, 0), (0, 0, 0), 3, (3.8, 2.6), (1300, 5500), 1, lag=(1.1, .4, .35))
     # From the front, on the sunny side.
-    shot([-.655, .10, -.75], 1.0, 0, (2050, -330, 1550), (200, 90, 160), (15, 11, 37), 3, (4.2, 2.6), (1300, 12000), 2, lag=(.9, .15, .25))
-    if HIRES:
-        for kind, meshes in zip(out, (0, 1, 0, 0, 0, 1, 1, 0)):
-            kind.meshes = meshes
+    shot([-.655, .10, -.75], 1.0, 0, (2050, -330, 1550), (200, 90, 160), (15, 11, 37), 3, (4.2, 2.6), (1300, 12000), 0, lag=(.9, .15, .25))
     return out
 
 
-# Triangles of X-wing and TIE; objects for large and small rocks and pebbles
-SETS = ((700, 300), (3, 4, 6)), ((480, 300), (3, 5, 7)), ((1000, 240), (2, 4, 5)), ((900, 240), (2, 4, 6))
+# Versions of X-wing and TIE (blender_film_ship.py); objects for large and small rocks and pebbles
+SETS = (("fine", "lod5"), (2, 4, 5)), (("lod5", "lod5"), (4, 4, 4))
 SIZES = (700, 1500), (240, 480), (90, 170)     # their radii, cm: least, most further
 if HIRES:                       # wider pictures leave the DSP less memory, and lit texels
                                 # the 68030 none for more than two X-wings
-    SETS = ((1000, 240), (2, 3, 4)), ((480, 240), (3, 3, 5))
+    SETS = (("fine", "lod5"), (2, 3, 4)), (("lod5", "lod5"), (4, 3, 3))
+
+
+REACH = max(sum(SIZES[0]), model.BIG + model.BIG_MORE)      # the larger two take each other's place in a run
 
 
 def by_normal(mesh, most):
@@ -327,15 +377,17 @@ def by_normal(mesh, most):
 def main(models, out, film=0, seed=1, late=0):
     models = Path(models)
     scene = Scene(WIDTH, HEIGHT, 10 if HIRES else 50 / 3)
+    scene.depth_most = 1
     # Pages of 256 colours; a colour table per light level.
     space = models / "space"
-    pictures = [rock_page(space / ("T_Asteroid_%s_01_RGBA.png" % n)) for n in ("Small", "Large")] + [effects_page()]
+    pictures = [rock_page(space / ("T_Asteroid_%s_01_RGBA.png" % n), read_obj(space / ("asteroid_%s_01_mesh.obj" % n.lower()), g), seed)
+                for n, g, seed in (("Small", ":lod4", 5), ("Large", ":lod5", 6))] + [effects_page()]
     EFFECTS, ships, normals = 2, {}, {}
     for name, sizes, most in zip(("xwing", "tiefighter"), zip(*(s for s, _ in SETS)), (200, 70)):
         for n in dict.fromkeys(sizes):
-            rgb = np.asarray(Image.open(space / ("%s_%d.png" % (name, n))).convert("RGB"), float)
+            rgb = np.asarray(Image.open(space / ("%s_%s.png" % (name, n))).convert("RGB"), float)
             rgb = (rgb - 100) * 1.2 + 118 if name == "xwing" else ((rgb - 128) * 1.1 + 132) * [.93, .97, 1.04]
-            ships[name, n] = Mesh(*read_obj(space / ("%s_%d.obj" % (name, n))), len(pictures))
+            ships[name, n] = Mesh(*read_obj(space / ("%s_%s.obj" % (name, n))), len(pictures))
             assert ships[name, n].scale == 4 * UNITS
             normals[name, n] = by_normal(ships[name, n], most)
             pictures.append(np.clip(rgb, 0, 255))
@@ -350,8 +402,8 @@ def main(models, out, film=0, seed=1, late=0):
         scene.add_page(np.asarray(q))
         rows = [scene.add_clut(rgb565(palette if number == EFFECTS else palette * light)) for light in lights]
         tables.append(rows[0])
-    rocks = [Mesh(*read_obj(space / ("asteroid_%s_01_mesh.obj" % n), g), p)
-             for n, g, p in (("large", ":lod5", 1), ("small", ":lod4", 0), ("small", ":lod5", 0))]
+    rocks = [Mesh(*read_obj(space / ("asteroid_%s_01_mesh.obj" % n), g), p, most)
+             for n, g, p, most in (("large", ":lod5", 1, REACH), ("small", ":lod4", 0, REACH), ("small", ":lod5", 0, 0))]
     bolt = Mesh(*joined([quad([-.16, 0, 0], [.16, 0, 0], [.16, 0, 8], [-.16, 0, 8], (0, 0, 2, 61)),
                          quad([0, -.16, 0], [0, .16, 0], [0, .16, 8], [0, -.16, 8], (0, 0, 2, 61))]), EFFECTS)
     # across V lies the beam's profile
@@ -364,16 +416,16 @@ def main(models, out, film=0, seed=1, late=0):
     kinds = [dict(size=size, factor=round(32768 * 1024 / (mesh.radius * mesh.scale)), levels=model.rock_levels(mesh.normals))
              for size, mesh in zip(SIZES, rocks)]
     casts = []
-    for number, ((big, little), rooms) in enumerate(SETS):
+    for number, ((xwing, tie), rooms) in enumerate(SETS):
         if number:
             scene.new_set()
-        cast = [ships["xwing", big], ships["tiefighter", little]] + [mesh for mesh, n in zip(rocks, rooms) for _ in range(n)] \
+        cast = [ships["xwing", xwing], ships["tiefighter", tie]] + [mesh for mesh, n in zip(rocks, rooms) for _ in range(n)] \
             + [bolt] * model.BOLTS + [flame]
         for mesh in cast:
             first = scene.add_object(mesh.points)
             for f, uv in zip(mesh.faces, mesh.uv):      # the DSP wants them the other way round
                 scene.add_triangle(first + f[::-1], uv[::-1], tables[mesh.page], mesh.page)
-        casts.append(model.Cast((normals["xwing", big], normals["tiefighter", little]), rooms))
+        casts.append(model.Cast((normals["xwing", xwing], normals["tiefighter", tie]), rooms))
         casts[-1].faces = [len(mesh.faces) for mesh in cast]
         print("set %d: %d triangles, %d vertices" % (number, len(scene.tri), scene.vertex_count))
     if HIRES:                           # 14 MB: every light's texels
@@ -421,7 +473,7 @@ def main(models, out, film=0, seed=1, late=0):
             *sum(s.turn, []), *sum(s.view, []),
             *([0] * 3 if s.anchor is None else [-(row[2] * model.STEP) >> 14 for row in s.view]),
             s.wide, s.high, -1 if s.anchor is None else s.anchor, *s.offset, *s.jitter, *s.drift, s.grip, *s.length,
-            *s.depth, s.meshes, *s.lag, s.wait, *halves(skies[s.plate]))])
+            *s.depth, s.meshes, *s.lag, s.wait, *halves(skies[s.plate]), s.run)])
         lists = offsets([np.array([w for n, count in ship for w in (*n, count - 1)]).astype(">i2").tobytes()
                          for c in casts for ship in c.normals])
         o.add("LV_CASTS", "H", [w for k, c in enumerate(casts) for w in (
@@ -432,7 +484,8 @@ def main(models, out, film=0, seed=1, late=0):
             *k["size"], k["factor"], (k["levels"].shape[1] + 3) // 4 * 4, *halves(at))])
         return [("LV_" + name, value) for name, value in (
             ("STEP", model.STEP), ("PACE", model.PACE), ("ACROSS", model.ACROSS), ("KNOT", model.KNOT), ("FINE", model.FINE), ("AHEAD", model.AHEAD), ("SALVO", model.SALVO), ("PAUSE", model.PAUSE),
-            ("PAUSE_MORE", model.PAUSE_MORE), ("STRAIGHT", model.STRAIGHT), ("TRAP", model.TRAP), ("LEAD", model.LEAD),
+            ("PAUSE_MORE", model.PAUSE_MORE), ("STRAIGHT", model.STRAIGHT), ("TRAP", model.TRAP), ("LEAD", model.LEAD), ("TRIES", model.TRIES), ("RUN", model.RUN), ("RUN_MORE", model.RUN_MORE), ("SWERVE", model.SWERVE), ("SWERVE_MORE", model.SWERVE_MORE),
+            ("NARROW", model.NARROW), ("NARROW_MORE", model.NARROW_MORE), ("BIG", model.BIG), ("BIG_MORE", model.BIG_MORE), ("LESS", model.LESS), ("LESS_MORE", model.LESS_MORE),
             ("SPARE", model.SPARE), ("SPARE_MORE", model.SPARE_MORE), ("PATIENCE", model.PATIENCE), ("PASSED", model.PASSED),
             ("SPIN", model.SPIN), ("SPIN_RIM", model.SPIN_RIM), ("ASIDE", model.ASIDE), ("FAR", model.FAR), ("GROWN", model.GROWN), ("ROLL", model.ROLL),
             ("BOLTS", model.BOLTS), ("BOLT_LIFE", model.BOLT_LIFE), ("BOLT_STEP", model.BOLT_STEP), ("MOTES", model.MOTES),

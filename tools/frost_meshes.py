@@ -128,7 +128,8 @@ def crawler_hull(fine=True):
         parts.append(outward(loft([ring(.28, 3, 18.6) + [-2.1, 0, -2.5], np.array([[-2.1, 23.4, -2.5]])], STEEL), [-2.1, 20, -2.5]))
         # two guns under the lamps
         for side in (-1, 1):
-            parts.append(outward(loft([section(4, 5.6, .42, .42, 11.0) + [side * 1.9, 0, 0], section(4, 9.4, .26, .26, 11.0) + [side * 1.9, 0, 0]], STEEL),
+            parts.append(outward(loft([section(4, 4.9, .42, .42, 11.0) + [side * 1.9, 0, 0], section(4, 9.4, .26, .26, 11.0) + [side * 1.9, 0, 0],
+                                       np.array([[side * 1.9, 11.0, 9.4]])], STEEL),
                                  [side * 1.9, 11, 7.5]))
     return join(*parts)
 
@@ -142,19 +143,29 @@ def limb(stations, n, box):
     return outward(loft(rings, box, 1), [0, (stations[0][0] + stations[-1][0]) / 2, 0])
 
 
+PLATES = 2
+
+
 def crawler_upper(fine=True):
     if fine:
-        return join(limb([(-.7, .8, .8), (.6, 1.25, 1.15), (UPPER - .9, .85, .8), (UPPER + .7, 1.0, .95)], 6, TEAL),
-                    box_part((-.62, 1.4, .85), (.62, UPPER - 1.6, 1.35), DOME))
+        # The limb and the plate on it are cut at the same places, or their triangles' mean
+        # depths, by which the DSP sorts, would not tell which is in front.
+        cuts = [1.2 + (UPPER - 2.6) * k / PLATES for k in range(PLATES + 1)]
+        wide = [(y, 1.25 - .4 * k / PLATES, 1.15 - .35 * k / PLATES) for k, y in enumerate(cuts)]
+        plate = [np.array([[-.62, y, 1.35], [.62, y, 1.35], [.62, y, .7], [-.62, y, .7]]) for y in cuts]
+        middle = lambda ring: ring.mean(0, keepdims=True)
+        return join(limb([(-.7, .8, .8), *wide, (UPPER + .7, 1.0, .95)], 6, TEAL),
+                    outward(loft([middle(plate[0]), *plate, middle(plate[-1])], DOME), [0, UPPER / 2, 1.05]))
     return limb([(-.4, 1.1, 1.0), (UPPER + .5, .95, .9)], 4, TEAL)
 
 
 def crawler_lower(fine=True):
     """From the knee to the ground, with a spiked pad"""
     if fine:
-        return join(limb([(-.9, .95, .95), (1.2, 1.05, 1.0), (LOWER * .55, .62, .62), (LOWER - 1.2, .5, .5)], 6, STEEL),
-                    limb([(LOWER - 1.5, .7, .7), (LOWER - .35, 1.75, 1.75), (LOWER, 1.55, 1.55)], 6, DOME))
-    return limb([(-.7, 1.0, 1.0), (LOWER - 1.3, .55, .55), (LOWER, 1.5, 1.5)], 4, STEEL)
+        return join(limb([(-.9, 0, 0), (-.9, .95, .95), (1.2, 1.05, 1.0), (LOWER * .55, .62, .62), (LOWER - 1.2, .5, .5)], 6, STEEL),
+                    limb([(LOWER - 1.5, .7, .7), (LOWER - .35, 1.75, 1.75), (LOWER, 1.55, 1.55), (LOWER, 0, 0)], 6, DOME))
+    return join(limb([(-.7, 0, 0), (-.7, 1.0, 1.0), (LOWER - 1.3, .55, .55)], 4, STEEL),       # each convex, for outward
+                limb([(LOWER - 1.3, .55, .55), (LOWER, 1.5, 1.5), (LOWER, 0, 0)], 4, STEEL))
 
 
 def leg_pose(hip, foot, out):

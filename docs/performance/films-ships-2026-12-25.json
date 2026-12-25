@@ -1,0 +1,149 @@
+{
+ "description": "OPTIMIZATION.md 1.6 with the ships made from Battlefront's own LODs (blender_film_ship.py), measured with its program and options. 'unpaced': every picture as soon as it is ready; chase the first 1500 of seed 1 and 300 each of seeds 2 to 6, 11, 12 and 21 to 26 (its sets have other rocks than before, so a seed gives another flight; chase_hires flies the same), chase_hires 600 each of seeds 1, 5, 6, 11 and 12, destroyer the first 300. 'before' is the version with collapsed ships in the same flights, measured on the same day. 'ships': over 200 directions, 'holes' is the share of the pixels inside the ship where one looks into it or through it, 'outline_missing' the share of the original's outline that the ship does not cover; the original is LOD4 of the 2015 game (3,276 and 1,628 triangles).",
+ "hatari": "e0ba35347e5783793888a637e2d3bc181ef265910329a30cdac8b69e282ef46b",
+ "hatari_options": "--machine falcon --cpulevel 3 --cpuclock 16 --fpu none --mmu false --cpu-exact true --compatible true --data-cache true --addr24 true --videl-contention true --monitor rgb --dsp emu --memsize 4 --fast-boot true --patch-tos true",
+ "films": {
+  "chase": {
+   "size": "256x136",
+   "memory_mib": 4,
+   "triangles": 2534,
+   "vertices": 1592,
+   "tables_sha256": "b912e8579beea1fb4fa7b9f2dcbcd38ae18c4346eb043e05bcc9e1653d5aab02",
+   "program_sha256": "fff61576298d0dedd68fe8bbdcb3e4e3792fe3ae8486f9d3e1c73204fbb84e5c",
+   "program_and_buffers_bytes": 2109942,
+   "unpaced": {
+    "pictures": 5400,
+    "ms": 38.0,
+    "median_ms": 37.9,
+    "fastest_ms": 17,
+    "slowest_ms": 132,
+    "stages_ms": {
+     "motion": 0.2,
+     "upload": 7.9,
+     "clear": 4.6,
+     "model": 9.7,
+     "draw": 15.6,
+     "rest": 0.1
+    }
+   },
+   "before": {
+    "pictures": 5400,
+    "ms": 39.6,
+    "median_ms": 38.6,
+    "fastest_ms": 21,
+    "slowest_ms": 132
+   },
+   "pictures_compared": 240,
+   "different_pixels": 0
+  },
+  "chase_hires": {
+   "size": "640x256",
+   "memory_mib": 14,
+   "triangles": 2384,
+   "vertices": 1496,
+   "tables_sha256": "06a510e878e6c2e5e648f658eeb6946776b1900649e5ac0fb649af98a2bcc1c3",
+   "program_sha256": "992aaca37fd41482cbd82a32bb49acae7945ea3202c0bc5821b419ef1652775a",
+   "program_and_buffers_bytes": 14133694,
+   "unpaced": {
+    "pictures": 3000,
+    "ms": 79.2,
+    "median_ms": 74.6,
+    "fastest_ms": 22,
+    "slowest_ms": 274,
+    "stages_ms": {
+     "motion": 0.8,
+     "upload": 7.9,
+     "clear": 22.5,
+     "model": 11.7,
+     "draw": 36.3,
+     "rest": 0.1
+    }
+   },
+   "before": {
+    "pictures": 3000,
+    "ms": 78.0,
+    "median_ms": 72.8,
+    "fastest_ms": 21,
+    "slowest_ms": 268
+   },
+   "pictures_compared": 180,
+   "different_pixels": 0
+  },
+  "destroyer": {
+   "size": "640x256",
+   "memory_mib": 4,
+   "triangles": 945,
+   "vertices": 808,
+   "tables_sha256": "9d254df7e3e46eac3660c32c30aec29828360347d5eb69bb95891a4c9e3948a1",
+   "program_sha256": "55174a8ea79be38eea7ba74b8a8f47de538439c4380204a129e6c05caa5f7ef4",
+   "program_and_buffers_bytes": 3671678,
+   "unpaced": {
+    "pictures": 300,
+    "ms": 91.0,
+    "median_ms": 84.6,
+    "fastest_ms": 63,
+    "slowest_ms": 224,
+    "stages_ms": {
+     "motion": 0.1,
+     "upload": 4.8,
+     "clear": 12.3,
+     "model": 0.0,
+     "draw": 73.8,
+     "rest": 0.1
+    }
+   },
+   "before": {
+    "pictures": 300,
+    "ms": 91.0,
+    "median_ms": 84.4,
+    "fastest_ms": 63,
+    "slowest_ms": 224
+   },
+   "pictures_compared": 210,
+   "different_pixels": 0
+  }
+ },
+ "ships": {
+  "xwing_fine": {
+   "triangles": 926,
+   "vertices": 591,
+   "holes_percent": 0.31,
+   "worst_view_percent": 1.1,
+   "outline_missing_percent": 2.42
+  },
+  "xwing_lod5": {
+   "triangles": 476,
+   "vertices": 320,
+   "holes_percent": 0.22,
+   "worst_view_percent": 0.9,
+   "outline_missing_percent": 4.86
+  },
+  "tiefighter_lod5": {
+   "triangles": 446,
+   "vertices": 290,
+   "holes_percent": 0.01,
+   "worst_view_percent": 0.5,
+   "outline_missing_percent": 0.53
+  },
+  "before": {
+   "xwing_1000": {
+    "holes_percent": 4.47,
+    "outline_missing_percent": 6.8
+   },
+   "xwing_900": {
+    "holes_percent": 5.2
+   },
+   "xwing_700": {
+    "holes_percent": 6.84
+   },
+   "xwing_480": {
+    "holes_percent": 7.8,
+    "worst_view_percent": 12.8,
+    "outline_missing_percent": 18.9
+   },
+   "tiefighter_240": {
+    "holes_percent": 0.02
+   }
+  }
+ }
+}

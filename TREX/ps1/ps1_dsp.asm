@@ -241,7 +241,11 @@ ktintk		dc	@cvi(0.9635*8388608.0)
 ktinta		dc	@cvi(0.498047*8388608.0)	; 1.25 * 3 * 544/4096
 kff00		dc	$00ff00
 kbias		dc	$000080
+	IF	SCENE
+kotz		dc	341*512*DEPTH	; a film's own buckets, tools/make_scene_demo.py
+	ELSE
 kotz		dc	341*512
+	ENDIF
 kbank		dc	$00ff00-$8000*SCENE
 khdrn		dc	-PIXEL*32768
 kv		dc	$ff0000

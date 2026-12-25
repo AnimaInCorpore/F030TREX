@@ -26,7 +26,8 @@ S_LAG		equ	78			; of the fighter, in LV_FINE parts of a step
 S_SWING		equ	82
 S_WAIT		equ	84
 S_PLATE		equ	86			; the backdrop, offset in data
-S_SIZE		equ	90
+S_RUN		equ	90			; for the runs between big rocks
+S_SIZE		equ	92
 WITH_TIE	equ	32767
 ; Sets of meshes in LV_CASTS
 C_ROOMS		equ	0			; objects for the three kinds of rocks
@@ -64,7 +65,8 @@ B_WAY		equ	32
 B_SIZE		equ	44
 ; Where the X-wing would have hit something
 T_AT		equ	0
-T_R		equ	12
+T_R		equ	12			; 0: nothing
+T_SET		equ	14			; the rock is there
 T_SIZE		equ	16
 ; A picture's record: as in a film, and what it points to
 RECORDS		equ	8			; five are in use at a time
@@ -206,13 +208,13 @@ live_path
 live_extend
 	tst.w	live_figure_left
 	bne.s	.same
-	moveq	#4,d0
+	moveq	#5,d0
 	bsr	live_rnd
 	add.w	live_figure,d0
 	addq.w	#1,d0
-	cmpi.w	#5,d0
+	cmpi.w	#6,d0
 	blo.s	.figure
-	subq.w	#5,d0
+	subq.w	#6,d0
 .figure	move.w	d0,live_figure
 	moveq	#3,d0
 	bsr	live_rnd
@@ -221,7 +223,17 @@ live_extend
 	moveq	#4,d0
 	bsr	live_rnd
 	move.w	d0,live_phase
-	moveq	#2,d0
+	cmpi.w	#5,live_figure
+	bne.s	.short
+	moveq	#LV_RUN_MORE+1,d0
+	bsr	live_rnd
+	addq.w	#LV_RUN,d0
+	add.w	d0,d0
+	move.w	d0,live_figure_left
+	move.w	#1024,d0
+	bsr	live_rnd
+	move.w	d0,live_toward
+.short	moveq	#2,d0
 	bsr	live_rnd
 	add.w	d0,d0
 	neg.w	d0
@@ -230,17 +242,45 @@ live_extend
 .same	subq.w	#1,live_figure_left
 	neg.w	live_side
 	move.w	live_figure,d0
-	beq.s	.weave
+	beq	.weave
 	subq.w	#2,d0
-	bmi.s	.dive
-	beq.s	.both
-	subq.w	#1,d0
-	beq	.corkscrew
+	bmi	.dive
+	beq	.both
+	subq.w	#2,d0
+	bmi	.corkscrew
+	bne.s	.run
 	move.w	#700,d0				; a breath
 	bsr	live_around
 	move.l	d0,d6
 	move.w	#400,d0
 	bsr	live_around
+	bra	.point
+.run	btst	#0,live_figure_left+1		; hard from one side to another, two
+	beq.s	.stays				; points each
+	move.w	#150,d0
+	bsr	live_around
+	add.w	live_toward,d0
+	addi.w	#512,d0
+	andi.w	#1023,d0
+	move.w	d0,live_toward
+	move.w	#LV_SWERVE_MORE,d0
+	bsr	live_rnd
+	addi.w	#LV_SWERVE,d0
+	move.w	live_toward,d1
+	lea	(data+LV_SINE,d1.w*2),a0
+	move.w	256*2(a0),d6
+	muls.w	d0,d6
+	muls.w	(a0),d0
+	lsl.l	#2,d6
+	swap	d6
+	lsl.l	#2,d0
+	swap	d0
+	move.w	d0,d1
+	add.w	d0,d0
+	add.w	d1,d0
+	asr.w	#2,d0
+	movem.w	d0/d6,live_aim
+.stays	movem.w	live_aim,d0/d6
 	bra	.point
 .weave	move.w	#1100,d0
 	bsr	live_rnd
@@ -249,7 +289,7 @@ live_extend
 	move.l	d0,d6
 	move.w	#600,d0
 	bsr	live_around
-	bra.s	.point
+	bra	.point
 .dive	move.w	#900,d0
 	bsr	live_around
 	move.l	d0,d6
@@ -282,6 +322,8 @@ live_extend
 	move.l	d7,live_last
 	moveq	#15,d6
 	and.w	d7,d6
+	cmpi.w	#5,live_figure
+	seq	(live_runs,d6.w)
 	lea	live_way,a0
 	bsr	.put
 	; the same with the bends cut, a point earlier
@@ -311,7 +353,7 @@ live_extend
 	lea	live_soft,a0
 	bsr	.put
 	move.w	(sp)+,d6
-	; somebody rolls on the way there
+	; somebody swings to a side and back on the way there
 	moveq	#5,d0
 	bsr	live_rnd
 	tst.w	d0
@@ -333,7 +375,7 @@ live_extend
 	; what it would have met without the turn before interval n - 3
 	lsl.w	#4,d6
 	lea	(live_traps,d6.w),a3
-	clr.w	T_R(a3)
+	clr.l	T_R(a3)				; T_SET too
 	cmpi.l	#6,d7
 	blt	.no_trap
 	move.l	d7,d0
@@ -360,15 +402,24 @@ live_extend
 	move.l	d0,T_AT+8(a3)
 	move.l	d6,d0
 	lea	live_way,a0
-	bsr	live_place
+	bsr	live_place			; leaves the weights in a0/a1
+	movem.l	d0-d1,live_bend
 	sub.l	d2,d0
 	sub.l	d3,d1
+	movem.w	d0-d1,live_there
 	muls.w	d0,d0
 	muls.w	d1,d1
 	add.l	d1,d0
 	move.l	d0,d3
 	bsr	live_root
-	subi.l	#830,d4
+	move.w	d7,d0
+	subq.w	#2,d0
+	andi.w	#15,d0
+	tst.b	(live_runs,d0.w)
+	beq.s	.alone
+	cmpi.w	#64,d4
+	bge.s	.skim
+.alone	subi.l	#830,d4
 	muls.w	#7,d4
 	asr.l	#3,d4
 	cmpi.l	#1500,d4
@@ -379,6 +430,52 @@ live_extend
 	ble.s	.no_trap
 	move.w	d4,T_R(a3)
 .no_trap
+	rts
+	; In a run it skims them: a big one outside of the bend, a smaller one inside
+.skim	move.w	d4,-(sp)
+	WEIGH	8,0,d2				; how it moves sideways in a step
+	asr.l	#4,d2
+	WEIGH	8,2,d3
+	asr.l	#4,d3
+	muls.w	d2,d2
+	muls.w	d3,d3
+	add.l	d2,d3
+	addi.l	#LV_STEP*LV_STEP,d3
+	bsr	live_root
+	move.w	#LV_BIG_MORE,d0
+	move.w	#LV_BIG,d2
+	btst	#0,d7
+	beq.s	.outside
+	move.w	#LV_LESS_MORE,d0
+	move.w	#LV_LESS,d2
+.outside
+	bsr	live_rnd
+	add.w	d2,d0
+	move.w	d0,T_R(a3)
+	move.w	d0,d1
+	lsr.w	#2,d1
+	addi.w	#LV_NARROW_MORE,d1
+	cmpi.w	#LV_NARROW,d1
+	bhs.s	.wide
+	move.w	#LV_NARROW,d1
+.wide	add.w	d1,d0
+	mulu.w	d4,d0
+	divu.w	#LV_STEP,d0			; from the way to its middle
+	btst	#0,d7				; live_there points from where it would
+	bne.s	.inside				; have flown to the way
+	neg.w	d0
+.inside	move.w	(sp)+,d4
+	move.w	live_there,d1
+	muls.w	d0,d1
+	divs.w	d4,d1
+	ext.l	d1
+	add.l	live_bend,d1
+	muls.w	live_there+2,d0
+	divs.w	d4,d0
+	ext.l	d0
+	add.l	live_bend+4,d0
+	move.l	d1,T_AT(a3)
+	move.l	d0,T_AT+4(a3)
 	rts
 .put	move.l	d2,(a0,d6.w*4)			; the first three again at the end
 	cmpi.w	#3,d6
@@ -603,6 +700,47 @@ live_unseen
 	moveq	#0,d0
 	rts
 
+; NZ if step d0 is in a run between big rocks; uses d1
+live_run_at
+	divul.l	#LV_KNOT,d1:d0
+	addq.w	#1,d0
+	andi.w	#15,d0
+	tst.b	(live_runs,d0.w)
+	rts
+
+; NZ if the larger rocks are needed for a run; uses d0-d1
+live_busy
+	move.l	live_now,d0
+	add.l	live_lead,d0
+	bsr.s	live_run_at
+	bne.s	.yes
+	move.w	live_last+2,d0
+	andi.w	#15,d0
+	tst.b	(live_runs,d0.w)
+.yes	rts
+
+; d0 = a kind of shot that is not d6, to begin at step d7: in a run one that is
+; made for it.  Uses d1-d2/a0
+live_other
+	ANOTHER	.new
+.new	move.w	d0,d2
+	move.l	d7,d0
+	bsr.s	live_run_at
+	beq.s	.good
+.test	cmp.w	d6,d2
+	beq.s	.other
+	move.w	d2,d0
+	mulu.w	#S_SIZE,d0
+	lea	data+LV_SHOTS,a0
+	tst.w	S_RUN(a0,d0.l)
+	bne.s	.good
+.other	subq.w	#1,d2
+	bpl.s	.test
+	moveq	#LV_SHOT_COUNT-1,d2
+	bra.s	.test
+.good	move.w	d2,d0
+	rts
+
 ; Another shot
 live_cut
 	move.w	live_kind,d6
@@ -610,18 +748,13 @@ live_cut
 	if	SPARES
 	move.w	live_next,d0
 	else
-	ANOTHER	.chosen
+	move.l	live_now,d7
+	bsr	live_other
 	endc
 	bra.s	.chosen
 .first	move.w	#LV_SHOT_COUNT,d0
 	bsr	live_rnd
 .chosen	move.w	d0,live_kind
-	if	SPARES				; drawn a cut early: its sky gets
-	move.w	d0,d6				; painted meanwhile
-	ANOTHER	.drawn
-.drawn	move.w	d0,live_next
-	move.w	live_kind,d0
-	endc
 	mulu.w	#S_SIZE,d0
 	lea	data+LV_SHOTS,a2
 	add.l	d0,a2
@@ -631,6 +764,33 @@ live_cut
 	add.w	S_LENGTH(a2),d0
 	add.l	live_now,d0
 	move.l	d0,live_cut_at
+	move.l	live_now,d0
+	bsr	live_run_at
+	bne.s	.cut_set
+	moveq	#2,d6				; a run begins with a cut
+.knot	move.l	d6,d0
+	muls.w	#LV_KNOT,d0
+	add.l	live_now,d0
+	bsr	live_run_at
+	beq.s	.no_run
+	move.l	live_now,d0
+	divul.l	#LV_KNOT,d1:d0
+	add.l	d6,d0
+	mulu.l	#LV_KNOT,d0
+	cmp.l	live_cut_at,d0
+	bge.s	.cut_set
+	move.l	d0,live_cut_at
+	bra.s	.cut_set
+.no_run	addq.w	#1,d6
+	cmpi.w	#9,d6
+	bne.s	.knot
+.cut_set
+	if	SPARES				; drawn a cut early: its sky gets
+	move.w	live_kind,d6			; painted meanwhile
+	move.l	live_cut_at,d7
+	bsr	live_other
+	move.w	d0,live_next
+	endc
 	move.w	S_LAG+2(a2),d0
 	bsr	live_rnd
 	add.w	S_LAG(a2),d0
@@ -674,7 +834,12 @@ live_cut
 	muls.l	#LV_STEP,d6
 	add.l	live_offset+8,d6
 	movem.l	d0-d1/d6,live_stand
-.moves	; its set of meshes, and room for rocks
+.moves	lea	live_traps+T_SET,a0		; all rocks are new
+	moveq	#16-1,d0
+.again	clr.w	(a0)
+	lea	T_SIZE(a0),a0
+	dbra	d0,.again
+	; its set of meshes, and room for rocks
 	move.w	S_SET(a2),d0
 	mulu.w	#C_SIZE,d0
 	lea	data+LV_CASTS,a0
@@ -704,7 +869,7 @@ live_cut
 	cmpi.w	#-LV_ASIDE,d1
 	bgt.s	.lead
 	neg.w	d1
-	move.l	#31200,d7
+	move.l	#33000,d7
 	divu.w	d1,d7
 	andi.l	#$ffff,d7
 	sub.l	live_now,d7
@@ -734,7 +899,11 @@ live_cut
 .fill	moveq	#4-1,d6
 .try	tst.w	RK_LIFE(a4)
 	bne.s	.filled
-	movem.w	d6-d7,-(sp)
+	cmpi.w	#2,RK_KIND(a4)
+	beq.s	.any
+	bsr	live_busy
+	bne.s	.filled
+.any	movem.w	d6-d7,-(sp)
 	bsr	live_offer
 	movem.w	(sp)+,d6-d7
 	dbra	d6,.try
@@ -747,6 +916,7 @@ live_cut
 ; ---- Rocks --------------------------------------------------------------------
 ; Try to give rock a4 a place where it will come into view
 live_offer
+	sf	live_trap
 	move.l	live_shot,a2
 	move.w	RK_KIND(a4),d0
 	mulu.w	#K_SIZE,d0
@@ -833,8 +1003,8 @@ live_offer
 	muls.w	#LV_STEP,d6
 	add.l	d6,live_at+8
 
-; Is live_at free for rock a4 with radius live_r, off the ships' way and,
-; unless live_anywhere, out of sight?  NZ if so, and it is there.
+; Is live_at free for rock a4 with radius live_r, off the ships' way (as a
+; live_trap is) and, unless live_anywhere, out of sight?  NZ if so, and it is there.
 live_settle
 	lea	live_at,a0
 	lea	live_c,a3
@@ -849,9 +1019,9 @@ live_settle
 	bsr	live_visible
 	bne	.no
 .may	move.l	d6,d7
-	lsr.l	#2,d7
+	lsr.l	#4,d7
 	add.l	d6,d7
-	addi.l	#540,d7				; nearer it would be cut open
+	addi.l	#200,d7				; nearer it would be cut open
 	move.l	live_shot,a2
 	move.w	S_FLOW+4(a2),d1
 	cmpi.w	#LV_ASIDE,d1
@@ -862,7 +1032,7 @@ live_settle
 	subi.l	#300,d0
 	cmp.l	d7,d0
 	blt	.no
-	bra.s	.clear
+	bra	.clear
 .passes	move.l	d7,d0
 	sub.l	live_c+8,d0
 	lsl.l	#4,d0
@@ -872,25 +1042,59 @@ live_settle
 	tst.w	d0
 	ble	.no
 .leaves	tst.w	d0
-	ble.s	.clear
+	ble	.clear
 	cmpi.w	#2560,d0
-	bge.s	.clear
-	move.w	S_FLOW(a2),d1
+	bge	.clear
+	move.w	d0,-(sp)			; the camera will have gone sideways too
+	lsr.w	#4,d0
+	andi.l	#$ffff,d0
+	add.l	live_seat,d0
+	move.l	live_last,d1
+	subq.l	#3,d1
+	muls.l	#LV_KNOT,d1
+	cmp.l	d1,d0
+	ble.s	.known
+	move.l	d1,d0
+.known	bsr	live_path
+	move.l	d0,d3
+	sub.l	live_here,d3
+	move.l	d1,d4
+	sub.l	live_here+4,d4
+	move.w	(sp)+,d0
+	lea	S_VIEW(a2),a0
+	lea	live_there,a1
+	lea	live_c,a3
+	moveq	#2-1,d2
+.sideways
+	move.w	S_FLOW-S_VIEW(a0),d1
+	addq.l	#2,a0
 	muls.w	d0,d1
 	asr.l	#4,d1
-	add.l	live_c,d1
-	move.w	S_FLOW+2(a2),d2
-	muls.w	d0,d2
-	asr.l	#4,d2
-	add.l	live_c+4,d2
+	add.l	(a3)+,d1
+	move.l	d1,(a1)+
+	dbra	d2,.sideways
+	lea	S_VIEW(a2),a0
+	lea	live_there,a1
+	moveq	#2-1,d2
+.turned	move.w	(a0),d1
+	muls.w	d3,d1
+	move.w	2(a0),d5
+	muls.w	d4,d5
+	add.l	d5,d1
+	moveq	#14,d5
+	asr.l	d5,d1
+	sub.l	d1,(a1)+
+	addq.l	#6,a0
+	dbra	d2,.turned
 	lea	live_there,a0
-	movem.l	d1-d2,(a0)
 	move.l	d6,d0
 	move.l	d7,d1
-	move.l	#400,d2
+	move.l	#150,d2
 	bsr	live_ball
 	bne	.no
-.clear	move.l	live_now,d1			; when the ships are there
+.clear	tst.b	live_trap
+	bne	.off_way
+	move.l	live_now,d1			; when the ships are there
 	muls.l	#LV_STEP,d1
 	move.l	live_at+8,d0
 	sub.l	d1,d0
@@ -997,46 +1201,73 @@ live_settle
 .no	moveq	#0,d0
 	rts
 
-; Put a rock where the X-wing would fly at step d0 without its next turn
+; Put a rock where the X-wing would fly at step d0 without its next turn, or
+; further out
 live_spring
 	subq.l	#LV_TRAP,d0
 	divu.l	#LV_KNOT,d0
+	move.l	d0,d1
+	mulu.l	#LV_KNOT,d1
+	addq.l	#LV_TRAP,d1			; when the X-wing will be there
 	addq.l	#3,d0
 	andi.w	#15,d0
 	lsl.w	#4,d0
 	lea	(live_traps,d0.w),a0
-	moveq	#0,d1				; kind
+	tst.w	T_R(a0)
+	beq	.none
+	tst.w	T_SET(a0)
+	bne	.none
+	move.l	a0,live_trap_at
+	move.l	d1,-(sp)
+	lea	live_c,a3
+	bsr	live_seen
+	move.l	(sp)+,d1
+	tst.l	d0
+	beq	.none				; not yet
+	move.l	d1,d0
+	lea	live_way,a0
+	bsr	live_place
+	movem.l	d0-d1,live_skim
+	st	live_trap
+	move.w	#LV_TRIES-1,live_tries
+	move.l	a4,-(sp)
+.try	move.l	live_trap_at,a0
 	move.w	T_R(a0),d2
-	beq.s	.none
-	cmpi.w	#700,d2
-	bgt.s	.large
-	moveq	#1,d1
-.large	lea	live_rocks,a1
+	lea	live_rocks,a4
 	move.w	live_count,d3
 	subq.w	#1,d3
-.rock	tst.w	RK_LIFE(a1)
+.rock	tst.w	RK_LIFE(a4)
 	bne.s	.next
-	cmp.w	RK_KIND(a1),d1
+	move.w	RK_KIND(a4),d0
+	subq.w	#1,d0
 	beq.s	.free
-.next	lea	RK_SIZE(a1),a1
+	bpl.s	.next
+	cmpi.w	#700,d2
+	bgt.s	.free
+.next	lea	RK_SIZE(a4),a4
 	dbra	d3,.rock
-.none	rts
-.free	movem.l	a0/a4,-(sp)
-	move.l	a1,a4
-	move.w	d2,live_r
+	bra.s	.out
+.free	move.w	d2,live_r
 	movem.l	T_AT(a0),d0-d2
 	movem.l	d0-d2,live_at
 	bsr	live_settle
-	movem.l	(sp)+,a0/a4
+	move.l	live_trap_at,a0
 	tst.l	d0
-	beq.s	.smaller
-	clr.w	T_R(a0)
-	rts
-.smaller
-	move.w	T_R(a0),d0
-	lsr.w	#2,d0
-	sub.w	d0,T_R(a0)
-	rts
+	bne.s	.there
+	move.l	T_AT(a0),d0
+	sub.l	live_skim,d0
+	asr.l	#3,d0
+	add.l	d0,T_AT(a0)
+	move.l	T_AT+4(a0),d0
+	sub.l	live_skim+4,d0
+	asr.l	#3,d0
+	add.l	d0,T_AT+4(a0)
+	subq.w	#1,live_tries
+	bpl.s	.try
+	bra.s	.out
+.there	move.w	#1,T_SET(a0)
+.out	move.l	(sp)+,a4
+.none	rts
 
 ; ---- A step -------------------------------------------------------------------
 live_step
@@ -1105,7 +1336,11 @@ live_step
 	add.l	d0,a4
 	tst.w	RK_LIFE(a4)
 	bne.s	.has_one
-	move.w	d7,-(sp)
+	cmpi.w	#2,RK_KIND(a4)
+	beq.s	.any
+	bsr	live_busy
+	bne.s	.has_one
+.any	move.w	d7,-(sp)
 	bsr	live_offer
 	move.w	(sp)+,d7
 .has_one
@@ -1717,6 +1952,14 @@ live_fresh	ds.b	1
 live_ready	ds.b	1			; the record is that of live_now
 	cnop	0,4
 live_rolls	ds.l	2*2			; step it starts, way.w
+live_skim	ds.l	2			; where the way passes a trap
+live_trap_at	ds.l	1
+live_aim	ds.w	2			; a run's side now: y, x
+live_toward	ds.w	1			; its direction
+live_tries	ds.w	1
+live_runs	ds.b	16			; control points of a run
+live_trap	ds.b	1			; it is one
+	even
 live_way	ds.l	16+3			; control points x.w, y.w
 live_soft	ds.l	16+3
 live_traps	ds.b	16*T_SIZE
