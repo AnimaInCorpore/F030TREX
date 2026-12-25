@@ -36,7 +36,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from make_scene_demo import Scene, dither565, in_view, rgb565, timetable  # noqa: E402
 
 LIT = "--lit" in sys.argv
-WIDTH, HEIGHT, FX, FY = 256, 200, 192, 240      # square on a 4 : 3 screen of 240 rows
+WIDTH, HEIGHT, FX, FY = 256, 200, 205, 240      # a pixel is 1.17 rows wide on RGB/TV, by the Videl's timing
 UNITS = 1000 / 1.25                             # per metre: the near plane is at 0.63 m
 NEAR, RIGHT, LEFT, ROWS = .638, 279, 535, 1010  # what the DSP takes: metres, pixels from the middle
 SPEED, EYE = 5.0, 1.75

@@ -54,8 +54,9 @@ DROID_NEAR, DROID_WAIT, DROID_MORE = 4, 110, 160        # level of the X-wing; s
 MOTES, BOX = 34, (4096, 2048, 4096)
 M32 = 0xFFFFFFFF
 # The picture: columns, rows, columns and rows of the DSP's projection at distance 1,
-# rows of a lens of 1; and model steps per picture
-WIDTH, HEIGHT, ACROSS, LENS, PACE = 256, 136, 400, 240, 1
+# rows of a lens of 1; and model steps per picture.  A lens of 1 is .48 * ACROSS columns, 192: so
+# a pixel is 1.17 rows wide, as the Videl's timing makes it on RGB/TV
+WIDTH, HEIGHT, ACROSS, LENS, PACE = 256, 136, 400, 225, 1
 
 
 def s32(v):

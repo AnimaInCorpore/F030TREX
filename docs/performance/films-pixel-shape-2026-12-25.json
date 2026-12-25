@@ -1,0 +1,184 @@
+{
+ "description": "OPTIMIZATION.md 1.6, 'The shape of a pixel at 256 columns': the films whose lens changed from pixels 1.25 rows wide to 1.17. 'unpaced': every picture as soon as it is ready (PS1_BENCH). 'paced': as shown. The other films did not change. Emulator only.",
+ "hatari": "e0ba35347e5783793888a637e2d3bc181ef265910329a30cdac8b69e282ef46b",
+ "hatari_options": "--machine falcon --cpulevel 3 --cpuclock 16 --fpu none --mmu false --cpu-exact true --compatible true --data-cache true --addr24 true --videl-contention true --monitor rgb --dsp emu --memsize as memory_mib --fast-boot true --patch-tos true",
+ "films": {
+  "chase": {
+   "size": "256x136",
+   "memory_mib": 4,
+   "film_tos_sha256": "318faf210a9d749bb4cc59988cc2e5711984f5ab972859c0e5a3f28cea9e940a",
+   "tables_sha256": "4d8946fb529c6bc06264c82d2c7db294d01335ada7d306e8b8a6466a3160d204",
+   "unpaced": {
+    "pictures": 2400,
+    "ms": 49.8,
+    "slowest_ms": 165,
+    "stages_ms": {
+     "motion": 0.3,
+     "upload": 7.6,
+     "clear": 8.1,
+     "model": 13.8,
+     "draw": 19.9
+    },
+    "ms_per_seed": {
+     "2": 59.9,
+     "5": 44.5,
+     "7": 46.3,
+     "11": 56.7,
+     "129": 45.1,
+     "210": 50.9,
+     "350": 52.8,
+     "437": 41.8
+    },
+    "by_view": {
+     "x_wing_seat": {
+      "pictures": 462,
+      "ms": 53.5,
+      "ms_95_percent": 73
+     },
+     "tie_seat": {
+      "pictures": 456,
+      "ms": 55.3,
+      "ms_95_percent": 83
+     },
+     "other": {
+      "pictures": 1482,
+      "ms": 46.9,
+      "ms_95_percent": 72
+     }
+    }
+   },
+   "paced": {
+    "2": {
+     "a_second": 15.56,
+     "three_blanks_percent": 80.4,
+     "longest": 8
+    },
+    "5": {
+     "a_second": 16.33,
+     "three_blanks_percent": 90.5,
+     "longest": 6
+    },
+    "7": {
+     "a_second": 15.78,
+     "three_blanks_percent": 83.7,
+     "longest": 6
+    },
+    "129": {
+     "a_second": 16.29,
+     "three_blanks_percent": 91.0,
+     "longest": 6
+    },
+    "210": {
+     "a_second": 16.41,
+     "three_blanks_percent": 91.6,
+     "longest": 5
+    },
+    "350": {
+     "a_second": 16.2,
+     "three_blanks_percent": 89.9,
+     "longest": 5
+    }
+   },
+   "pictures_compared": 400,
+   "different_pixels": 0,
+   "sound_records_compared": 1980,
+   "sound_records_different": 0
+  },
+  "frost": {
+   "size": "256x136",
+   "memory_mib": 4,
+   "film_tos_sha256": "b4bf16aacaddfbaddfb7e3c451b9c8b7b56bc65a6659230681cc6c067c114d6d",
+   "unpaced": {
+    "pictures": 600,
+    "ms": 53.2,
+    "slowest_ms": 119,
+    "stages_ms": {
+     "motion": 0.2,
+     "upload": 9.7,
+     "clear": 6.8,
+     "model": 17.2,
+     "draw": 19.2
+    },
+    "ms_per_seed": {
+     "3": 54.9,
+     "8": 51.6
+    }
+   },
+   "paced": {
+    "136": {
+     "pictures": 779,
+     "a_second": 12.48,
+     "four_blanks_percent": 98.6
+    }
+   },
+   "pictures_compared": 120,
+   "different_pixels": 0
+  },
+  "keep": {
+   "size": "256x200",
+   "memory_mib": 4,
+   "film_tos_sha256": "7522cb9e7a13f75c297b9c25fc019471cd376fc4736bd66b1908072b0676c73c",
+   "unpaced": {
+    "pictures": 162,
+    "ms": 140.0,
+    "slowest_ms": 184,
+    "stages_ms": {
+     "motion": 0.1,
+     "upload": 7.9,
+     "clear": 1.4,
+     "model": 0.0,
+     "draw": 130.5
+    }
+   },
+   "paced": {
+    "a_second": 6.84
+   },
+   "pictures_compared": 162,
+   "different_pixels": 0
+  },
+  "keep_lit": {
+   "size": "256x200",
+   "memory_mib": 14,
+   "film_tos_sha256": "539cff5d9d5fd48c32f7f652cfd947f3e12120050b92fdf680ad061ab89bf937",
+   "unpaced": {
+    "pictures": 221,
+    "ms": 101.3,
+    "slowest_ms": 144,
+    "stages_ms": {
+     "motion": 0.1,
+     "upload": 7.6,
+     "clear": 1.3,
+     "model": 0.1,
+     "draw": 92.2
+    }
+   },
+   "paced": {
+    "a_second": 9.35
+   },
+   "pictures_compared": 221,
+   "different_pixels": 0
+  },
+  "church": {
+   "size": "256x176",
+   "memory_mib": 14,
+   "film_tos_sha256": "6df752d8e217559e9719ad58911b23edb92032560fcd916ce403004afe94a932",
+   "unpaced": {
+    "pictures": 412,
+    "ms": 105.3,
+    "slowest_ms": 161,
+    "stages_ms": {
+     "motion": 0.1,
+     "upload": 6.4,
+     "clear": 2.4,
+     "model": 0.0,
+     "draw": 96.4
+    }
+   },
+   "paced": {
+    "a_second": 8.96
+   },
+   "pictures_compared": 412,
+   "different_pixels": 0
+  }
+ }
+}

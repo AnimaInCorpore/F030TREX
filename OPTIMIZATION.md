@@ -534,7 +534,8 @@ contention ([raw figures](docs/performance/films-steps-2026-12-24.json),
 [of the version before](docs/performance/films-2026-12-24.json); `chase`, `chase_hires` and `destroyer`
 [with their present ships](docs/performance/films-ships-2026-12-25.json), all but `destroyer` and the churches
 [with their present meshes](docs/performance/films-meshes-2026-12-25.json); `chase`
-[with huge rocks, cockpits and sound](docs/performance/films-chase-2026-12-25.json)). No physical
+[with huge rocks, cockpits and sound](docs/performance/films-chase-2026-12-25.json); `chase`, `frost`, `keep`, `keep_lit` and `church`
+[with the present pixel shape](docs/performance/films-pixel-shape-2026-12-25.json)). No physical
 Falcon. "Unpaced" shows every picture as soon as it is ready, "Before" was the span stream without steps, with the old ships;
 "DSP alone" is the mean of all pictures in the simulator rig (`chase`, `chase_hires`, `frost`: of the
 first 80 to 220 of two to four flights or battles each).
@@ -544,19 +545,19 @@ first 80 to 220 of two to four flights or battles each).
 | `hoth` | 1,151 a shot | 63.7 ms, 15.7 FPS | 67.9 | 86 | 11.6 | 9.6 | | 42.3 | 60.9 | 12.5 a second |
 | `hoth_hires` | 821 a shot | 112.8 ms, 8.9 FPS | 113.8 | 248 | 7.7 | 33.9 | | 71.0 | 93.0 | 8.3 a second, 4 after a cut |
 | `destroyer` | 945 | 91.0 ms, 11.0 FPS | 106.3 | 224 | 4.8 | 12.3 | | 73.8 | 75.2 | 8.3 a second, 4 to 5 after a cut |
-| `chase` | 2,534 | 49.4 ms, 20.2 FPS | 40.1 | 165 | 7.5 | 7.9 | 13.8 | 19.7 | not measured again | 16.1 a second |
-| `frost` | 2,151 | 54.2 ms, 18.5 FPS | 52.0 | 120 | 9.8 | 7.1 | 17.2 | 20.0 | 39.7 and 49.6 | 12.5 a second |
+| `chase` | 2,534 | 49.8 ms, 20.1 FPS | 40.1 | 165 | 7.6 | 8.1 | 13.8 | 19.9 | not measured again | 16.1 a second |
+| `frost` | 2,151 | 53.2 ms, 18.8 FPS | 52.0 | 119 | 9.7 | 6.8 | 17.2 | 19.2 | 36.3 and 49.9 | 12.5 a second |
 | `chase_hires` | 2,384 | 86.0 ms, 11.6 FPS | 81.7 | 257 | 7.7 | 25.9 | 11.4 | 40.0 | 58.8 and 58.9 | 10 a second |
-| `keep` | 952 to 1,672 a room, 227 drawn | 140.8 ms, 7.1 FPS | 150.2 | 185 | 8.0 | 1.4 | | 131.2 | 78.4 | 6.9 a second |
-| `keep_lit` | 944 to 1,662 a room, 224 drawn | 101.8 ms, 9.8 FPS | 146.0 | 145 | 7.7 | 1.2 | | 92.8 | 78.5 | 9.3 a second |
-| `church` | 157 to 966 a stretch, 338 drawn | 106.8 ms, 9.4 FPS | 142.2 | 161 | 6.4 | 2.2 | | 98.0 | 94.3 | 8.8 a second |
+| `keep` | 764 to 1,675 a room, about 227 drawn | 140.0 ms, 7.1 FPS | 150.2 | 184 | 7.9 | 1.4 | | 130.5 | 75 | 6.8 a second |
+| `keep_lit` | 774 to 1,673 a room, about 224 drawn | 101.3 ms, 9.9 FPS | 146.0 | 144 | 7.6 | 1.3 | | 92.2 | 75 | 9.4 a second |
+| `church` | 143 to 939 a stretch, about 338 drawn | 105.3 ms, 9.5 FPS | 142.2 | 161 | 6.4 | 2.4 | | 96.4 | 92 | 9.0 a second |
 | `church_hires` | 124 to 1,209 a stretch, 361 drawn | 258.1 ms, 3.9 FPS | 353.6 | 305 | 8.4 | 2.1 | | 247.4 | 188.9 | 3.76 a second |
 
-The revised meshes (below) against the ones before, in the same pictures and by the same program: `hoth` 63.7 against
+The revised meshes (below) against the ones before, in the same pictures and by the same program, with the lens of that time: `hoth` 63.7 against
 66.1 ms, `hoth_hires` 112.8 against 111.1, `frost` 54.2 against 53.0 (300 pictures each of battles 3 and 8), `keep` 140.8
 against 140.6, `keep_lit` 101.8 against 101.9. The chases fly other ways now, past larger rocks: `chase` took 39.3 ms over 2,400
-pictures of eight flights (38.0 before, over 5,400 of 14); the row above is the version after that, with huge rocks, sound, and cockpits before a
-turning sky, again 2,400 pictures of eight flights (2, 5, 7, 11, 129, 210, 350, 437). `chase_hires` 86.0 over 1,500 of five (79.2 before, over 3,000 of
+pictures of eight flights (38.0 before, over 5,400 of 14); the version after that, with huge rocks, sound, and cockpits before a
+turning sky, 49.4, and with the present lens (the row above) 49.8, each over 2,400 pictures of eight flights (2, 5, 7, 11, 129, 210, 350, 437). `chase_hires` 86.0 over 1,500 of five (79.2 before, over 3,000 of
 five).
 
 The older renderer takes 322 ms for the lone walker and 448 ms for both at 640x400
@@ -579,6 +580,26 @@ because it leaves the 68030 almost no bus. So their figures are extrapolated. Th
 At 640 columns 17 longs last 33 cycles on the screen. If a refill took longer, the Videl would run dry, and Hatari then keeps
 the bus busy for the whole visible line; so the last two columns are about the most this model can charge, 8 to 10 % above the figures
 in use. All of this is Hatari. No film has been timed on a Falcon030.
+
+**The shape of a pixel at 256 columns** is 1.17 rows wide on RGB/TV: 256 pixels at 25.175 MHz / 4 fill 40.7 of about 52 us (section 6.6; from the registers,
+not measured on a screen). All films are made for that. `chase`, `frost`, `keep` and `church` took it as 1.25 ("256 wide = 320 square") until 2026-12-25 and
+looked 6 % too narrow. Now a unit is 192 columns to 225 rows in the first two (`LENS`; their pictures show 7 % more above and below) and 205 to 240 in the
+others (`FX`; 6 % less at the sides, since more above and below would make `keep_lit` 13.9 MB, and one of 13.6 did not start on 14 MiB; now it has 12.2). The cockpits' stills have 1024x464 pixels, not 436. Programs did not
+change, only tables. `hoth` had 1.18 from the start, and those at 640 columns their own right shape, 0.92 (`chase_hires`: tables the same to the byte).
+
+- **A cross-check:** Snow Bros of F030Arcade sets the same registers for the arcade's 256x224 pixels. On the arcade's upright 4:3 screen (MAME: `ROT0`) a pixel is
+  4/3 x 224/256 = 1.167 rows wide, on the Falcon 1.173: 0.6 % apart.
+- **The T-Rex keeps 1.25 on purpose.** The original scales Y by 2048 and X and Z by 4098: it was made for 640x240 filling a 4:3 screen, a pixel 0.5 rows wide, which is 1.25 for 2.5 of them.
+  By their clocks a PAL PlayStation shows 0.555 (11 % too wide), an NTSC one 0.453 (9 % too narrow), `TREX.TOS` 1.173 / 2.5 = 0.469 (6 % too narrow) and `TREXHI.TOS` 0.462 (8 %). So the
+  Falcon is nearer to what was meant than the original on either console, and a correction would cost columns or rows.
+- **VGA** (not tried on a screen): 256 pixels at 32 MHz / 2 fill 16.0 of 25.4 us with 240 doubled rows, 0.79 rows wide, so everything looks a third too narrow. And the table (`$FC, $A9, $25, $2F3, $A8, $C0`)
+  opens a window of 384 pixels, for which `$8210` fetches only 256 words. The arcade ports with 384 columns use it as it is meant. A real Falcon probably fills the other 128 columns with repeated pixels
+  (F030Arcade, DEBUGGING.md: Snow Bros had that on RGB with a window of the same width); Hatari shows none. On RGB window and fetch are equal, 256 and 640.
+- Hatari's window shows square pixels (`--pixel-aspect 1.17` corrects that); the videos are scaled to 1.17.
+
+**Checked with the new shape** (Hatari against the model or the simulator rig, pixel by pixel, none different): 400 pictures of eight flights of `chase` (204 from the seats), 120 of
+two battles of `frost`, all 162 of `keep`, 221 of `keep_lit` and 412 of `church`. Sound: 990 records each of flights 129 and 350. In the model: 14.8 hours with no corner of a ship inside a rock
+(least gap 0.8 m), another 14.3 with banks up to 65 degrees; in 5,120,000 pictures no rock appears within the picture; 4 of 448,071 rocks might be sorted behind a piece of planet, none a row high.
 
 **What a picture has** (`PD_FRAME`, 32 bytes of offsets): a matrix per object, the
 vertices of the one object that may change its shape (the last one), backdrop,
@@ -807,13 +828,13 @@ and none stays longer than five blanks. (Without sound, cockpits and huge rocks.
 
 **With huge rocks and the flight a pilot can stand** (2026-12-25, `films-chase-2026-12-25.json`). In 142 hours in the model a ship came within
 7.5 m of a rock's enclosing ball in 2,033 pictures; in none lies a corner of the ship inside the rock (least gap 0.1 m, by the triangles' surfaces). In 62 hours no rock appears within the picture;
-fast ones still enter at its edge already large. Rocks cover 16.5 % of the picture. Pictures against the model: next part.
+fast ones still enter at its edge already large. Rocks cover 16.5 % of the picture. (All before the lens of 1.17; checks since then: "The shape of a pixel".) Pictures against the model: next part.
 
 #### The chase from the pilots' seats (`WINDOWS`, 2026-12-25)
 
 Two of nine kinds of shots show what the X-wing's and the TIE's pilot see (`make FILM=chase COCKPITS=0 film` leaves them out). The cockpits are the 2015 game's own,
 34,933 and 27,274 triangles ([asset conversion](docs/asset-conversion.md#models-of-the-films)). They stand still in the picture, so a still of each is
-painted into that shot's backdrop. The cockpit covers 26 % (X-wing) and 52 % (TIE) of the picture. In the first version the sky was a painting too and stood still
+painted into that shot's backdrop. The cockpit covers 27 % (X-wing) and 53 % (TIE) of the picture. In the first version the sky was a painting too and stood still
 while the ship banked. From outside that does not show, from the seat it looked wrong. Now everything outside turns with the ship.
 
 - **The view turns** (`live_turned`). In such a shot `live_sees` points to a matrix made from the ship's own axes for every picture, in all others to the
@@ -821,7 +842,7 @@ while the ship banked. From outside that does not show, from the seat it looked 
   in the shot's level view, so that turning back and forth never makes one come or go; what is heard follows the turned view for ships and bolts, the level one for rocks.
 - **Planet, ring and moon are a mesh** (`SkyMesh`), the 20th object: 80 triangles on 62 points, 310 m around the camera, which stays in their middle; so
   its matrix is the view alone. One page of 256x256 texels, dithered in the picture's own colours. The DSP sorts it behind everything, for which rocks
-  have to end 50 m sooner in these shots (`SKY`). In 128,026 pictures of the model 3 of 425,593 rocks might be sorted behind a piece of planet, each less than a row high.
+  have to end 50 m sooner in these shots (`SKY`). In 51,072 pictures of the model 3 of 169,170 rocks might be sorted behind a piece of planet, each less than a row high.
 - **Stars are points in groups** (`live_stars`): 515 in 24 groups. One dot product tells whether a group can be in the picture at all, then each star costs up to three. They go into
   `F_BEHIND`, so the 68030 draws them under the mesh. At most 98 in a picture, room for 160.
 - **What is lost:** the coloured clouds. The backdrop behind the glass is one dark blue.
@@ -852,14 +873,14 @@ while the ship banked. From outside that does not show, from the seat it looked 
 | `L_BEHIND` | the stars: their number, then place and colour, a word each, for up to `LV_STARS_MOST`; `F_BEHIND` points there, or is 0 |
 | `LV_STARS` (table) | per group its middle, the least cosine to the view, number - 1, then three words of direction and a colour per star |
 
-**Measured** (cycle-exact Hatari, stock 16 MHz and 4 MiB, RGB, with sound; no physical Falcon; [raw figures](docs/performance/films-chase-2026-12-25.json)).
+**Measured** (cycle-exact Hatari, stock 16 MHz and 4 MiB, RGB, with sound; no physical Falcon; [raw figures](docs/performance/films-pixel-shape-2026-12-25.json)).
 Unpaced, 300 pictures each of flights 2, 5, 7, 11, 129, 210, 350 and 437:
 
 | Milliseconds | Pictures | Mean | 95 % below | Over 60 | Upload | Clear | Model | Draw |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| X-wing's seat | 462 | 53.8 | 75 | 32 % | 5.0 | 9.2 | 17.7 | 21.4 |
-| TIE's seat | 465 | 55.5 | 85 | 33 % | 6.9 | 8.8 | 18.9 | 20.3 |
-| All other shots | 1,473 | 46.1 | 73 | 26 % | 8.5 | 7.3 | 11.0 | 19.0 |
+| X-wing's seat | 462 | 53.5 | 73 | 32 % | 5.1 | 8.9 | 18.0 | 21.1 |
+| TIE's seat | 456 | 55.3 | 83 | 32 % | 7.0 | 8.8 | 18.7 | 20.3 |
+| All other shots | 1,482 | 46.9 | 72 | 26 % | 8.5 | 7.6 | 11.0 | 19.4 |
 
 The stars are about 4 ms of the model's part in a seat (flight 28 with and without them, 43.7 and 39.5 ms). With the sky painted a picture from the seats took 27.3 ms, but
 with smaller rocks and another flight.
@@ -871,11 +892,12 @@ Paced, 989 pictures a flight; the flights differ from version to version, so onl
 | Rocks up to 22 m, no cockpits, flights 2, 5, 7, 129, 210, 350 | 96.4 % | 16.62 | |
 | Twice that | 93.1 % | 16.47 | |
 | Rocks up to 70 m, fast swerves | 88 % | 16.10 (15.75 to 16.55) | |
-| **As built**: the same rocks, smooth flight, cockpits before a turning sky | 88.3 % (81.2 to 91.1) | 16.12 (15.64 to 16.36) | 8 |
+| The same rocks, smooth flight, cockpits before a turning sky | 88.3 % (81.2 to 91.1) | 16.12 (15.64 to 16.36) | 8 |
+| **As built**: with pixels 1.17 rows wide | 87.8 % (80.4 to 91.6) | 16.10 (15.56 to 16.41) | 8 |
 
-So the size of the rocks is what costs: they have no more triangles, but more pixels. A recording of two minutes (flight 3166) has 15.87 a second.
+So the size of the rocks is what costs: they have no more triangles, but more pixels. A recording of two minutes (flight 3166, the version before the last) has 15.87 a second.
 
-**Checked:** 550 pictures dumped in Hatari from eight flights (3, 13, 18, 28, 45, 3166 with cockpits, 430 pictures, 244 of them from the seats; 41 and 2069 without, 120)
+**Checked** before the lens of 1.17 (since then: "The shape of a pixel"): 550 pictures dumped in Hatari from eight flights (3, 13, 18, 28, 45, 3166 with cockpits, 430 pictures, 244 of them from the seats; 41 and 2069 without, 120)
 equal the model's in every pixel. In flights 5, 129, 350 and 3166 all 990 sound records each and the state of every voice equal the model's. The other
 films' programs did not change by a byte (`frost`: the two of its delay), nor did any other film's DSP program. `chase_hires` has the same tables, and
 80 pictures of flights 7 and 180 equal the model's.
@@ -1001,9 +1023,9 @@ textures and landscape are this repository's own, computed by its tools.
   both sides hide an object from 310 m on: a glider is five to seven rows high there. It
   happens to 0.3 % of the gliders' steps within the picture.
 
-A picture takes 54.2 ms with the closed machines of 2026-12-25. With those before, and the span stream without steps, it was 52.0,
+A picture takes 53.2 ms with the lens of 1.17, 54.2 before it, with the closed machines of 2026-12-25. With the machines before, and the span stream without steps, it was 52.0,
 and of 2,500 from three battles 1.9 % took more than the 80 ms of
-a step. The DSP alone needs 39.7 and 49.6 ms (120 pictures each of two battles). Of the 16.9 ms of "model"
+a step. The DSP alone needs 36.3 and 49.9 ms (60 pictures each of two battles). 98.6 % of 779 pictures stay exactly four blanks (battle 136), 12.48 a second. Of the 16.9 ms of "model"
 the part before the first spans arrive is free, as in the chase.
 
 **Checked:** with the closed machines 240 pictures of two battles equal the model's in every pixel, before that 1,300
@@ -1056,25 +1078,25 @@ and cellar. Nothing is a backdrop: 51,156 of 51,200 pixels come from polygons, o
 - **Order by scaling.** Everything is seen from the eye, so an object made smaller and nearer by
   the same factor looks alike but sorts earlier: furniture 0.85, what hangs on a wall 0.93, a
   room behind a passage 1.02 per step. A carpet lying on the floor still failed (863 pixels in
-  the worst picture); it is a part of the floor now. What is left is at most 123 pixels.
+  the worst picture); it is a part of the floor now. What is left is at most 30 pixels.
 - **Light.** `keep` has 159 colour tables for 22 textures in two sizes, a level per tile.
-  `keep_lit` has 2,065 pieces of wall as screen words, each with its own smooth light and soft
-  shadows, in three sizes by distance: 11.4 MB of texels. It draws 38 ms faster, as a texel is one lookup and not two.
+  `keep_lit` has 2,017 pieces of wall as screen words, each with its own smooth light and soft
+  shadows, in three sizes by distance: 11.2 MB of texels. It draws 38 ms faster, as a texel is one lookup and not two.
   At 13.6 MB the program did not start on 14 MiB, without a message.
 
-- **Every picture has its own duration**, like the church's (`Scene.steps`): `keep` 162 pictures of 6 to 8 blanks, `keep_lit` 220 of 5 or 6.
+- **Every picture has its own duration**, like the church's (`Scene.steps`): `keep` 162 pictures of 7 or 8 blanks, `keep_lit` 221 of 5 or 6.
   The tool tries the route at an even rate first. Fitted to Hatari's times a picture takes 125.3 ms, 0.0019 a span and 0.0235 a triangle that show
   (`keep_lit`: 89.3, 0.0012 and 0.0266), a cost model with an error of 5 ms, not a profile. Before, both had 148 pictures of eight blanks.
 - **Only one map of cells** (`FILLED`). If every picture is drawn on all of the page, the map of what the last one touched says
   nothing, so the tables have only the map of what the new one hides. The tool finds this out by itself; it holds for the castle and the church.
 
-**Checked:** all 162 and 220 pictures equal the simulator rig's in every pixel. In a recording of the paced
+**Checked:** all 162 and 221 pictures equal the simulator rig's in every pixel. In a recording (before the lens of 1.17) of the paced
 programs every picture of a lap comes within one blank (`keep`) or two (`keep_lit`) of its planned time.
 
 #### Sunfall Minster (`church`, 14 MiB)
 
 A closed flight of 46 s through one church of 4,566 vertices and 5,690 triangles at its finest. At
-most 1,144 and 966 of them are on the DSP at a time. Mesh, glass, textures and light
+most 1,144 and 939 of them are on the DSP at a time. Mesh, glass, textures and light
 are computed by the tools; there is no backdrop. New against Gloamkeep:
 
 - **Stretches instead of rooms.** Everything can be seen from everywhere, so the flight is cut
@@ -1086,7 +1108,7 @@ are computed by the tools; there is no backdrop. New against Gloamkeep:
   160,000 patches of 20 cm, with 96 rays each (256 for the final light on the texels). Metal scatters
   half the light. Candles have soft shadows but only about a fifteenth of their first power: they had
   outshone the daylight, 0.43 to 0.21 on the altar's cross. Computed on the PC in linear light, on 8 cm cells. It costs the Falcon
-  nothing but memory: 1,642 versions of 1,400 pieces, 6.2 MB of texels.
+  nothing but memory: 1,611 versions of 1,382 pieces, 6.0 MB of texels.
   The sun stands to the right of the choir, 37 degrees high. All windows on that side throw their picture into the
   church, in parallel, and those in the shade shine less. It first stood 12 degrees off the nave's axis, so only the choir's
   windows had an image on the floor. The baked patches agree with exact rays against all facets: 64.9 m2 of sunlit floor against 75.2, 62.7 of it the same; the
@@ -1096,7 +1118,7 @@ are computed by the tools; there is no backdrop. New against Gloamkeep:
   texels and not many. One version of a piece serves all stretches; where it is seen from far away there is
   one of half or a quarter the size. If the sum is more than there is room for, surfaces that few pixels show lose most.
   Before, the distance alone decided, texels were square, and every stretch kept its own, slightly different copy.
-  Now `church` has one texel a pixel in 6.2 MB, where it took 10.2 MB for less. `Scene.close_fit` also packs the
+  Now `church` has one texel a pixel in 6.0 MB (6.2 with the lens before), where it took 10.2 MB for less. `Scene.close_fit` also packs the
   rectangles without gaps (`gapless`): 7.26 MB for 7.20 of texels, not 8.45.
 - **Picture or mesh?** What stays flat is painted. The light is still computed with the real shape (`use`: "light" or "eye"):
 
@@ -1115,7 +1137,7 @@ are computed by the tools; there is no backdrop. New against Gloamkeep:
 - **Every picture has its own duration** (`Scene.steps`, table `PD_STEPS`, `engine_step`). Pictures
   take 82 to 161 ms, and a fixed step would have to fit the slowest. The tool estimates each
   picture from its spans and triangles, places the pictures so that the camera's speed stays constant,
-  and gives each the 4 to 9 blanks it needs (`timetable`). A film without `Scene.steps` is assembled as before.
+  and gives each the 4 to 8 blanks it needs (`timetable`). A film without `Scene.steps` is assembled as before.
 - **What a picture costs.** Every one has the same 45,056 pixels, but 2,400 to 13,400 spans.
   Fitted to Hatari's times: 0.0050 ms a span, 0.0262 ms a triangle and 64.0 ms
   a picture. It is a cost model with an error of 5 ms, not a profile.
@@ -1124,10 +1146,10 @@ are computed by the tools; there is no backdrop. New against Gloamkeep:
   the real stream. Before, a rule by pixels gave a picture too little, and the program hung without a message.
 - **Flat things hide what lies under them.** A step's top goes on only as far as the next step
   does not cover it: with whole slabs, up to 807 pixels of the hidden part were sorted before the upper one.
-  Walls likewise end where a vault begins. At most 113 pixels of a picture are left in the wrong order; none is missing.
+  Walls likewise end where a vault begins. At most 133 pixels of a picture are left in the wrong order; none is missing.
 
-**Checked:** all 405 pictures equal the simulator rig's in every pixel. In the recording of a lap
-every picture comes within five blanks of its planned time, 359 of them within three, 8.8 a second. 14.3 MB of tables did not start on 14 MiB,
+**Checked:** all 412 pictures equal the simulator rig's in every pixel, and a lap runs at its planned 8.96 a second. In the recording of a lap with the lens before
+every one of 405 pictures came within five blanks of its planned time, 359 of them within three. 14.3 MB of tables did not start on 14 MiB,
 12.0 MB did.
 
 #### The church at 640x216 (`church_hires`, 14 MiB)
@@ -1172,7 +1194,7 @@ so that a long film can be compared in parts side by side.
 **Checked:** all pictures of `hoth` (200), `hoth_hires` (133) and `destroyer` (210), dumped in
 Hatari, equal the DSP program's pictures in the simulator rig in every pixel, and
 those draw no pixel twice. With the present meshes (2026-12-25) that holds again for all of `hoth`, `hoth_hires`, `destroyer`,
-`keep` (162) and `keep_lit` (220), and for the live scenes as said above. 100 pictures of `frost`, and of both chases with the old ships, equal those of the program before the new
+`keep` (162) and `keep_lit` (220, now 221), and for the live scenes as said above. 100 pictures of `frost`, and of both chases with the old ships, equal those of the program before the new
 stream. For the castle and the church the rig also compared the old stream with the new one pixel by pixel: the same triangle and
 the same texel everywhere (148, 148, 312 and 816 pictures). The rig's pictures of all films were also looked at.
 In recordings of the paced programs (stream before) 198 of 199 changes of `hoth` come exactly every
@@ -1189,9 +1211,9 @@ joints. The larger leg texture shows more and costs nothing.
 **Films (2026-12-24), section 1.6.** On the release's renderer, Hatari only:
 two walkers at 256x176 **63.7 ms / 15.7 FPS**, one at 640x312 **112.8 ms / 8.9
 FPS**, a Star Destroyer at 640x256 **91.0 ms / 11.0 FPS**, the endless asteroid chase
-at 256x136 **49.4 ms / 20.2 FPS** and at 640x256 **86.0 ms / 11.6 FPS**, the endless battle on the ice at 256x136
-**54.2 ms / 18.5 FPS**. Every pixel a polygon: a castle at 256x200 **140.8 ms / 7.1 FPS**, with lit textures **101.8 ms / 9.8 FPS**, a
-church at 256x176 **106.8 ms / 9.4 FPS**, and at 640x216 **258.1 ms / 3.9 FPS**. All unpaced.
+at 256x136 **49.8 ms / 20.1 FPS** and at 640x256 **86.0 ms / 11.6 FPS**, the endless battle on the ice at 256x136
+**53.2 ms / 18.8 FPS**. Every pixel a polygon: a castle at 256x200 **140.0 ms / 7.1 FPS**, with lit textures **101.3 ms / 9.9 FPS**, a
+church at 256x176 **105.3 ms / 9.5 FPS**, and at 640x216 **258.1 ms / 3.9 FPS**. All unpaced.
 
 **Release (2026-12-23), section 1.5.** The PS1 demo at 256x240, 330 steps on
 Hatari `862b3eb6…`: **93.9 ms / 10.65 FPS** with music, **93.2 ms / 10.73 FPS**
@@ -12214,7 +12236,7 @@ as tall. The Videl timing agrees: 256 pixels at 25.175 MHz / 4 fill about
 40.7 µs of a 52 µs PAL line, with 288 visible lines, so about 1.17. That is
 an estimate from the timing, like 6.6a's 0.92; it has not been measured on a
 TV. The default T-Rex build uses "256 wide = 320 square" instead (1.25,
-`PS1_PROJECTION_X/Y` 746/933). Hatari draws these pixels at about 0.91 by
+`PS1_PROJECTION_X/Y` 746/933), as the original does by its viewing scale (section 1.6, "The shape of a pixel"). Hatari draws these pixels at about 0.91 by
 default. The fork's `--pixel-aspect 1.18` shows them as a TV would.
 
 The matte is painted at 256x224 (`make_snow_backdrop.paint(size=,

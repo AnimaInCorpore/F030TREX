@@ -5,7 +5,8 @@ cockpit, clear where the windows are.
 
 COCKPIT is the local blender/swbf/cockpit with the 2015 game's xwingcockpit_mesh and
 tiefightercockpit_mesh and their textures (docs/asset-conversion.md).  Writes
-OUT/SHIP_cockpit.png, 1024 x 436 for a picture of 2.35 : 1, with an alpha channel.
+OUT/SHIP_cockpit.png, 1024 x 464 for a picture of 2.2 : 1 (256 x 136 pixels, each 1.17
+rows wide), with an alpha channel.
 
 The game's cockpits have 35,000 and 27,000 triangles, which a Falcon could not draw.  But
 they stand still in the picture, so a still is all it takes.  Axes are the ship's: x left,
@@ -113,7 +114,7 @@ def picture(ship):
     world.node_tree.nodes["Background"].inputs[0].default_value = .30, .40, .62, 1
     world.node_tree.nodes["Background"].inputs[1].default_value = .30
     r = scene.render
-    r.engine, r.film_transparent, r.resolution_x, r.resolution_y = "CYCLES", True, 1024, 436
+    r.engine, r.film_transparent, r.resolution_x, r.resolution_y = "CYCLES", True, 1024, 464
     scene.cycles.samples, scene.cycles.use_denoising, scene.cycles.seed = 128, False, 1
     scene.view_settings.view_transform = "Standard"
     r.image_settings.file_format, r.image_settings.color_mode = "PNG", "RGBA"

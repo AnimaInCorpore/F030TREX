@@ -46,7 +46,7 @@ Image.MAX_IMAGE_PIXELS = None
 HIRES, COCKPITS = "--hires" in sys.argv, "--cockpits" in sys.argv       # not both: 14 MB are full
 if HIRES:
     model.hires()
-WIDTH, HEIGHT = model.WIDTH, model.HEIGHT       # 2.35 : 1 on a 4 : 3 screen
+WIDTH, HEIGHT = model.WIDTH, model.HEIGHT       # 2.2 : 1 on a 4 : 3 screen, --hires 2.3 : 1
 UNITS = 100                     # per metre: the near plane is at 5 m
 LEVELS = 16
 SUN = np.array([.72, .42, .30]) / np.linalg.norm([.72, .42, .30])

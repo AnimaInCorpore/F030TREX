@@ -114,7 +114,7 @@ read these from the git-ignored `blender/swbf/`:
   `tiefightercockpit_mesh.obj` (27,274) with their textures are the 2015 game's own cockpits
   (`gameplay/vehicles/xwing/xwingcockpit_mesh`, `gameplay/vehicles/tiefighter/tiefightercockpit_mesh`, exported with `FrostyLods.exe`).
   They stand still in the picture, so Blender renders one still of each, clear where the windows are
-  (`xwing_cockpit.png`, `tiefighter_cockpit.png`, 1024x436, ten seconds for both). `make FILM=chase film` needs these two, with `COCKPITS=0` it does not:
+  (`xwing_cockpit.png`, `tiefighter_cockpit.png`, 1024x464, ten seconds for both). `make FILM=chase film` needs these two, with `COCKPITS=0` it does not:
 
   ```sh
   blender -b --python-exit-code 1 --python tools/blender_film_cockpit.py -- blender/swbf/cockpit blender/swbf/cockpit

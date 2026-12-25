@@ -38,7 +38,7 @@ SPARKS, SPARK_LIFE = 24, 9
 FALL = 6                            # cm a step, each step
 MOTES, BOX = 40, (4096, 2048, 4096)
 WIND = (-62, -9, -38)               # cm a step
-WIDTH, HEIGHT, ACROSS, LENS = 256, 136, 400, 240
+WIDTH, HEIGHT, ACROSS, LENS = 256, 136, 400, 225     # a pixel is 1.17 rows wide, see chase_model
 FIRES = (4, 6, 11, 13, 18, 20)      # steps of a run at which a glider shoots: 100 to 50 m away
 FAR = 31000                         # the DSP sorts 327 m of depth: nothing is shown beyond
 
@@ -65,7 +65,7 @@ COMPASS = [(round(math.sin(2 * math.pi * k / AROUND) * ONE), round(math.cos(2 * 
 
 
 class Shot:
-    """turn: right, down, ahead of the camera; lens: 1 is 240 rows; eye: its place, cm;
+    """turn: right, down, ahead of the camera; lens: 1 is 225 rows; eye: its place, cm;
     jitter: around that; length: least and most further steps; finer: which rig has the
     finer meshes."""
     def __init__(self, turn, lens, eye, jitter, length, finer, plate):
