@@ -422,17 +422,17 @@ def shots():
         camera = Camera(look, lens)
         for k in 0, 5:                  # seconds
             rest[k] = steps(rest[k])
-        kind = model.Shot(camera.turn, lens, *rest, plate=len(out), wait=steps(wait), run=run, pilot=pilot,
+        kind = model.Shot(camera.turn, lens, *rest, plate=len(out), wait=steps(wait), run=run if model.WILD else run & 1, pilot=pilot,
                           lag=[round(v / .06 * model.FINE) for v in lag])
         kind.camera = camera
         out.append(kind)
     out = []
     # They come out of the depth and tear past.
-    shot([.14, .10, -1], 1.0, None, (-550, -340, 0), (150, 120, 0), (0, 0, 0), 0, (5.4, .6), (1500, 24000), 0, wait=3.28, lag=(1.0, .4, .3))
+    shot([.14, .10, -1], 1.0, None, (-550, -340, 0), (150, 120, 0), (0, 0, 0), 0, (5.4, .6), (1500, 24000), 0, wait=3.28, lag=(1.0, .4, .3), run=2 + 4 + 8)
     # Behind the TIE.
-    shot([.02, -.06, 1], 1.0, model.Shot.TIE, (150, 420, -2100), (260, 90, 250), (30, 15, 22), 2, (5.1, 3.2), (1300, 5500), 1, lag=(1.2, .4, .3), run=1)
+    shot([.02, -.06, 1], 1.0, model.Shot.TIE, (150, 420, -2100), (260, 90, 250), (30, 15, 22), 2, (5.1, 3.2), (1300, 5500), 1, lag=(1.2, .4, .3), run=1 + 4)
     # In front of the X-wing, looking back.
-    shot([.10, -.13, -1], 1.0, 0, (-220, 340, 1750), (150, 60, 200), (22, 9, 15), 2, (4.5, 2.9), (1300, 6500), 0, lag=(.95, .4, .3), run=1)
+    shot([.10, -.13, -1], 1.0, 0, (-220, 340, 1750), (150, 60, 200), (22, 9, 15), 2, (4.5, 2.9), (1300, 6500), 0, lag=(.95, .4, .3), run=1 + 8)
     # From the side, past the rocks in between.
     shot([-1, -.05, -.14], 1.12, .42, (5500, 420, 960), (400, 250, 200), (0, 15, 37), 2, (4.6, 2.6), (1300, 16000), 0, lag=(.75, .14, .16))
     # Close behind the X-wing, with the bolts coming past: the rocks of a run grow ahead of it.
@@ -443,12 +443,12 @@ def shots():
     if not COCKPITS:
         shot([0, -.01, 1], 1.1, model.Shot.TIE, (0, 90, 480), (40, 30, 0), (0, 0, 0), 3, (3.8, 2.6), (1300, 5500), 1, lag=(1.1, .4, .35))
     else:
-        shot([0, -.01, 1], 1.1, model.Shot.TIE, (0, 40, -25), (0, 0, 0), (0, 0, 0), 4, (4.2, 2.8), (1300, 5500), 2, lag=(1.1, .4, .35), run=1, pilot=2)
+        shot([0, -.01, 1], 1.1, model.Shot.TIE, (0, 40, -25), (0, 0, 0), (0, 0, 0), 4, (4.2, 2.8), (1300, 5500), 2, lag=(1.1, .4, .35), run=1 + 2, pilot=2)
     # From the front, on the sunny side.
     shot([-.655, .10, -.75], 1.0, 0, (2050, -330, 1550), (200, 90, 160), (15, 11, 37), 3, (4.2, 2.6), (1300, 12000), 0, lag=(.9, .15, .25))
     # What the X-wing's pilot sees: the rocks come, the bolts go by.
     if COCKPITS:
-        shot([0, -.01, 1], 1.0, 0, (0, 65, 0), (0, 0, 0), (0, 0, 0), 4, (4.2, 2.8), (1300, 5500), 2, lag=(.95, .4, .3), run=1, pilot=1)
+        shot([0, -.01, 1], 1.0, 0, (0, 65, 0), (0, 0, 0), (0, 0, 0), 4, (4.2, 2.8), (1300, 5500), 2, lag=(.95, .4, .3), run=1 + 2, pilot=1)
     return out
 
 
@@ -625,6 +625,10 @@ def main(models, out, film=0, seed=1, late=0):
             *k["size"], k["factor"], (k["levels"].shape[1] + 3) // 4 * 4, *halves(at))])
         heard = [("SOUNDS", 1)] if sounds else []
         heard += [("LV_WINDOWS", 1), ("LV_SKY", model.SKY), ("LV_STAR_GROUPS", len(heavens)), ("LV_STARS_MOST", model.STARS_MOST)] if cockpits else []
+        heard += [("LV_" + name, value) for name, value in (     # where the ships part
+            ("SPLIT", model.SPLIT), ("SPLIT_MORE", model.SPLIT_MORE), ("SPLIT_SEES", model.SPLIT_SEES),
+            ("SPLIT_R", model.SPLIT_R[0][0]), ("SPLIT_R_MORE", model.SPLIT_R[0][1]), ("SPLIT_R2", model.SPLIT_R[1][0]), ("SPLIT_R2M", model.SPLIT_R[1][1]),
+            ("SPLIT_NEAR", model.SPLIT_NEAR[0]), ("NEAR_BY", model.SPLIT_NEAR[1]), ("SPLIT_FAR", model.SPLIT_FAR[0]), ("FAR_BY", model.SPLIT_FAR[1]))] if model.WILD else []
         return heard + [("LV_" + name, value) for name, value in (
             ("STEP", model.STEP), ("PACE", model.PACE), ("ACROSS", model.ACROSS), ("KNOT", model.KNOT), ("FINE", model.FINE), ("AHEAD", model.AHEAD), ("RING", model.RING), ("WILD", int(model.WILD)), ("POINTS", model.POINTS), ("LIFT", model.LIFT[0]), ("LIFT_TIE", model.LIFT[1]), ("AFAR", model.AFAR), ("TRAP_MOST", model.TRAP_MOST), ("SALVO", model.SALVO), ("PAUSE", model.PAUSE),
             ("PAUSE_MORE", model.PAUSE_MORE), ("STRAIGHT", model.STRAIGHT), ("TRAP", model.TRAP), ("LEAD", model.LEAD), ("TRIES", model.TRIES), ("RUN", model.RUN), ("RUN_MORE", model.RUN_MORE), ("SWERVE", model.SWERVE), ("SWERVE_MORE", model.SWERVE_MORE),

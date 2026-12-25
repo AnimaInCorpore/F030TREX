@@ -38,6 +38,11 @@ NARROW, NARROW_MORE = 700, 480          # cm from the way to the rocks' surface 
 TRIES = 5                   # places tried for a rock at once, each further out
 BIG, BIG_MORE, LESS, LESS_MORE = 4500, 2500, 1500, 900  # radii outside of a bend, and inside
 TRAP_MOST = 3000            # and where it does not run
+# Now and then a rock lies right in the way, and the ships pass it on different sides
+SPLIT, SPLIT_MORE = 18, 18  # control points between two of those; any more
+SPLIT_R = (3800, 1400), (3000, 900)     # its radius, and with a camera that goes along with a ship
+SPLIT_SEES = 48             # the camera that waits for them stands so many steps behind it
+SPLIT_NEAR, SPLIT_FAR = (17, 500), (26, 700)    # control points beside it: 1/16 radius, cm; the ship's with that camera
 LEAD = 24                   # steps a trap is set ahead if it does not come from afar
 SPARE, SPARE_MORE = 32, 16  # steps ahead for rocks that pass from side to side; any more
 PATIENCE, PASSED = 133, 53  # steps a rock waits unseen; until the ships' way is free again
@@ -196,7 +201,8 @@ class Shot:
     along with; length: least and most further steps; depth: least and most further
     distance at which rocks pass; meshes: number of the set; lag: how far the TIE is
     behind in parts of a step: least and most further mean, and its swing about that;
-    run: 1 if it is one for the runs between big rocks; pilot: 1 if the camera is the
+    run: 1 if it is one for the runs between big rocks, and for where the ships part 2 if
+    they may both pass close to the rock, 4 if not the fighter, 8 if not the X-wing; pilot: 1 if the camera is the
     X-wing's pilot, 2 the TIE's: their own ship is not drawn but part of the backdrop,
     and glass says of each pixel if it is seen through a window (None: all are).  A
     pilot's view turns with the ship; turn is only what the rocks are placed by."""
@@ -288,7 +294,7 @@ class Director:
             if fresh:
                 self.passed = [False, False]
             for who, t in ((0, c.now), (1, c.tail[0])):
-                if not self.passed[who] and t >= c.began + shot.wait - self.PASS_LEAD:
+                if not self.passed[who] and t >= c.passes - self.PASS_LEAD:
                     self.passed[who] = True
                     self.event(("XPASS", "TPASS")[who], 0, 2, who)
         level, side = engines[1]
@@ -374,10 +380,12 @@ class Chase:
         self.shots, self.casts, self.kinds, self.motes, self.stars = shots, casts, kinds, motes, stars
         self.sun = [round(v * (ONE - 1)) for v in sun]
         self.random = seed & M32
-        self.way = [(0, 0)] * RING            # control points, and the same with the bends cut
-        self.soft = [(0, 0)] * RING
+        self.ways = [[(0, 0)] * RING for _ in range(2)]     # control points: the X-wing's, the fighter's
+        self.softs = [[(0, 0)] * RING for _ in range(2)]    # and the same with the bends cut
+        self.way = self.ways[0]
         self.traps = [None] * RING           # a rock where it would have flown on: x, y, z, radius, is it there
-        self.runs = [False] * RING           # control points of a run
+        self.runs = [0] * RING               # control points of a run: 1, or where the ships part: 2
+        self.block, self.block_at, self.rest = [0, 0, 0, 0, True], -1000, SPLIT     # the rock there, as a trap; when
         self.aim, self.toward = (0, 0), 0
         self.figure, self.figure_left, self.side, self.phase = 0, 0, 1, 0
         self.rolls = [[-1000, 1], [-1000, 1]]
@@ -413,9 +421,13 @@ class Chase:
                 self.figure_left = 2 * (RUN + self.rnd(RUN_MORE + 1))
                 self.toward = self.rnd(1024)
             self.side = 1 - 2 * self.rnd(2)
+            if WILD and self.rest <= 0:
+                self.part()
+        self.rest -= 1
         self.figure_left -= 1
         self.side = -self.side
         n = self.last + 1
+        other = None
         if self.figure == 0:                # weaving
             x, y = self.side * (1700 + self.rnd(1100)), self.around(600)
         elif self.figure == 1:              # diving and climbing
@@ -431,14 +443,26 @@ class Chase:
                 far = SWERVE + self.rnd(SWERVE_MORE)
                 self.aim = q14(SINE[self.toward + 256] * far), q14(SINE[self.toward] * far) * 3 >> 2
             x, y = self.aim
+        elif self.figure == 6:              # straight at a rock, round it on two sides, and on together
+            x, y = self.block[:2]
+            if self.figure_left < 2:
+                x, y = self.around(700), self.around(400)
+            elif self.figure_left >= 6:
+                pass
+            elif self.figure_left == 2 and not self.sees:
+                x, y = self.around(700), self.around(400)
+            else:
+                other = x + self.away[1][0], y + self.away[1][1]
+                x, y = x + self.away[0][0], y + self.away[0][1]
         else:                               # a breath
             x, y = self.around(700), self.around(400)
         k = n & RING - 1
         self.last = n
-        self.way[k] = x, y
-        self.runs[k] = self.figure == 5
-        a, b, c = self.way[k - 2], self.way[k - 1], self.way[k]
-        self.soft[k - 1] = tuple((a[i] + 2 * b[i] + c[i]) >> 2 for i in (0, 1))
+        self.runs[k] = max(self.figure - 4, 0)
+        for way, soft, point in zip(self.ways, self.softs, ((x, y), other or (x, y))):
+            way[k] = point
+            a, b, c = way[k - 2], way[k - 1], way[k]
+            soft[k - 1] = tuple((a[i] + 2 * b[i] + c[i]) >> 2 for i in (0, 1))
         if self.rnd(5) == 0:                # somebody swings on the way there
             who = self.rnd(3) >> 1
             if self.now > self.rolls[who][0] + ROLL + 3 * KNOT:
@@ -447,7 +471,7 @@ class Chase:
         t = (n - POINTS + 1) * KNOT + TRAP - STRAIGHT
         assert t % KNOT == 0
         self.traps[k] = None
-        if n >= 6:
+        if n >= 6 and abs(t + STRAIGHT - self.block_at) > 4 * KNOT:         # not where they part
             c = self.around_of(t, self.way)
             w = SPLINE[0]
             ext = [weigh(w, 0, c, j) + (weigh(w, 1, c, j) * STRAIGHT >> 4) for j in (0, 1)]
@@ -455,7 +479,7 @@ class Chase:
             p = self.place(t, self.way)
             dx, dy = ext[0] - p[0], ext[1] - p[1]
             away = math.isqrt(dx * dx + dy * dy)
-            if self.runs[n - POINTS // 2 & RING - 1] and away >= 64:
+            if self.runs[n - POINTS // 2 & RING - 1] == 1 and away >= 64:
                 # In a run it skims them: a big one outside of the bend, a smaller one inside
                 w = SPLINE[t % KNOT * FINE]
                 c = self.around_of(t, self.way)
@@ -470,6 +494,22 @@ class Chase:
                 if r > 260:
                     self.traps[k] = [ext[0], ext[1], s32(t * STEP), r, False]
 
+    def part(self):
+        """The next points lead to a rock in the way, which the ships pass on different sides"""
+        self.figure, self.figure_left, self.rest = 6, 8, 8 + SPLIT + self.rnd(SPLIT_MORE)
+        # Who will see it: one that waits or sits in a ship; or the camera that goes with the fighter, or the X-wing's
+        self.sees = max(self.rnd(4) - 1, 0)
+        r = SPLIT_R[self.sees > 0][0] + self.rnd(SPLIT_R[self.sees > 0][1])
+        side, self.away = self.rnd(2) * 512, []
+        for camera in 2, 1:
+            a, b = SPLIT_FAR if self.sees == camera else SPLIT_NEAR
+            far, a = (r * a >> 4) + b, (side + self.around(40)) & 1023
+            self.away.append((q14(SINE[a + 256] * far), q14(SINE[a] * far)))
+            side += 512
+        # Halfway between the points in which they are apart, the third to the fifth or sixth
+        self.block_at = (self.last + 2) * KNOT + (TRAP if self.sees else 0)
+        self.block = [self.around(400), self.around(300), s32(self.block_at * STEP), r, False]
+
     def swing_to(self, who, start, way):
         """A ship swings aside from step start: out of the bank it will be in, or it might turn over"""
         self.rolls[who] = [-1000, 1]
@@ -481,9 +521,10 @@ class Chase:
         """Is step t in a run?"""
         return self.runs[t // KNOT + POINTS // 2 - 1 & RING - 1]
 
-    def busy(self):
-        """Are the larger rocks needed for a run?"""
-        return self.run(self.now + self.lead) or self.runs[self.last & RING - 1]
+    def busy(self, kind):
+        """Are the rocks of this kind needed for a run, or the large ones where the ships part?"""
+        needs = self.run(self.now + self.lead), self.runs[self.last & RING - 1]
+        return kind < 2 and (1 in needs or kind == 0 and 2 in needs)
 
     def around_of(self, t, way):
         k = t // KNOT
@@ -496,7 +537,9 @@ class Chase:
 
     def path(self, t, f=0):
         """The camera's way"""
-        a, b, grip = self.place(t, self.soft, f), self.place(t, self.way, f), self.shots[self.shot].grip
+        shot = self.shots[self.shot]
+        who, grip = shot.anchor == Shot.TIE, shot.grip
+        a, b = self.place(t, self.softs[who], f), self.place(t, self.ways[who], f)
         return [u + ((v - u) * grip >> 2) for u, v in zip(a, b)]
 
     def trail(self):
@@ -509,7 +552,7 @@ class Chase:
 
     def ship(self, who, t, f=0):
         """Place and axes (left, up, nose) of a ship: it banks into its turns."""
-        w, c = SPLINE[t % KNOT * FINE + f], self.around_of(t, self.way)
+        w, c = SPLINE[t % KNOT * FINE + f], self.around_of(t, self.ways[who])
         at = [weigh(w, 0, c, j) for j in (0, 1)] + [s32(t * STEP + f * (STEP // FINE))]
         vx, vy = (weigh(w, 1, c, j) for j in (0, 1))
         ax, ay = (weigh(w, 2, c, j) for j in (0, 1))
@@ -530,9 +573,18 @@ class Chase:
         """Another kind of shot, to begin at step t: in a run one that is made for it"""
         n = len(self.shots)
         new = (self.shot + 1 + self.rnd(n - 1)) % n
-        while self.run(t) and (new == self.shot or not self.shots[new].run):
+        fit = self.run(t)
+        if self.parting(t):                 # one for which the ships keep far enough away
+            fit = 2 << self.sees
+        for _ in range(n):
+            if not fit or new != self.shot and self.shots[new].run & fit:
+                return new
             new = (new - 1) % n
-        return new
+        return self.shot                    # there is no other
+
+    def parting(self, t):
+        """Is step t just before the ships part, or as near to it as no cut comes in between?"""
+        return WILD and 0 < self.block_at - t <= 4 * KNOT + TRAP
 
     def cut(self):
         n = len(self.shots)
@@ -540,11 +592,15 @@ class Chase:
         self.shot = self.next if PACE > 1 and not first else self.rnd(n) if first else self.other(self.now)
         shot = self.shots[self.shot]
         self.cut_at = self.now + shot.length[0] + self.rnd(shot.length[1])
-        if not self.run(self.now):          # a run begins with a cut
-            for k in range(2, 9):
-                if self.run(self.now + k * KNOT):
+        now = self.run(self.now)            # a run begins with a cut
+        if WILD or not now:
+            for k in range(2, 11 if WILD else 9):
+                if self.run(self.now + k * KNOT) not in (0, now):
                     self.cut_at = min(self.cut_at, ((self.now // KNOT) + k) * KNOT)
                     break
+        apart = self.parting(self.now)
+        if apart:                       # till they are together again
+            self.cut_at = self.block_at + 4 * KNOT + TRAP + self.rnd(KNOT) + (20 if shot.anchor is None else 0)
         if PACE > 1:                    # drawn a cut early: its sky gets painted meanwhile
             self.next = self.other(self.cut_at)
         self.lag, self.swing = shot.lag[0] + self.rnd(shot.lag[1]), shot.lag[2]
@@ -553,7 +609,8 @@ class Chase:
         self.drift = [self.around(d) for d in shot.drift]
         self.began = self.now
         if shot.anchor is None:
-            t = self.now + shot.wait
+            t = self.block_at + SPLIT_SEES if apart else self.now + shot.wait
+            self.passes = t
             x, y = self.place(t, self.way)
             self.stand = [x + self.offset[0], y + self.offset[1], s32(t * STEP + self.offset[2])]
         self.flow = [0, 0, 0] if shot.anchor is None else [-(row[2] * STEP) >> 14 for row in shot.view]
@@ -566,11 +623,14 @@ class Chase:
         self.lead = LEAD
         if self.flow[2] <= -ASIDE:
             self.lead = quotient(33000, -self.flow[2]) - (self.now - self.seat) + quotient(self.offset[2], STEP)
+        self.block[4] = False
+        if apart:
+            self.bar(True)
         for k in range(1, self.lead // KNOT):
             self.spring(self.now + KNOT * k, True)
         for rock in self.rocks:
             for _ in range(4):
-                if not rock.life and (rock.kind == 2 or not self.busy()):
+                if not rock.life and not self.busy(rock.kind):
                     self.offer(rock, True)
         self.turn_of = 0
 
@@ -646,7 +706,8 @@ class Chase:
                 x, y = self.path(min(self.seat + (s >> 4), (self.last - POINTS + 1) * KNOT))
                 x, y, view = x - self.here[0], y - self.here[1], self.shots[self.shot].view
                 there = [c[i] + (flow[i] * s >> 4) - ((view[i][0] * x + view[i][1] * y) >> 14) for i in (0, 1)]
-                if self.on_screen(there, r, limit, 150):
+                # (from the seats, that of the rock between the ships is: they turn away from it)
+                if not (trap == 2 and self.shots[self.shot].pilot) and self.on_screen(there, r, limit, 150):
                     return
         elif c[2] < limit + 300:            # it passes from side to side
             return
@@ -654,12 +715,18 @@ class Chase:
         if trap:
             pass
         elif self.now - PASSED < t < (self.last - POINTS + 1) * KNOT:
-            p = self.place(t, self.way)
-            dx, dy, gap = at[0] - p[0], at[1] - p[1], r + (r >> 3) + 800
-            if dx * dx + dy * dy < gap * gap:
-                return
+            gap, ways = r + (r >> 3) + 800, 1
+            if abs(t - self.block_at) < 5 * KNOT:       # they part there: that is steep
+                gap, ways = gap + (r >> 3) + 600, 2
+            for way in self.ways[:ways]:
+                p = self.place(t, way)
+                dx, dy = at[0] - p[0], at[1] - p[1]
+                if dx * dx + dy * dy < gap * gap:
+                    return
         elif t >= (self.last - POINTS + 1) * KNOT:
             return
+        if not trap and max(abs(s32(a - b)) for a, b in zip(at, self.block)) < r + self.block[3]:
+            return                          # there will be the one between the ships
         for other in self.rocks:
             if other.life and max(abs(s32(a - b)) for a, b in zip(at, other.at)) < r + other.r:
                 return
@@ -704,10 +771,12 @@ class Chase:
         if fresh or still:
             return
         self.spring(self.now + self.lead, False)
+        if not self.block[4] and self.now < self.block_at <= self.now + self.lead:
+            self.bar(False)
         for _ in range(2):
             rock = self.rocks[self.turn_of]
             self.turn_of = (self.turn_of + 1) % len(self.rocks)
-            if not rock.life and (rock.kind == 2 or not self.busy()):
+            if not rock.life and not self.busy(rock.kind):
                 self.offer(rock)
 
     def spring(self, t, anywhere):
@@ -734,6 +803,14 @@ class Chase:
             for i, v in enumerate(p):       # further away from the ships' way
                 trap[i] += (trap[i] - v) >> 3
 
+    def bar(self, anywhere):
+        """The rock between the ships' ways"""
+        for rock in self.rocks:
+            if not rock.life and rock.kind == 0:
+                self.settle(rock, self.block[:3], self.block[3], anywhere, 2)
+                self.block[4] = rock.life > 0
+                return
+
     # ---- The fighter's guns ---------------------------------------------------------
     def shoot(self):
         for k, b in enumerate(self.bolts):
@@ -745,6 +822,8 @@ class Chase:
                     b["at"] = [s32(p + v) for p, v in zip(b["at"], b["way"])]
         if self.now < self.fire_at:
             return
+        if not self.second and self.now > self.block_at - 2 * KNOT and self.tail[0] < self.block_at + 2 * KNOT:
+            return                          # the rock is between them
         at, axes = self.ship(1, *self.tail)
         if not self.second:                 # two barrels, one after the other
             self.sound.fired = True

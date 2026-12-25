@@ -138,9 +138,7 @@ live_sound
 	tst.b	sound_fresh
 	beq.s	.comes
 	clr.w	sound_passed
-.comes	moveq	#0,d6
-	move.w	S_WAIT(a2),d6
-	add.l	live_began,d6
+.comes	move.l	live_passes,d6
 	moveq	#PASS_LEAD,d0
 	sub.l	d0,d6
 	tst.b	sound_passed

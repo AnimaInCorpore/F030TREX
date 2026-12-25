@@ -1,0 +1,176 @@
+{
+ "description": "OPTIMIZATION.md 1.6: the chase with rocks right in the way, which the two ships pass on different sides. 'unpaced': every picture as soon as it is ready, PS1_BENCH=900, this program and the one before (commit b544fbf). 'paced': as shown, 989 pictures a flight; 'three_blanks_percent': the share that stays exactly three blanks on the screen. 'model': hours of flight in tools/chase_model.py. Emulator only.",
+ "hatari": "e0ba35347e5783793888a637e2d3bc181ef265910329a30cdac8b69e282ef46b",
+ "hatari_options": "--machine falcon --cpulevel 3 --cpuclock 16 --fpu none --mmu false --cpu-exact true --compatible true --data-cache true --addr24 true --videl-contention true --monitor rgb --dsp emu --memsize 4 --fast-boot true --patch-tos true",
+ "films": {
+  "chase": {
+   "size": "256x136",
+   "memory_mib": 4,
+   "triangles": 2534,
+   "vertices": 1584,
+   "tables_sha256": "6dd816b3edc5c453ac2e9437a8c4d7556f6f9f72da6373381930c4b8180a9319",
+   "unpaced": {
+    "pictures": 7200,
+    "ms": 48.7,
+    "ms_95_percent": 74,
+    "over_60_ms_percent": 20.8,
+    "slowest_ms": 165,
+    "stages_ms": {
+     "motion": 0.3,
+     "upload": 7.7,
+     "clear": 7.9,
+     "model": 12.7,
+     "draw": 19.9
+    },
+    "ms_per_seed": {
+     "2": 51.2,
+     "5": 44.9,
+     "7": 51.5,
+     "11": 55.1,
+     "129": 42.0,
+     "210": 54.1,
+     "350": 46.3,
+     "437": 44.7
+    },
+    "by_view": {
+     "x_wing_seat": {
+      "pictures": 731,
+      "ms": 52.5,
+      "ms_95_percent": 75
+     },
+     "tie_seat": {
+      "pictures": 1186,
+      "ms": 50.5,
+      "ms_95_percent": 76
+     },
+     "other": {
+      "pictures": 5283,
+      "ms": 47.8,
+      "ms_95_percent": 73
+     }
+    },
+    "by_scene": {
+     "run": {
+      "pictures": 2326,
+      "ms": 46.1
+     },
+     "parting_standing_camera": {
+      "pictures": 939,
+      "ms": 41.8
+     },
+     "parting_with_the_tie": {
+      "pictures": 211,
+      "ms": 43.9
+     },
+     "parting_with_the_x_wing": {
+      "pictures": 387,
+      "ms": 51.5
+     },
+     "else": {
+      "pictures": 3337,
+      "ms": 52.5
+     }
+    }
+   },
+   "unpaced_before": {
+    "pictures": 7200,
+    "ms": 50.0,
+    "ms_95_percent": 77,
+    "over_60_ms_percent": 23.7,
+    "slowest_ms": 165,
+    "stages_ms": {
+     "motion": 0.3,
+     "upload": 7.9,
+     "clear": 8.1,
+     "model": 13.1,
+     "draw": 20.5
+    },
+    "ms_per_seed": {
+     "2": 59.4,
+     "5": 49.7,
+     "7": 48.2,
+     "11": 55.0,
+     "129": 45.7,
+     "210": 48.0,
+     "350": 51.3,
+     "437": 43.1
+    }
+   },
+   "paced": {
+    "2": {
+     "a_second": 16.08,
+     "three_blanks_percent": 87.7,
+     "longest": 5
+    },
+    "5": {
+     "a_second": 16.56,
+     "three_blanks_percent": 93.9,
+     "longest": 5
+    },
+    "7": {
+     "a_second": 16.12,
+     "three_blanks_percent": 88.0,
+     "longest": 6
+    },
+    "129": {
+     "a_second": 16.63,
+     "three_blanks_percent": 97.6,
+     "longest": 6
+    },
+    "210": {
+     "a_second": 15.94,
+     "three_blanks_percent": 86.3,
+     "longest": 7
+    },
+    "350": {
+     "a_second": 16.39,
+     "three_blanks_percent": 91.9,
+     "longest": 5
+    }
+   },
+   "paced_with_sound_trace": {
+    "11": {
+     "a_second": 15.69,
+     "three_blanks_percent": 81.1,
+     "longest": 6
+    },
+    "84": {
+     "a_second": 16.38,
+     "three_blanks_percent": 91.7,
+     "longest": 6
+    },
+    "92": {
+     "a_second": 16.1,
+     "three_blanks_percent": 88.1,
+     "longest": 6
+    }
+   },
+   "pictures_compared": 5480,
+   "different_pixels": 0,
+   "sound_records_compared": 3961,
+   "sound_records_different": 0,
+   "model": {
+    "seconds_between_partings": {
+     "least": 25,
+     "mean": 36,
+     "most": 52
+    },
+    "hours_for_corners_inside_a_rock": 44.9,
+    "corners_inside_a_rock": 0,
+    "least_gap_m": 0.2,
+    "most_bank_degrees": 65,
+    "pictures_for_rocks_appearing_inside": 3313000,
+    "rocks_appearing_inside": 1
+   }
+  },
+  "chase_without_cockpits": {
+   "option": "COCKPITS=0",
+   "pictures_compared": 330,
+   "different_pixels": 0
+  },
+  "chase_hires": {
+   "tables": "unchanged",
+   "pictures_equal_to_the_program_before": 120
+  }
+ }
+}

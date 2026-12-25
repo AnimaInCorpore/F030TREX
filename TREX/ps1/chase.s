@@ -24,9 +24,10 @@ S_DEPTH		equ	72
 S_SET		equ	76
 S_LAG		equ	78			; of the fighter, in LV_FINE parts of a step
 S_SWING		equ	82
-S_WAIT		equ	84
+S_WAIT		equ	84			; steps till they come by if it stands
 S_PLATE		equ	86			; the backdrop, offset in data
-S_RUN		equ	90			; for the runs between big rocks
+S_RUN		equ	90			; bit 0: for the runs between big rocks, 1..3:
+						; where the ships part, by live_room
 	ifd	LV_WINDOWS
 S_PILOT		equ	92			; the camera is the X-wing's pilot: 1, the
 						; TIE's: 2; else 0
@@ -77,6 +78,9 @@ T_AT		equ	0
 T_R		equ	12			; 0: nothing
 T_SET		equ	14			; the rock is there
 T_SIZE		equ	16
+	if	LV_WILD
+OTHERS		equ	2*4*(LV_RING+LV_POINTS-1)	; from the X-wing's way to the fighter's
+	endc
 ; A picture's record: as in a film, and what it points to
 RECORDS		equ	8			; five are in use at a time
 L_CELLS		equ	F_SIZE
@@ -130,8 +134,8 @@ WEIGH	macro					; \3 = the weights at \1(a1) times the
 	Q14	\3
 	ext.l	\3
 	endm
-	ifnd	LIVE_LATE			; for tests: 20484 is just before
-LIVE_LATE	equ	0			; the way in cm wraps, after 4.8 days
+	ifnd	LIVE_LATE			; for tests: 26885 (chase_hires: 20484) is
+LIVE_LATE	equ	0			; just before the way in cm wraps, after 4.8 days
 	endc
 
 engine_start
@@ -179,6 +183,10 @@ engine_start
 	move.l	#(16*LIVE_LATE+5)*LV_KNOT,live_fire_at
 	move.l	#-1000,live_rolls
 	move.l	#-1000,live_rolls+8
+	if	LV_WILD
+	move.l	#-1000,live_block_at
+	move.w	#LV_SPLIT,live_rest
+	endc
 	moveq	#-1,d0
 	move.l	d0,live_lit+(RECORDS-1)*4
 	lea	live_bolts,a0
@@ -252,11 +260,25 @@ live_place
 live_path
 	move.l	d0,-(sp)
 	lea	live_soft,a0
+	if	LV_WILD
+	move.l	live_shot,a1
+	cmpi.w	#WITH_TIE,S_ANCHOR(a1)
+	bne.s	.softly
+	lea	OTHERS(a0),a0
+.softly
+	endc
 	bsr	live_place
 	move.l	d0,d2
 	move.l	d1,d3
 	move.l	(sp)+,d0
 	lea	live_way,a0
+	if	LV_WILD
+	move.l	live_shot,a1
+	cmpi.w	#WITH_TIE,S_ANCHOR(a1)
+	bne.s	.its_own
+	lea	OTHERS(a0),a0
+.its_own
+	endc
 	bsr	live_place
 	move.l	live_shot,a0
 	sub.l	d2,d0
@@ -304,7 +326,15 @@ live_extend
 	neg.w	d0
 	addq.w	#1,d0
 	move.w	d0,live_side
-.same	subq.w	#1,live_figure_left
+	if	LV_WILD
+	tst.w	live_rest
+	bgt.s	.same
+	bsr	live_part
+.same	subq.w	#1,live_rest
+	else
+.same
+	endc
+	subq.w	#1,live_figure_left
 	neg.w	live_side
 	move.w	live_figure,d0
 	beq	.weave
@@ -314,13 +344,18 @@ live_extend
 	subq.w	#2,d0
 	bmi	.corkscrew
 	bne.s	.run
-	move.w	#700,d0				; a breath
+.breath	move.w	#700,d0
 	bsr	live_around
 	move.l	d0,d6
 	move.w	#400,d0
 	bsr	live_around
 	bra	.point
-.run	btst	#0,live_figure_left+1		; hard from one side to another, two
+.run
+	if	LV_WILD
+	subq.w	#1,d0
+	bne	.parts
+	endc
+	btst	#0,live_figure_left+1		; hard from one side to another, two
 	beq.s	.stays				; points each
 	move.w	#150,d0
 	bsr	live_around
@@ -362,7 +397,7 @@ live_extend
 	bsr	live_rnd
 	add.w	#1000,d0
 	muls.w	live_side,d0
-	bra.s	.point
+	bra	.point
 .both	move.w	#1000,d0
 	bsr	live_rnd
 	add.w	#1400,d0
@@ -370,7 +405,30 @@ live_extend
 	move.l	d0,d6
 	move.w	#1500,d0
 	bsr	live_around
+	bra	.point
+	if	LV_WILD
+	; straight at a rock, round it on two sides, and on together
+.parts	move.w	live_block+T_AT+2,d6
+	move.w	live_block+T_AT+6,d0
+	move.w	live_figure_left,d1
+	cmpi.w	#6,d1
+	bhs.s	.point
+	cmpi.w	#2,d1
+	blo	.breath
+	bne.s	.round
+	tst.w	live_room
+	beq	.breath
+.round	move.w	d6,d2
+	add.w	live_away+4,d2
+	swap	d2
+	move.w	d0,d2
+	add.w	live_away+6,d2
+	move.l	d2,live_other_way
+	st	live_apart
+	add.w	live_away,d6
+	add.w	live_away+2,d0
 	bra.s	.point
+	endc
 .circle	dc.w	1900,0,0,1350,-1900,0,0,-1350
 .corkscrew
 	move.w	live_phase,d1
@@ -387,37 +445,26 @@ live_extend
 	move.l	d7,live_last
 	moveq	#LV_RING-1,d6
 	and.w	d7,d6
+	if	LV_WILD
+	move.w	live_figure,d0
+	subq.w	#4,d0
+	bpl.s	.kind
+	moveq	#0,d0
+.kind	move.b	d0,(live_runs,d6.w)
+	lea	live_way,a0
+	bsr	.bends
+	tst.b	live_apart			; the fighter's
+	beq.s	.both_ways
+	sf	live_apart
+	move.l	live_other_way,d2
+.both_ways
+	lea	live_way+OTHERS,a0
+	else
 	cmpi.w	#5,live_figure
 	seq	(live_runs,d6.w)
 	lea	live_way,a0
-	bsr	.put
-	; the same with the bends cut, a point earlier
-	move.w	d6,d0
-	subq.w	#1,d0
-	andi.w	#LV_RING-1,d0
-	move.w	d6,d1
-	subq.w	#2,d1
-	andi.w	#LV_RING-1,d1
-	lea	(a0,d1.w*4),a1
-	lea	(a0,d0.w*4),a2
-	move.w	(a2),d3
-	add.w	d3,d3
-	add.w	(a1),d3
-	add.w	(a0,d6.w*4),d3
-	asr.w	#2,d3
-	move.w	2(a2),d4
-	add.w	d4,d4
-	add.w	2(a1),d4
-	add.w	2(a0,d6.w*4),d4
-	asr.w	#2,d4
-	move.w	d3,d2
-	swap	d2
-	move.w	d4,d2
-	move.w	d6,-(sp)
-	move.w	d0,d6
-	lea	live_soft,a0
-	bsr	.put
-	move.w	(sp)+,d6
+	endc
+	bsr	.bends
 	; somebody swings to a side and back on the way there
 	moveq	#5,d0
 	bsr	live_rnd
@@ -454,6 +501,13 @@ live_extend
 	subq.l	#LV_POINTS-1,d0
 	muls.l	#LV_KNOT,d0
 	addi.l	#LV_TRAP-LV_STRAIGHT,d0		; a multiple of LV_KNOT
+	if	LV_WILD
+	move.l	d0,d1				; not where the ships part
+	addi.l	#LV_STRAIGHT+4*LV_KNOT,d1
+	sub.l	live_block_at,d1
+	cmpi.l	#8*LV_KNOT,d1
+	bls	.no_trap
+	endc
 	move.l	d0,d6
 	lea	live_way,a0
 	bsr	live_knots
@@ -487,8 +541,13 @@ live_extend
 	move.w	d7,d0
 	subq.w	#LV_POINTS/2,d0
 	andi.w	#LV_RING-1,d0
+	if	LV_WILD
+	cmpi.b	#1,(live_runs,d0.w)
+	bne.s	.alone
+	else
 	tst.b	(live_runs,d0.w)
 	beq.s	.alone
+	endc
 	cmpi.w	#64,d4
 	bge.s	.skim
 .alone	subi.l	#830,d4
@@ -549,11 +608,130 @@ live_extend
 	move.l	d1,T_AT(a3)
 	move.l	d0,T_AT+4(a3)
 	rts
+; Point d2 as number d6 of the way a0, and in the one after it the point before
+; with the bends cut.  Keeps d2/d6-d7.
+.bends	bsr	.put
+	move.w	d6,d0
+	subq.w	#1,d0
+	andi.w	#LV_RING-1,d0
+	move.w	d6,d1
+	subq.w	#2,d1
+	andi.w	#LV_RING-1,d1
+	lea	(a0,d1.w*4),a1
+	lea	(a0,d0.w*4),a2
+	move.w	(a2),d3
+	add.w	d3,d3
+	add.w	(a1),d3
+	add.w	(a0,d6.w*4),d3
+	asr.w	#2,d3
+	move.w	2(a2),d4
+	add.w	d4,d4
+	add.w	2(a1),d4
+	add.w	2(a0,d6.w*4),d4
+	asr.w	#2,d4
+	movem.l	d2/d6,-(sp)
+	move.w	d3,d2
+	swap	d2
+	move.w	d4,d2
+	move.w	d0,d6
+	lea	live_soft-live_way(a0),a0
+	bsr.s	.put
+	movem.l	(sp)+,d2/d6
+	rts
 .put	move.l	d2,(a0,d6.w*4)			; the first ones again at the end
 	cmpi.w	#LV_POINTS-1,d6
 	bhs.s	.once
 	move.l	d2,LV_RING*4(a0,d6.w*4)
 .once	rts
+
+	if	LV_WILD
+; The next points lead to a rock in the way, which the ships pass on different sides
+live_part
+	move.w	#6,live_figure
+	move.w	#8,live_figure_left
+	moveq	#LV_SPLIT_MORE,d0
+	bsr	live_rnd
+	addi.w	#8+LV_SPLIT,d0
+	move.w	d0,live_rest
+	moveq	#4,d0				; who will see it: 0 a camera that stands or
+	bsr	live_rnd			; a pilot, 1 the one that goes with the
+	subq.w	#1,d0				; fighter, 2 with the X-wing
+	bpl.s	.sees
+	moveq	#0,d0
+.sees	move.w	d0,live_room
+	move.w	#LV_SPLIT_R_MORE,d0
+	move.w	#LV_SPLIT_R,d3
+	move.l	#LV_KNOT*2,d4
+	tst.w	live_room
+	beq.s	.close
+	move.w	#LV_SPLIT_R2M,d0
+	move.w	#LV_SPLIT_R2,d3
+	addq.l	#LV_TRAP,d4
+.close	bsr	live_rnd
+	add.w	d3,d0
+	lea	live_block,a3
+	move.w	d0,T_R(a3)
+	; Halfway between the points in which they are apart, the third to the fifth or sixth
+	move.l	live_last,d0
+	muls.l	#LV_KNOT,d0
+	add.l	d4,d0
+	move.l	d0,live_block_at
+	muls.l	#LV_STEP,d0
+	move.l	d0,T_AT+8(a3)
+	clr.w	T_SET(a3)
+	moveq	#2,d0
+	bsr	live_rnd
+	moveq	#9,d1
+	lsl.w	d1,d0
+	move.w	d0,d6				; the X-wing's side
+	lea	live_away,a2
+	moveq	#2,d7				; whose camera needs room
+.ship	move.w	T_R(a3),d3
+	cmp.w	live_room,d7
+	beq.s	.room
+	mulu.w	#LV_SPLIT_NEAR,d3
+	lsr.l	#4,d3
+	addi.w	#LV_NEAR_BY,d3
+	bra.s	.far
+.room	mulu.w	#LV_SPLIT_FAR,d3
+	lsr.l	#4,d3
+	addi.w	#LV_FAR_BY,d3
+.far	moveq	#40,d0
+	bsr	live_around
+	add.w	d6,d0
+	andi.w	#1023,d0
+	lea	(data+LV_SINE,d0.w*2),a0
+	move.w	256*2(a0),d0
+	muls.w	d3,d0
+	Q14	d0
+	move.w	d0,(a2)+
+	muls.w	(a0),d3
+	Q14	d3
+	move.w	d3,(a2)+
+	addi.w	#512,d6
+	subq.w	#1,d7
+	bne.s	.ship
+	move.w	#400,d0
+	bsr	live_around
+	move.l	d0,T_AT(a3)
+	move.w	#300,d0
+	bsr	live_around
+	move.l	d0,T_AT+4(a3)
+	rts
+
+; NZ if step d0 is just before the ships part, or as near to it as no cut comes in
+; between; uses d1
+live_parting
+	move.l	live_block_at,d1
+	sub.l	d0,d1
+	ble.s	.no
+	cmpi.l	#4*LV_KNOT+LV_TRAP,d1
+	bgt.s	.no
+	moveq	#1,d1
+	rts
+.no	moveq	#0,d1
+	rts
+	endc
 
 ; Where the fighter is on the way: it falls back and catches up in a slow wave
 live_trail
@@ -597,6 +775,12 @@ live_fighter
 live_ship
 	move.l	d0,live_t
 	lea	live_way,a0
+	if	LV_WILD
+	tst.w	d7
+	beq.s	.its_way
+	lea	OTHERS(a0),a0
+.its_way
+	endc
 	bsr	live_knots
 	WEIGH	0,0,d0
 	move.l	d0,(a2)
@@ -786,36 +970,77 @@ live_run_at
 	tst.b	(live_runs,d0.w)
 	rts
 
-; NZ if the larger rocks are needed for a run; uses d0-d1
+; NZ if the larger rocks, a4 is one, are needed for a run (the largest: or where
+; the ships part); uses d0-d1
 live_busy
 	move.l	live_now,d0
 	add.l	live_lead,d0
 	bsr.s	live_run_at
+	if	LV_WILD
+	bsr.s	.needs
+	bne.s	.yes
+	move.w	live_last+2,d0
+	andi.w	#LV_RING-1,d0
+.needs	move.b	(live_runs,d0.w),d1
+	beq.s	.yes
+	tst.w	RK_KIND(a4)
+	beq.s	.large
+	subq.b	#2,d1				; 1 or 2
+	rts
+.large	tst.b	d1
+	else
 	bne.s	.yes
 	move.w	live_last+2,d0
 	andi.w	#LV_RING-1,d0
 	tst.b	(live_runs,d0.w)
+	endc
 .yes	rts
 
 ; d0 = a kind of shot that is not d6, to begin at step d7: in a run one that is
-; made for it.  Uses d1-d2/a0
+; made for it, and where the ships part one for which they keep far enough away
+; from the rock.  Uses d1-d3/a0
 live_other
 	ANOTHER	.new
 .new	move.w	d0,d2
 	move.l	d7,d0
-	bsr.s	live_run_at
+	bsr	live_run_at
+	if	LV_WILD
+	move.b	(live_runs,d0.w),d1
+	ext.w	d1
+	move.w	d1,live_fit
+	move.l	d7,d0
+	bsr	live_parting
+	beq.s	.fits
+	move.w	live_room,d1
+	moveq	#2,d0
+	lsl.w	d1,d0
+	move.w	d0,live_fit
+.fits	moveq	#LV_SHOT_COUNT-1,d3
+	tst.w	live_fit
+	endc
 	beq.s	.good
 .test	cmp.w	d6,d2
 	beq.s	.other
 	move.w	d2,d0
 	mulu.w	#S_SIZE,d0
 	lea	data+LV_SHOTS,a0
+	if	LV_WILD
+	move.w	S_RUN(a0,d0.l),d0
+	and.w	live_fit,d0
+	else
 	tst.w	S_RUN(a0,d0.l)
+	endc
 	bne.s	.good
 .other	subq.w	#1,d2
-	bpl.s	.test
+	bpl.s	.next
 	moveq	#LV_SHOT_COUNT-1,d2
+.next
+	if	LV_WILD
+	dbra	d3,.test
+	move.w	d6,d2				; there is no other
+	else
 	bra.s	.test
+	endc
 .good	move.w	d2,d0
 	rts
 
@@ -847,13 +1072,21 @@ live_cut
 	move.l	d0,live_cut_at
 	move.l	live_now,d0
 	bsr	live_run_at
+	if	LV_WILD
+	move.b	(live_runs,d0.w),d7
+	else
 	bne.s	.cut_set
+	endc
 	moveq	#2,d6				; a run begins with a cut
 .knot	move.l	d6,d0
 	muls.w	#LV_KNOT,d0
 	add.l	live_now,d0
 	bsr	live_run_at
 	beq.s	.no_run
+	if	LV_WILD
+	cmp.b	(live_runs,d0.w),d7
+	beq.s	.no_run
+	endc
 	move.l	live_now,d0
 	divul.l	#LV_KNOT,d1:d0
 	add.l	d6,d0
@@ -863,9 +1096,29 @@ live_cut
 	move.l	d0,live_cut_at
 	bra.s	.cut_set
 .no_run	addq.w	#1,d6
+	if	LV_WILD
+	cmpi.w	#11,d6
+	else
 	cmpi.w	#9,d6
+	endc
 	bne.s	.knot
 .cut_set
+	if	LV_WILD
+	move.l	live_now,d0
+	bsr	live_parting
+	sne	live_apart
+	beq.s	.together
+	moveq	#LV_KNOT,d0			; till they are together again
+	bsr	live_rnd
+	addi.l	#4*LV_KNOT+LV_TRAP,d0
+	add.l	live_block_at,d0
+	tst.w	S_ANCHOR(a2)
+	bpl.s	.till
+	moveq	#20,d1
+	add.l	d1,d0
+.till	move.l	d0,live_cut_at
+.together
+	endc
 	if	SPARES				; drawn a cut early: its sky gets
 	move.w	live_kind,d6			; painted meanwhile
 	move.l	live_cut_at,d7
@@ -907,6 +1160,14 @@ live_cut
 	moveq	#0,d6
 	move.w	S_WAIT(a2),d6
 	add.l	live_now,d6
+	if	LV_WILD
+	tst.b	live_apart
+	beq.s	.waits
+	move.l	live_block_at,d6
+	moveq	#LV_SPLIT_SEES,d0
+	add.l	d0,d6
+.waits	move.l	d6,live_passes
+	endc
 	move.l	d6,d0
 	lea	live_way,a0
 	bsr	live_place
@@ -960,6 +1221,15 @@ live_cut
 	ext.l	d1
 	add.l	d1,d7
 .lead	move.l	d7,live_lead
+	if	LV_WILD
+	clr.w	live_block+T_SET
+	tst.b	live_apart
+	beq.s	.no_bar
+	sf	live_apart
+	bsr	live_bar
+	move.l	live_lead,d7
+.no_bar
+	endc
 	divs.w	#LV_KNOT,d7
 	moveq	#1,d6
 .trap	cmp.w	d7,d6
@@ -1175,7 +1445,19 @@ live_settle
 	move.l	d7,d1
 	move.l	#150,d2
 	bsr	live_ball
+	if	LV_WILD
+	beq.s	.clear
+	cmpi.b	#1,live_trap			; from the seats, that of the rock between
+	bne	.no				; the ships is: they turn away from it
+	ifd	LV_WINDOWS
+	tst.w	S_PILOT(a2)
+	beq	.no
+	else
+	bra	.no
+	endc
+	else
 	bne	.no
+	endc
 .clear	tst.b	live_trap
 	bne	.off_way
 	move.l	live_now,d1			; when the ships are there
@@ -1194,27 +1476,55 @@ live_settle
 	subi.l	#LV_PASSED,d2
 	cmp.l	d2,d0
 	ble.s	.off_way
-	lea	live_way,a0
-	bsr	live_place
 	move.l	d6,d3
 	lsr.l	#3,d3
 	add.l	d6,d3
 	addi.l	#800,d3
-	sub.l	live_at,d0
-	ABSL	d0
-	cmp.l	d3,d0
-	bge.s	.off_way
-	sub.l	live_at+4,d1
-	ABSL	d1
-	cmp.l	d3,d1
-	bge.s	.off_way
-	mulu.w	d0,d0
-	mulu.w	d1,d1
-	add.l	d1,d0
-	mulu.w	d3,d3
-	cmp.l	d3,d0
+	lea	live_way,a0
+	if	LV_WILD
+	move.l	d0,d2				; both ways where they part, and that
+	sub.l	live_block_at,d2		; is steep
+	ABSL	d2
+	cmpi.l	#5*LV_KNOT,d2
+	bge.s	.one_way
+	move.l	d6,d2
+	lsr.l	#3,d2
+	add.l	d2,d3
+	addi.l	#600,d3
+	move.l	d0,-(sp)
+	lea	OTHERS(a0),a0
+	bsr	.beside
+	movem.l	(sp)+,d0			; keeps the flags
+	blo	.no
+	lea	live_way,a0
+.one_way
+	endc
+	bsr	.beside
 	blo	.no
 .off_way
+	if	LV_WILD
+	tst.b	live_trap
+	bne.s	.free
+	moveq	#0,d4				; there will be the one between the ships
+	move.w	live_block+T_R,d4
+	add.l	d6,d4
+	move.l	live_at,d0
+	sub.l	live_block+T_AT,d0
+	ABSL	d0
+	cmp.l	d4,d0
+	bge.s	.free
+	move.l	live_at+4,d0
+	sub.l	live_block+T_AT+4,d0
+	ABSL	d0
+	cmp.l	d4,d0
+	bge.s	.free
+	move.l	live_at+8,d0
+	sub.l	live_block+T_AT+8,d0
+	ABSL	d0
+	cmp.l	d4,d0
+	blt	.no
+.free
+	endc
 	lea	live_rocks,a0
 	movem.l	live_at,d1-d3
 	move.w	live_count,d5
@@ -1294,6 +1604,50 @@ live_settle
 	rts
 .no	moveq	#0,d0
 	rts
+; LO if live_at is nearer than d3 to the way a0 at step d0; uses d0-d1/d5/a0-a1
+.beside	bsr	live_place
+	sub.l	live_at,d0
+	ABSL	d0
+	cmp.l	d3,d0
+	bge.s	.is_off
+	sub.l	live_at+4,d1
+	ABSL	d1
+	cmp.l	d3,d1
+	bge.s	.is_off
+	mulu.w	d0,d0
+	mulu.w	d1,d1
+	add.l	d1,d0
+	move.w	d3,d1
+	mulu.w	d1,d1
+	cmp.l	d1,d0
+	rts
+.is_off	cmp.w	d0,d0				; HS
+	rts
+
+	if	LV_WILD
+; Put the rock between the ships' ways in its place if there is room
+live_bar
+	move.l	a4,-(sp)
+	lea	live_rocks,a4
+	move.w	live_count,d3
+	subq.w	#1,d3
+.rock	tst.w	RK_LIFE(a4)
+	bne.s	.next
+	tst.w	RK_KIND(a4)
+	beq.s	.free
+.next	lea	RK_SIZE(a4),a4
+	dbra	d3,.rock
+	bra.s	.out
+.free	lea	live_block,a0
+	movem.l	T_AT(a0),d0-d2
+	movem.l	d0-d2,live_at
+	move.w	T_R(a0),live_r
+	move.b	#1,live_trap
+	bsr	live_settle
+	move.w	d0,live_block+T_SET
+.out	move.l	(sp)+,a4
+	rts
+	endc
 
 ; Put a rock where the X-wing would fly at step d0 without its next turn, or
 ; further out
@@ -1424,7 +1778,7 @@ live_step
 .next	lea	RK_SIZE(a4),a4
 	dbra	d7,.rock
 	tst.b	live_fresh
-	bne.s	.done
+	bne	.done
 	move.l	live_shot,a0
 	tst.w	S_ANCHOR(a0)
 	bmi.s	.done
@@ -1432,6 +1786,17 @@ live_step
 	move.l	live_now,d0
 	add.l	live_lead,d0
 	bsr	live_spring
+	if	LV_WILD
+	tst.w	live_block+T_SET
+	bne.s	.no_bar
+	move.l	live_block_at,d0
+	sub.l	live_now,d0
+	ble.s	.no_bar
+	cmp.l	live_lead,d0
+	bgt.s	.no_bar
+	bsr	live_bar
+.no_bar
+	endc
 	moveq	#2-1,d7
 .offer	move.w	live_turn_of,d0
 	move.w	d0,d1
@@ -1478,7 +1843,22 @@ live_shoot
 	cmp.l	live_fire_at,d0
 	bge.s	.fire
 	rts
-.fire	lea	live_body,a2
+.fire
+	if	LV_WILD
+	tst.b	live_second			; not if the rock is between them
+	bne.s	.goes_off
+	move.l	live_block_at,d0
+	move.l	live_now,d1
+	sub.l	d0,d1
+	cmpi.l	#-2*LV_KNOT,d1
+	ble.s	.goes_off
+	sub.l	live_tail,d0
+	cmpi.l	#-2*LV_KNOT,d0
+	ble.s	.goes_off
+	rts
+.goes_off
+	endc
+	lea	live_body,a2
 	bsr	live_fighter
 	tst.b	live_second
 	bne.s	.aimed
@@ -2352,6 +2732,18 @@ live_tail	ds.l	1			; so it is at this step
 live_seat	ds.l	1			; and the camera at this one
 live_lead	ds.l	1			; steps a trap is set ahead
 live_fire_at	ds.l	1
+	if	LV_WILD
+live_block_at	ds.l	1			; when the ships pass the rock between them
+live_passes	ds.l	1			; when the X-wing passes a camera that stands
+live_block	ds.b	T_SIZE			; that rock, as a trap
+live_other_way	ds.l	1			; the fighter's control point, if live_apart
+live_away	ds.w	2*2			; the ships' ones, from the rock: x, y
+live_room	ds.w	1			; whose camera has room between ship and rock
+live_rest	ds.w	1			; control points till a rock is in the way again
+live_fit	ds.w	1			; what S_RUN has to have
+live_apart	ds.b	1
+	even
+	endc
 live_t		ds.l	1
 live_fine	ds.w	1			; parts of a step for live_knots
 live_tail_fine	ds.w	1
@@ -2400,6 +2792,9 @@ live_trap	ds.b	1			; it is one
 	even
 live_way	ds.l	LV_RING+LV_POINTS-1			; control points x.w, y.w
 live_soft	ds.l	LV_RING+LV_POINTS-1
+	if	LV_WILD
+		ds.b	OTHERS			; and the fighter's two
+	endc
 live_traps	ds.b	LV_RING*T_SIZE
 live_bolts	ds.b	LV_BOLTS*B_SIZE
 live_rocks	ds.b	LV_ROCKS*RK_SIZE
