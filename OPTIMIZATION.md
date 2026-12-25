@@ -536,10 +536,11 @@ contention ([raw figures](docs/performance/films-steps-2026-12-24.json),
 [with their present meshes](docs/performance/films-meshes-2026-12-25.json); `chase`
 [with huge rocks, cockpits and sound](docs/performance/films-chase-2026-12-25.json); `chase`, `frost`, `keep`, `keep_lit` and `church`
 [with the present pixel shape](docs/performance/films-pixel-shape-2026-12-25.json); `chase`
-[with rocks that part the ships](docs/performance/films-chase-parting-2026-12-25.json)). No physical
+[with rocks that part the ships](docs/performance/films-chase-parting-2026-12-25.json), and so
+[`chase_hires`](docs/performance/films-chase-hires-parting-2026-12-25.json)). No physical
 Falcon. "Unpaced" shows every picture as soon as it is ready, "Before" was the span stream without steps, with the old ships;
 "DSP alone" is the mean of all pictures in the simulator rig (`chase`, `chase_hires`, `frost`: of the
-first 80 to 220 of two to four flights or battles each).
+first 80 to 260 of two to twelve flights or battles each).
 
 | | Triangles | Unpaced | Before | Slowest | Upload | Clear | Model | Draw | DSP alone | Shown |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -548,7 +549,7 @@ first 80 to 220 of two to four flights or battles each).
 | `destroyer` | 945 | 91.0 ms, 11.0 FPS | 106.3 | 224 | 4.8 | 12.3 | | 73.8 | 75.2 | 8.3 a second, 4 to 5 after a cut |
 | `chase` | 2,534 | 48.7 ms, 20.5 FPS | 40.1 | 165 | 7.7 | 7.9 | 12.7 | 19.9 | not measured again | 16.3 a second |
 | `frost` | 2,151 | 53.2 ms, 18.8 FPS | 52.0 | 119 | 9.7 | 6.8 | 17.2 | 19.2 | 36.3 and 49.9 | 12.5 a second |
-| `chase_hires` | 2,384 | 86.0 ms, 11.6 FPS | 81.7 | 257 | 7.7 | 25.9 | 11.4 | 40.0 | 58.8 and 58.9 | 10 a second |
+| `chase_hires` | 2,384 | 80.2 ms, 12.5 FPS | 81.7 | 261 | 7.1 | 23.9 | 9.7 | 38.6 | 48.2 to 67.1 | 9.8 a second |
 | `keep` | 764 to 1,675 a room, about 227 drawn | 140.0 ms, 7.1 FPS | 150.2 | 184 | 7.9 | 1.4 | | 130.5 | 75 | 6.8 a second |
 | `keep_lit` | 774 to 1,673 a room, about 224 drawn | 101.3 ms, 9.9 FPS | 146.0 | 144 | 7.6 | 1.3 | | 92.2 | 75 | 9.4 a second |
 | `church` | 143 to 939 a stretch, about 338 drawn | 105.3 ms, 9.5 FPS | 142.2 | 161 | 6.4 | 2.4 | | 96.4 | 92 | 9.0 a second |
@@ -559,8 +560,8 @@ The revised meshes (below) against the ones before, in the same pictures and by 
 against 140.6, `keep_lit` 101.8 against 101.9. The chases fly other ways now, past larger rocks: `chase` took 39.3 ms over 2,400
 pictures of eight flights (38.0 before, over 5,400 of 14); the version after that, with huge rocks, sound, and cockpits before a
 turning sky, 49.4, and with the present lens 49.8, each over 2,400 pictures of eight flights (2, 5, 7, 11, 129, 210, 350, 437). Of the same
-flights 7,200 pictures took 50.0 ms, and 48.7 since rocks part the ships (the row above). `chase_hires` 86.0 over 1,500 of five (79.2 before, over 3,000 of
-five).
+flights 7,200 pictures took 50.0 ms, and 48.7 since rocks part the ships (the row above). `chase_hires` took 86.0 over 1,500 of five (79.2 before, over 3,000 of
+five), and over 7,200 of the same eight flights 85.0 without and 80.2 with the rocks that part the ships (the row above).
 
 The older renderer takes 322 ms for the lone walker and 448 ms for both at 640x400
 (2.8h). That is not an A/B: its picture is larger and lit at run time. The slowest
@@ -770,7 +771,9 @@ is the time of the start; `LIVE_SEED=n` repeats a flight.
   | Load | 7.7 g | 5.1 g |
   | How fast that changes | 22.1 g/s | 10.4 g/s |
 
-  `chase_hires` keeps the older, slower flight (`hires()` in the model, `LV_WILD` 0).
+  `chase_hires` keeps the older flight (`hires()` in the model): a spline of the third degree, `KNOT` 21, a bank of up to 99 degrees and 10.5 g (95 % below 62
+  degrees and 5.3 g; 79 hours in the model). `LV_WILD` 0 now means only this: other swings when shot at, none out of a rock's way, and the shot's depth is where a
+  rock's middle has to lie. The rules for cuts, rocks from afar and rocks in the way are the same code in both.
 - **Runs between big rocks** (`RUN`), 2.1 to 2.45 a minute, about 40 % of the time. Four or five pairs of control points lead
   hard from side to side. At each bend a rock of 45 to 70 m radius lies on the outside and one of 15 to 24 m inside,
   7 m or more beside the way (`chase_hires`: 12 to 22 and 6 to 11 m). The other large ones have 30 to 70 m. A rock's surface, not its middle, is what
@@ -787,11 +790,13 @@ is the time of the start; `LIVE_SEED=n` repeats a flight.
     ball, radius 38 to 52 m). One in four is for the camera behind the TIE, one for the one before the X-wing: that ship passes 36 to 46 m away, the other one 13 to 18, and the rock has
     30 to 39 m. From the seats the rock may come nearer to the camera than elsewhere, as the ship has turned its nose away by then.
     `S_RUN` has a bit for each case. If the shot of that case is the one before the cut, another that has room is taken.
+    Without the pilots' seats (`chase_hires`, `COCKPITS=0`) only one shot would be left for the first case, so there it is one of the other two every time; the standing camera
+    takes part in both.
   - *It begins with a cut*, as a run does, about 50 steps (3 s) before the rock, and the next cut comes when the ships are together again. So the rock always is where it belongs:
     in all 5,430 cases of 54 hours in the model. The rock takes one of the largest ones' places, which stay free for it; no other rock may touch its place,
     and near it the others keep off both ways, further than elsewhere because the ways are steep there.
   - *The TIE holds its fire* while the rock is between them.
-  - The camera that goes with the TIE uses the TIE's way for its own (`live_path`). `chase_hires` has none of this (`LV_WILD` 0).
+  - The camera that goes with the TIE uses the TIE's way for its own (`live_path`).
 - **Whole numbers, twice.** `chase_model.py` is the model in 32-bit integers and
   `chase.s` the same line by line, so its pictures can be compared bit by bit with
   what the 68030 makes. The Python side flies 10 hours in half a minute on eight
@@ -810,9 +815,9 @@ is the time of the start; `LIVE_SEED=n` repeats a flight.
 - **Rocks are recycled only unseen**, and keep their mesh as long as they live, so
   none changes its shape, appears or vanishes.
 - **They come from afar.** The DSP sees 327 m, and a rock of 70 m radius that begins there is 100 rows high within a second. So one first seen beyond
-  255 m (`AFAR`; `RK_GROWS`) grows by g2(3 - 2g) between 300 and 120 m, as if it came from much further away (in the pilots' views all of that 50 m sooner; `chase_hires` as before, 300 to 235). One that
+  255 m (`AFAR`; `RK_GROWS`) grows by g2(3 - 2g) between 300 and 120 m, as if it came from much further away (in the pilots' views all of that 50 m sooner). One that
   enters at the side has its size at once. Height in rows after it came into sight, median and 95 %: after .6 s 1 and 10 (6 and 78 when it grew
-  between 300 and 235 m), after 1 s 2 and 23 (7 and 106), after 2 s 6 and 87. For that and the longer spline 15 control points are known ahead, in a ring of 32.
+  between 300 and 235 m), after 1 s 2 and 23 (7 and 106), after 2 s 6 and 87. For that and the longer spline 15 control points are known ahead (`chase_hires`: 13), in a ring of 32.
 - **The camera moves but never turns within a shot**, so the sky can be painted. The pilots' views turn; their sky is a mesh (below).
 - **Composed one picture ahead.** `live_ahead` makes the next picture's record right
   after the PICTURE command, while the DSP works and the 68030 would only wait. Of
@@ -851,7 +856,7 @@ no corner of a ship lies inside a rock (491 pictures with one within 7.5 m of it
 one pebble appears within the picture, 2.6 rows from its edge. The parting rock is never cut by the near plane in a shot from outside. Of 2.4 million rocks seen from the seats three are
 sorted behind a nearer piece of the sky, for a picture or two, none of them the parting one. 5,480 pictures dumped in Hatari from ten flights equal the model's in every pixel, 880 of them across the
 point where the distance exceeds 31 bits, with a parting right there, and so do 330 without cockpits; 3,961 sound records of four flights equal the model's too. `chase_hires`
-has the same tables to the byte, and 120 of its pictures equal those of the program before.
+had none of this yet; its rocks: [below](#the-chase-at-640x256-chase_hires-14-mib).
 
 The speed is the same: 48.7 ms a picture unpaced against 50.0 (7,200 pictures each; the flights differ, so only the means compare), 41.8 of them while the
 standing camera waits behind the rock. Paced, flights 2, 5, 7, 129, 210 and 350: 16.29 a second (15.94 to 16.63), 90.9 % of the pictures exactly three blanks (86.3 to 97.6), the longest seven.
@@ -1018,6 +1023,32 @@ appears in view. In a recording of two minutes (2026-12-25, Hatari, `LIVE_SEED=1
 stay exactly five blanks, 9.60 a second, and 47 take nine to twelve: a rock that fills much of the picture costs time.
 Before them it was 1,100 of 1,179, 9.84 a second and 19, in another flight. When several pictures that need more
 than the 100 ms follow each other, one is skipped to stay on time.
+
+**With rocks that part the ships** (2026-12-25, [raw figures](docs/performance/films-chase-hires-parting-2026-12-25.json); emulator and model, no physical Falcon). Every 27 to 57 s, 39 on
+average, by the rules of `chase` above. The rock has a radius of 30 to 39 m; the ship whose camera may be the one that sees it passes it 36 to 45 m away, the other one 13 to 16, 108 to 139 m apart. Bank and load
+there are those of the rest of this flight (at most 96 degrees, 9.9 g).
+
+- *13 control points ahead* instead of 10 (`AHEAD`), so that the rock is planned before the cut before it: the next shot is chosen a cut early here (`SPARES`), and it has to be one with room.
+- *Distances of its own* (`SPLIT_NEAR`, `SPLIT_FAR` in `hires()`): this spline does not swing beyond its points (`SWAY`), so they lie further out.
+- *The cut after it* comes 1 s sooner where the camera stands. In both cases left here one ship passes far off and the other leaves the picture early, and the bare rock stayed
+  for 3.3 s; now 1.8 (medians).
+
+In 7,349 cases of 79 hours in the model one rock is gone when the ships reach it: seen from behind the TIE it leaves the picture at that very moment and is recycled. In 6.5 million pictures the
+near plane never cuts one of them (other rocks: 0.07 %), in 44 hours no corner of a ship lies inside a rock (least gap 1.3 m), and in 4.0 million steps no rock appears within the picture.
+2,760 pictures dumped in Hatari from twelve flights equal the model's in every pixel, eleven of them with a parting, with 1 to 5 paintings of the spare pages a picture; 860 are from four flights
+across the point where the distance exceeds 31 bits (`LIVE_LATE=20484`), with a parting planned before and flown right after it. So do 1,200 of `chase` with
+`COCKPITS=0`, whose rule changed too (`seats`). `chase` itself, the T-Rex's three programs and all other films did not change by a byte.
+
+| Hatari | Before | With the rocks |
+|---|---:|---:|
+| Unpaced, 7,200 pictures of eight flights | 85.0 ms | 80.2 ms |
+| 95 % below | 170 ms | 164 ms |
+| Over 100 ms | 22.3 % | 18.6 % |
+| Paced, 989 pictures of flights 2, 5, 350: a second | 9.83, 9.80, 9.79 | 9.97, 9.76, 9.81 |
+| Exactly five blanks | 92.2, 91.7, 90.9 % | 96.7, 90.7, 90.2 % |
+
+The flights differ, so only the means compare. While the ships part a picture takes 66.6 (behind the TIE), 78.4 (before the X-wing) or 83.6 ms (standing camera), in a run 86.6. The first one
+after a cut takes 166 in this benchmark, which leaves the spare pages no time.
 
 #### Frostline (`frost`)
 
@@ -1237,7 +1268,7 @@ joints. The larger leg texture shows more and costs nothing.
 **Films (2026-12-24), section 1.6.** On the release's renderer, Hatari only:
 two walkers at 256x176 **63.7 ms / 15.7 FPS**, one at 640x312 **112.8 ms / 8.9
 FPS**, a Star Destroyer at 640x256 **91.0 ms / 11.0 FPS**, the endless asteroid chase
-at 256x136 **49.8 ms / 20.1 FPS** and at 640x256 **86.0 ms / 11.6 FPS**, the endless battle on the ice at 256x136
+at 256x136 **48.7 ms / 20.5 FPS** and at 640x256 **80.2 ms / 12.5 FPS**, the endless battle on the ice at 256x136
 **53.2 ms / 18.8 FPS**. Every pixel a polygon: a castle at 256x200 **140.0 ms / 7.1 FPS**, with lit textures **101.3 ms / 9.9 FPS**, a
 church at 256x176 **105.3 ms / 9.5 FPS**, and at 640x216 **258.1 ms / 3.9 FPS**. All unpaced.
 

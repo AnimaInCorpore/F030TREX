@@ -350,12 +350,14 @@ WIDE, HIGH = round(128 / 400 * ONE), round(68 / 1000 * ONE)     # half the pictu
 def hires():
     """The same view at 640 x 256, interlaced: a pixel is .923 rows wide."""
     global WIDTH, HEIGHT, ACROSS, LENS, PACE, HIGH, BIG, BIG_MORE, LESS, LESS_MORE
-    global TRAP_MOST, POINTS, SWAY, LIFT, GROWN, KNOT, AHEAD, ROLL, TILT, WILD, STRAIGHT, TRAP, SPLINE, ROLLS
+    global TRAP_MOST, POINTS, SWAY, LIFT, KNOT, AHEAD, ROLL, TILT, WILD, STRAIGHT, TRAP, SPLINE, ROLLS
+    global SPLIT_NEAR, SPLIT_FAR
     WIDTH, HEIGHT, ACROSS, LENS, PACE = 640, 256, 1000, 443, 2
     # The flight as it was: larger rocks and faster turns are not measured there
     BIG, BIG_MORE, LESS, LESS_MORE, TRAP_MOST = 1200, 1000, 600, 500, 1500
-    KNOT, AHEAD, ROLL, TILT, WILD, STRAIGHT, TRAP = 21, 10, 27, 70, False, 29, 8
-    POINTS, SWAY, LIFT, GROWN = 4, 1, (926, 1183), 23500
+    KNOT, AHEAD, ROLL, TILT, WILD, STRAIGHT, TRAP = 21, 13, 27, 70, False, 29, 8
+    POINTS, SWAY, LIFT = 4, 1, (926, 1183)
+    SPLIT_NEAR, SPLIT_FAR = (20, 600), (31, 840)        # as far away as there: this spline has no SWAY
     SPLINE, ROLLS = spline(), rolls()
     HIGH = round(128 / 1000 * ONE)
 
@@ -378,6 +380,7 @@ class Chase:
         """stars: for the pilots' sky, that turns: groups with a middle, how far that may be
         from straight ahead (as a cosine) and its stars, directions (14 bits) and colours"""
         self.shots, self.casts, self.kinds, self.motes, self.stars = shots, casts, kinds, motes, stars
+        self.seats = any(shot.pilot for shot in shots)
         self.sun = [round(v * (ONE - 1)) for v in sun]
         self.random = seed & M32
         self.ways = [[(0, 0)] * RING for _ in range(2)]     # control points: the X-wing's, the fighter's
@@ -421,7 +424,7 @@ class Chase:
                 self.figure_left = 2 * (RUN + self.rnd(RUN_MORE + 1))
                 self.toward = self.rnd(1024)
             self.side = 1 - 2 * self.rnd(2)
-            if WILD and self.rest <= 0:
+            if self.rest <= 0:
                 self.part()
         self.rest -= 1
         self.figure_left -= 1
@@ -498,7 +501,8 @@ class Chase:
         """The next points lead to a rock in the way, which the ships pass on different sides"""
         self.figure, self.figure_left, self.rest = 6, 8, 8 + SPLIT + self.rnd(SPLIT_MORE)
         # Who will see it: one that waits or sits in a ship; or the camera that goes with the fighter, or the X-wing's
-        self.sees = max(self.rnd(4) - 1, 0)
+        # (without the pilots' seats only one shot would be left for the first case; it is good for the others too)
+        self.sees = max(self.rnd(4) - 1, 0) if self.seats else 1 + self.rnd(2)
         r = SPLIT_R[self.sees > 0][0] + self.rnd(SPLIT_R[self.sees > 0][1])
         side, self.away = self.rnd(2) * 512, []
         for camera in 2, 1:
@@ -507,7 +511,7 @@ class Chase:
             self.away.append((q14(SINE[a + 256] * far), q14(SINE[a] * far)))
             side += 512
         # Halfway between the points in which they are apart, the third to the fifth or sixth
-        self.block_at = (self.last + 2) * KNOT + (TRAP if self.sees else 0)
+        self.block_at = (self.last + 5 - POINTS // 2) * KNOT + (TRAP if self.sees else 0)
         self.block = [self.around(400), self.around(300), s32(self.block_at * STEP), r, False]
 
     def swing_to(self, who, start, way):
@@ -574,6 +578,8 @@ class Chase:
         n = len(self.shots)
         new = (self.shot + 1 + self.rnd(n - 1)) % n
         fit = self.run(t)
+        if not self.seats:                  # past the rock any shot will do
+            fit &= 1
         if self.parting(t):                 # one for which the ships keep far enough away
             fit = 2 << self.sees
         for _ in range(n):
@@ -584,7 +590,7 @@ class Chase:
 
     def parting(self, t):
         """Is step t just before the ships part, or as near to it as no cut comes in between?"""
-        return WILD and 0 < self.block_at - t <= 4 * KNOT + TRAP
+        return 0 < self.block_at - t <= 4 * KNOT + TRAP
 
     def cut(self):
         n = len(self.shots)
@@ -593,14 +599,15 @@ class Chase:
         shot = self.shots[self.shot]
         self.cut_at = self.now + shot.length[0] + self.rnd(shot.length[1])
         now = self.run(self.now)            # a run begins with a cut
-        if WILD or not now:
-            for k in range(2, 11 if WILD else 9):
-                if self.run(self.now + k * KNOT) not in (0, now):
-                    self.cut_at = min(self.cut_at, ((self.now // KNOT) + k) * KNOT)
-                    break
+        for k in range(2, AHEAD - 4):
+            if self.run(self.now + k * KNOT) not in (0, now):
+                self.cut_at = min(self.cut_at, ((self.now // KNOT) + k) * KNOT)
+                break
         apart = self.parting(self.now)
         if apart:                       # till they are together again
-            self.cut_at = self.block_at + 4 * KNOT + TRAP + self.rnd(KNOT) + (20 if shot.anchor is None else 0)
+            self.cut_at = self.block_at + (POINTS // 2 + 1) * KNOT + TRAP + self.rnd(KNOT)
+            if shot.anchor is None and self.seats:
+                self.cut_at += 20       # both come by close to it
         if PACE > 1:                    # drawn a cut early: its sky gets painted meanwhile
             self.next = self.other(self.cut_at)
         self.lag, self.swing = shot.lag[0] + self.rnd(shot.lag[1]), shot.lag[2]
@@ -762,7 +769,7 @@ class Chase:
                 rock.c = self.seen(rock.at)
                 if self.visible(rock.c, rock.r):
                     if not rock.shown:
-                        rock.grows = not WILD or rock.c[2] > AFAR - (SKY if self.shots[self.shot].pilot else 0)
+                        rock.grows = rock.c[2] > AFAR - (SKY if self.shots[self.shot].pilot else 0)
                     rock.shown = True
                 elif rock.shown:
                     rock.life = 0
@@ -908,7 +915,7 @@ class Chase:
                     continue
             if rock.grows and c[2] > GROWN - far:
                 g = quotient((FAR - far - c[2]) << 14, FAR - GROWN)
-                factor = q14(factor * (q14(q14(g * g) * (3 * ONE - 2 * g)) if WILD else q14(g * (2 * ONE - g))))
+                factor = q14(factor * q14(q14(g * g) * (3 * ONE - 2 * g)))
             a = rock.angle >> 6
             si, co = SINE[a], SINE[a + 256]
             i, j = [(1, 2), (2, 0), (0, 1)][rock.first]

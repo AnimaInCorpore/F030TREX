@@ -422,7 +422,7 @@ def shots():
         camera = Camera(look, lens)
         for k in 0, 5:                  # seconds
             rest[k] = steps(rest[k])
-        kind = model.Shot(camera.turn, lens, *rest, plate=len(out), wait=steps(wait), run=run if model.WILD else run & 1, pilot=pilot,
+        kind = model.Shot(camera.turn, lens, *rest, plate=len(out), wait=steps(wait), run=run, pilot=pilot,
                           lag=[round(v / .06 * model.FINE) for v in lag])
         kind.camera = camera
         out.append(kind)
@@ -463,7 +463,7 @@ if COCKPITS:                    # the seats' own: the fighter is behind the one 
     SETS += (("lod5", None), (5, 4, 3)),        # other, which leaves room for the sky
 
 
-REACH = max(sum(SIZES[0]), model.BIG + model.BIG_MORE)      # the larger two take each other's place in a run
+REACH = max(sum(SIZES[0]), model.BIG + model.BIG_MORE, *map(sum, model.SPLIT_R))    # the larger two take each other's place in a run
 
 
 def by_normal(mesh, most):
@@ -628,7 +628,7 @@ def main(models, out, film=0, seed=1, late=0):
         heard += [("LV_" + name, value) for name, value in (     # where the ships part
             ("SPLIT", model.SPLIT), ("SPLIT_MORE", model.SPLIT_MORE), ("SPLIT_SEES", model.SPLIT_SEES),
             ("SPLIT_R", model.SPLIT_R[0][0]), ("SPLIT_R_MORE", model.SPLIT_R[0][1]), ("SPLIT_R2", model.SPLIT_R[1][0]), ("SPLIT_R2M", model.SPLIT_R[1][1]),
-            ("SPLIT_NEAR", model.SPLIT_NEAR[0]), ("NEAR_BY", model.SPLIT_NEAR[1]), ("SPLIT_FAR", model.SPLIT_FAR[0]), ("FAR_BY", model.SPLIT_FAR[1]))] if model.WILD else []
+            ("SPLIT_NEAR", model.SPLIT_NEAR[0]), ("NEAR_BY", model.SPLIT_NEAR[1]), ("SPLIT_FAR", model.SPLIT_FAR[0]), ("FAR_BY", model.SPLIT_FAR[1]))]
         return heard + [("LV_" + name, value) for name, value in (
             ("STEP", model.STEP), ("PACE", model.PACE), ("ACROSS", model.ACROSS), ("KNOT", model.KNOT), ("FINE", model.FINE), ("AHEAD", model.AHEAD), ("RING", model.RING), ("WILD", int(model.WILD)), ("POINTS", model.POINTS), ("LIFT", model.LIFT[0]), ("LIFT_TIE", model.LIFT[1]), ("AFAR", model.AFAR), ("TRAP_MOST", model.TRAP_MOST), ("SALVO", model.SALVO), ("PAUSE", model.PAUSE),
             ("PAUSE_MORE", model.PAUSE_MORE), ("STRAIGHT", model.STRAIGHT), ("TRAP", model.TRAP), ("LEAD", model.LEAD), ("TRIES", model.TRIES), ("RUN", model.RUN), ("RUN_MORE", model.RUN_MORE), ("SWERVE", model.SWERVE), ("SWERVE_MORE", model.SWERVE_MORE),
