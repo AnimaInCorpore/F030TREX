@@ -165,6 +165,8 @@ class Scene:
                                         # stream's buffer in steps of 64 KB, not doubled
         self.depth = 1                  # so many times finer than BUCKET are the depth buckets,
         self.depth_most = 16            # at most; a live scene's own depth is not known here: 1
+        self.windows = False            # has it cockpits?  The DSP then begins each picture with
+                                        # the mask that the host left at DSP_WINDOW
         self.steps = None               # how long each picture stays, in blanks of 1/50 s, if
                                         # not all the same: a heavy one gets the time it takes
         self.sets = []
@@ -800,7 +802,8 @@ class Scene:
             xproj = xuv + 2 * size
             if xproj + 4 * count <= XTOP:
                 break
-        if xproj + 4 * count > XTOP or ytri + 3 * size > 0x4000 or self.height % 8:
+        window = ytri + 3 * size            # where the DSP has the mask of a cockpit's window
+        if xproj + 4 * count > XTOP or window + self.windows * self.height * cols > 0x4000 or self.height % 8:
             fail("the model does not fit the DSP: %d vertices, %d triangles" % (count, size))
         o = Blob()
 
@@ -899,13 +902,14 @@ class Scene:
                  ("SHAPES", int(self.rest[-1] is None)),
                  ("CELL_LONGS", (self.width // CELL[0] + 31) // 32), ("CELL_ROWS", self.height // CELL[1]), ("FILLED", int(filled)),
                  ("SHADOWS", int(any(f["shadow"] for f in self.frames))),
-                 ("LEVELS", int(bool(live) or any(f["level"] is not None for f in self.frames))), *lights, *more])
+                 ("LEVELS", int(bool(live) or any(f["level"] is not None for f in self.frames))), *lights, *[("DSP_WINDOW", window)] * self.windows, *more])
         (out / "model.inc").write_text(
             "; Written by tools/make_scene_demo.py\n" + "".join("%s\t\tequ\t%d\n" % e for e in (
                 ("SCENE", 1), ("N_OBJ", len(self.counts)), ("N_VERT", count), ("N_TRI", size),
                 ("SCREEN_W", self.width), ("SCREEN_H", self.height), ("CENTRE_Y", self.height // 2),
                 ("LIVE", int(bool(live))), ("DIRECT", int(direct)), ("RING", ring), ("DEPTH", self.depth),
-                ("SMALL", int(not self.full))))) # small triangles, not a full picture: draw_film.s
+                ("SMALL", int(not self.full)),  # small triangles, not a full picture: draw_film.s
+                *[("WINDOWS", 1)] * self.windows)))
         kinds = {}
         for (kind, _), place in places.items():
             kinds[kind] = kinds.get(kind, 0) + 1

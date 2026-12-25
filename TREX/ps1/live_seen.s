@@ -23,7 +23,11 @@ live_seen
 	addi.l	#32000,d3
 	cmpi.l	#64000,d3
 	bhi	.far
+	ifd	LV_WINDOWS
+	move.l	live_sees,a1
+	else
 	move.l	live_shot,a1
+	endc
 	lea	S_VIEW(a1),a1
 	moveq	#14,d5
 	ROW	d3,d4

@@ -1033,7 +1033,8 @@ trex_ps1_hires_bench: create_dirs $(VASM) $(VLINK) $(PS1_HI_DEPS) ./TREX/m68030/
 # its textures and needs 14 MB) or church (a slow flight through one, 256x176, needs
 # 14 MB; church_hires, 640x216, takes five minutes and also leads behind the pillars).  The chases and
 # frost are no films but make themselves up as they go, never the same way twice:
-# FILM_FLAGS=-DLIVE_SEED=n for one again.  frost, keep and church need nothing but this repository; the
+# FILM_FLAGS=-DLIVE_SEED=n for one again.  chase has the game's sounds if they are there
+# (-DSILENT: without); COCKPITS=0: without the pilots' views.  frost, keep and church need nothing but this repository; the
 # others are made of local game data (docs/asset-conversion.md).  So everything goes to
 # the git-ignored blender/films/$(FILM), and DOSBOX is needed.
 # The number after a film's directory is its pictures a second; for keep and church only the rate
@@ -1050,7 +1051,7 @@ FILM_BENCH_FLAGS=-DLIVE_SEED=1
 FILM_MONITOR=rgb
 FILM_TABLES_hoth=./tools/make_hoth_film.py ./blender/swbf/whiteout-film/model $(FILM_DIR) 12.5
 FILM_TABLES_hoth_hires=./tools/make_hoth_film.py ./blender/swbf/whiteout-film-hi/model $(FILM_DIR) 8.3333333
-FILM_TABLES_chase=./tools/make_chase_film.py ./blender/swbf $(FILM_DIR)
+FILM_TABLES_chase=./tools/make_chase_film.py $(if $(filter 0,$(COCKPITS)),,--cockpits) ./blender/swbf $(FILM_DIR)
 FILM_TABLES_chase_hires=./tools/make_chase_film.py --hires ./blender/swbf $(FILM_DIR)
 FILM_MEMORY_chase_hires=14
 FILM_TABLES_frost=./tools/make_frost_film.py $(FILM_DIR)

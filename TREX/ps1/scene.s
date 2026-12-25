@@ -489,6 +489,9 @@ draw_shadows
 .none	rts
 	endc
 
+	ifd	SOUND
+	include	"sound.s"
+	else
 ; No music
 music_open
 music_close
@@ -499,6 +502,7 @@ music_fill_from
 music_where
 	moveq	#-1,d0
 	rts
+	endc
 
 	bss
 	cnop	0,4

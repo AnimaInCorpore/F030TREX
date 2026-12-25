@@ -1,0 +1,106 @@
+{
+ "description": "OPTIMIZATION.md 1.6: the chase with rocks up to 70 m, a flight a pilot can stand, cockpits before a turning sky, and sound. 'unpaced': every picture as soon as it is ready, PS1_BENCH=300. 'paced': as shown, 989 pictures a flight with sound, step and blank of each logged; 'three_blanks_percent': the share that stays exactly three blanks on the screen. Emulator only.",
+ "hatari": "e0ba35347e5783793888a637e2d3bc181ef265910329a30cdac8b69e282ef46b",
+ "hatari_options": "--machine falcon --cpulevel 3 --cpuclock 16 --fpu none --mmu false --cpu-exact true --compatible true --data-cache true --addr24 true --videl-contention true --monitor rgb --dsp emu --memsize 4 --fast-boot true --patch-tos true",
+ "films": {
+  "chase": {
+   "size": "256x136",
+   "memory_mib": 4,
+   "triangles": 2534,
+   "vertices": 1584,
+   "film_tos_bytes": 2653991,
+   "film_tos_sha256": "1af3871ef29db3ac38a49baa7a63662d877475dca79d5c3b2fa11040119dfc7e",
+   "tables_sha256": "cceed45ba2b71e4561e94800a11f48863d1b1261e579faca6a792e0591e95a16",
+   "unpaced": {
+    "pictures": 2400,
+    "ms": 49.4,
+    "slowest_ms": 165,
+    "stages_ms": {
+     "motion": 0.3,
+     "upload": 7.5,
+     "clear": 7.9,
+     "model": 13.8,
+     "draw": 19.7
+    },
+    "ms_per_seed": {
+     "2": 60.4,
+     "5": 45.0,
+     "7": 46.8,
+     "11": 51.8,
+     "129": 45.0,
+     "210": 51.0,
+     "350": 53.5,
+     "437": 41.9
+    },
+    "by_view": {
+     "x_wing_seat": {
+      "pictures": 462,
+      "ms": 53.8,
+      "ms_95_percent": 75
+     },
+     "tie_seat": {
+      "pictures": 465,
+      "ms": 55.5,
+      "ms_95_percent": 85
+     },
+     "other": {
+      "pictures": 1473,
+      "ms": 46.1,
+      "ms_95_percent": 73
+     }
+    }
+   },
+   "paced": {
+    "2": {
+     "a_second": 15.64,
+     "three_blanks_percent": 81.2,
+     "longest": 8
+    },
+    "5": {
+     "a_second": 16.28,
+     "three_blanks_percent": 90.0,
+     "longest": 6
+    },
+    "7": {
+     "a_second": 16.04,
+     "three_blanks_percent": 88.4,
+     "longest": 6
+    },
+    "129": {
+     "a_second": 16.16,
+     "three_blanks_percent": 89.1,
+     "longest": 6
+    },
+    "210": {
+     "a_second": 16.36,
+     "three_blanks_percent": 91.1,
+     "longest": 5
+    },
+    "350": {
+     "a_second": 16.23,
+     "three_blanks_percent": 90.0,
+     "longest": 6
+    }
+   },
+   "recording": {
+    "seed": 3166,
+    "refreshes": 6010,
+    "a_second": 15.87
+   },
+   "pictures_compared": 430,
+   "different_pixels": 0,
+   "sound_records_compared": 3960,
+   "sound_records_different": 0
+  },
+  "chase_without_cockpits": {
+   "option": "COCKPITS=0",
+   "pictures_compared": 120,
+   "different_pixels": 0
+  },
+  "chase_hires": {
+   "tables": "unchanged",
+   "pictures_compared": 80,
+   "different_pixels": 0
+  }
+ }
+}

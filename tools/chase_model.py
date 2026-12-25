@@ -10,30 +10,47 @@ z at a constant speed: so where the X-wing is at any time is eight multiplicatio
 which goes for the fighter behind it, the bolts' aim, the camera and the rocks' room.
 """
 import math
+from fractions import Fraction
 
 import numpy as np
 
 STEP = 312                  # cm along z in a step: 52 m/s
-KNOT = 21                   # steps between control points
+KNOT = 16                   # steps between control points: how fast they swerve
+POINTS, SWAY = 6, 1.2       # so many control points matter at a time: how smoothly; and the way goes as
+                            # far to the sides as this makes of them
 FINE = 52                   # parts of a step, 6 cm each, for the fighter's distance
-AHEAD = 10                  # control points known in advance
-FAR, GROWN = 30000, 23500   # rocks grow out of the dark in between
+AHEAD, RING = 15, 32        # control points known in advance, and kept
+FAR, GROWN = 30000, 12000   # what comes from afar grows in between, slowly at first, as if it came from
+AFAR = 25500                # much further away: that is what is not in sight before this distance
+SKY = 5000                  # so much earlier before the pilots: the DSP sorts by depth, and their sky is a mesh
+SKY_AT, STARS_MOST = 31000, 160         # that far away, cm; most stars in a picture
 NO_Z = -30000               # behind every camera
 ONE = 16384
-ROLL, TILT = 27, 70         # steps a swing to the side and back takes; how far, of 1024 a turn
+ROLL, TILT = 34, 60         # steps a swing to the side and back takes; how far, of 1024 a turn
+LIFT = 1250, 1600           # how little the ships bank into their turns
+WILD = True                 # the X-wing swings aside when it is shot at, and rocks come closer
 BOLT_LIFE, BOLT_STEP, BOLTS = 17, 1140, 4
 SALVO, PAUSE, PAUSE_MORE = 8, 15, 19    # steps between pairs of bolts, and rows of them
-STRAIGHT, TRAP = 29, 8      # steps it flies straight on into a trap; those of the interval
+STRAIGHT, TRAP = 22, 6      # steps it flies straight on into a trap; those of the interval
 RUN, RUN_MORE = 4, 2        # pairs of control points in a run between big rocks; any more
 SWERVE, SWERVE_MORE = 2300, 800         # how far to the sides those lie, cm
 NARROW, NARROW_MORE = 700, 480          # cm from the way to the rocks' surface there: at least; and 1/4 radius
 TRIES = 5                   # places tried for a rock at once, each further out
-BIG, BIG_MORE, LESS, LESS_MORE = 1200, 1000, 600, 500   # radii outside of a bend, and inside
+BIG, BIG_MORE, LESS, LESS_MORE = 4500, 2500, 1500, 900  # radii outside of a bend, and inside
+TRAP_MOST = 3000            # and where it does not run
 LEAD = 24                   # steps a trap is set ahead if it does not come from afar
 SPARE, SPARE_MORE = 32, 16  # steps ahead for rocks that pass from side to side; any more
 PATIENCE, PASSED = 133, 53  # steps a rock waits unseen; until the ships' way is free again
 SPIN, SPIN_RIM = 814, 312928        # most of a rock's turn in a step, and at the rim
 ASIDE = 75                  # cm a step: slower ones pass from side to side
+# Sounds: levels are 1.25 dB apart, four to twice the distance, three for the ships, which
+# are as loud as they get at 20 m; a rock at 7.  What reaches SILENT is off
+SOUND_NEAR, SOUND_ROCK, SOUND_ZING, SILENT = 44, 38, 33, 24
+SOUND_HULL = 4                  # what a cockpit takes off the other ship's engines
+SOUND_REACH, ZING_REACH = 3000, 1200    # cm to a rock's surface, to a bolt's way
+SOUND_BIG = 2000                        # radius of a big one
+SOUND_GAP = 4                           # steps from rock to rock
+DROID_NEAR, DROID_WAIT, DROID_MORE = 4, 110, 160        # level of the X-wing; steps between its droid's words
 MOTES, BOX = 34, (4096, 2048, 4096)
 M32 = 0xFFFFFFFF
 # The picture: columns, rows, columns and rows of the DSP's projection at distance 1,
@@ -54,25 +71,32 @@ def word(v):
 def spline():
     """Per part of a step between two control points: weights for the place (14 bits), 16 x the
     way in a step, and for the bank the bend."""
+    degree = POINTS - 1
+
+    def weight(x, times):
+        """The B-spline at x, 0..POINTS, or so many times its derivative"""
+        n = degree - times
+        return sum((-1) ** j * math.comb(POINTS, j) * (x - j) ** n for j in range(POINTS + 1) if x > j) / math.factorial(n)
     out = []
     for f in range(KNOT * FINE):
-        u = f / (KNOT * FINE)
-        p = [(1 - u) ** 3, 3 * u ** 3 - 6 * u ** 2 + 4, -3 * u ** 3 + 3 * u ** 2 + 3 * u + 1, u ** 3]
-        v = [-3 * (1 - u) ** 2, 9 * u ** 2 - 12 * u, -9 * u ** 2 + 6 * u + 3, 3 * u ** 2]
-        a = [6 * (1 - u), 18 * u - 12, 6 - 18 * u, 6 * u]
+        u = Fraction(f, KNOT * FINE)
+        p, v, a = ([float(weight(u + degree - i, k)) for i in range(POINTS)] for k in range(3))
         rows = []
-        for w, scale in ((p, ONE / 6), (v, ONE / 6 * 16 / KNOT), (a, ONE / 24)):
+        for w, scale in ((p, ONE * SWAY), (v, ONE * SWAY * 16 / KNOT), (a, ONE * SWAY / 4)):
             whole = [round(c * scale) for c in w]
-            whole[1] += round(sum(w) * scale) - sum(whole)      # they add up
+            whole[POINTS // 2 - 1] += round(sum(w) * scale) - sum(whole)    # they add up
             rows += whole
         out.append(rows)
     return out
 
 
-SPLINE = spline()
+def rolls():
+    """Never all the way round: a fighter that turns over looks as if it had been hit."""
+    return [round(math.sin(math.pi * k / (ROLL * FINE)) ** (3 if WILD else 2) * TILT) for k in range(ROLL * FINE)]
+
+
+SPLINE, ROLLS = spline(), rolls()
 SINE = [round(math.sin(k * math.pi / 512) * ONE) for k in range(1280)]
-# Never all the way round: a fighter that turns over looks as if it had been hit.
-ROLLS = [round(math.sin(math.pi * k / (ROLL * FINE)) ** 2 * TILT) for k in range(ROLL * FINE)]
 
 
 def turns(count=64, seed=4):
@@ -139,6 +163,11 @@ def q14(v):
     return v >> 14
 
 
+def weigh(w, what, c, j):
+    """Place, way or bend from a row of weights and the control points' coordinate j"""
+    return sum(w[what * POINTS + i] * c[i][j] for i in range(POINTS)) >> 14
+
+
 def dot(a, b):
     return q14(a[0] * b[0] + a[1] * b[1] + a[2] * b[2])
 
@@ -166,13 +195,16 @@ class Shot:
     along with; length: least and most further steps; depth: least and most further
     distance at which rocks pass; meshes: number of the set; lag: how far the TIE is
     behind in parts of a step: least and most further mean, and its swing about that;
-    run: 1 if it is one for the runs between big rocks."""
+    run: 1 if it is one for the runs between big rocks; pilot: 1 if the camera is the
+    X-wing's pilot, 2 the TIE's: their own ship is not drawn but part of the backdrop,
+    and glass says of each pixel if it is seen through a window (None: all are).  A
+    pilot's view turns with the ship; turn is only what the rocks are placed by."""
     TIE = 32767
 
-    def __init__(self, turn, lens, anchor, offset, jitter, drift, grip, length, depth, meshes, plate, lag, wait=0, run=0):
+    def __init__(self, turn, lens, anchor, offset, jitter, drift, grip, length, depth, meshes, plate, lag, wait=0, run=0, pilot=0):
         self.lens, self.anchor, self.offset, self.jitter, self.drift = lens, anchor, offset, jitter, drift
         self.grip, self.length, self.depth, self.meshes, self.plate, self.lag, self.wait = grip, length, depth, meshes, plate, lag, wait
-        self.run = run
+        self.run, self.pilot, self.glass = run, pilot, None
         turn = np.asarray(turn, float)
         self.turn = [[int(v) for v in row] for row in np.rint(turn * (ONE - 1)).astype(int)]
         scale = np.array([.48 * lens, LENS * lens / 1000, 1])       # to the DSP's projection
@@ -181,13 +213,143 @@ class Shot:
         self.wide, self.high = round(scale[0] * ONE), round(scale[1] * ONE)
 
 
+class Director:
+    """What there is to hear with a picture (TREX/ps1/chase_sound.s): the engines'
+    levels and sides, and events, each (group, number, level, side, voice or -1)."""
+    COUNTS = dict(LASER=6, XPASS=3, TPASS=3, DIVE=2, BIG=3, SMALL=3, ZING=5, DROID=7)
+
+    def __init__(self, chase):
+        self.chase, self.random = chase, chase.random ^ 0x5A5A5A5A
+        ms = 60 if PACE == 1 else 50            # steps till those are at their loudest
+        self.PASS_LEAD, self.ROCK_LEAD = 900 // ms, 480 // ms
+        self.fired, self.was, self.began = False, chase.now, -1
+        self.last = dict.fromkeys(self.COUNTS, 0)
+        self.passed = [True, True]
+        self.rock_at, self.dive_at, self.droid_at = 0, -1000, chase.now + DROID_WAIT
+        self.ahead = [0] * BOLTS
+
+    def rnd(self, n):
+        self.random = (self.random * 1664525 + 1013904223) & M32
+        return (self.random >> 16) * n >> 16
+
+    @staticmethod
+    def far(c):
+        """Distance of a place in the view, roughly: that has other scales than the world"""
+        a = [abs(c[0]) << 1, abs(c[1]) << (2 if PACE == 1 else 1), abs(c[2])]
+        return (max(a) + sum(a)) >> 1
+
+    @staticmethod
+    def level(d, near):
+        """Four per octave"""
+        d = max(d, 4)
+        e = d.bit_length() - 1
+        return min(max(4 * e + (d >> e - 2 & 3) - near, 0), SILENT)
+
+    @staticmethod
+    def side(c, d):
+        """0 left .. 4 right"""
+        x = abs(c[0]) << 1
+        k = 0 if x * 8 < d * 3 else 1 if x * 4 < d * 3 else 2
+        return 2 + k if c[0] > 0 else 2 - k
+
+    def event(self, group, level, side, voice=-1):
+        n = self.COUNTS[group]
+        if not n or level >= SILENT or len(self.events) == 4:
+            return
+        k = self.last[group] = (self.last[group] + 1 + (self.rnd(n - 1) if n > 1 else 0)) % n
+        self.events.append((group, k, level, side, voice))
+
+    def picture(self):
+        """After the steps for a picture"""
+        c = self.chase
+        self.events = []
+        shot = c.shots[c.shot]
+        steps, self.was = c.now - self.was, c.now
+        fresh, self.began = c.began != self.began, c.began
+        engines = []
+        for who, t in ((0, (c.now, 0)), (1, c.tail)):
+            if shot.pilot == who + 1:           # all around
+                engines.append((0, 2))
+                continue
+            at = c.ship(who, *t)[0]
+            if who:
+                at[1] += 40
+            s = c.seen(at, c.view)
+            if s:
+                d = self.far(s)
+                level = self.level(d, SOUND_NEAR)
+                level = level - (level >> 2) + (SOUND_HULL if shot.pilot else 0)
+                engines.append((min(level, SILENT), self.side(s, d)))
+            else:
+                engines.append((SILENT, 2))
+        # They tear past the camera that stands
+        if shot.anchor is None:
+            if fresh:
+                self.passed = [False, False]
+            for who, t in ((0, c.now), (1, c.tail[0])):
+                if not self.passed[who] and t >= c.began + shot.wait - self.PASS_LEAD:
+                    self.passed[who] = True
+                    self.event(("XPASS", "TPASS")[who], 0, 2, who)
+        level, side = engines[1]
+        if self.fired:
+            self.fired = False
+            self.event("LASER", level, side)
+        start = c.rolls[1][0]
+        if start != self.dive_at and start <= c.tail[0] < start + ROLL:
+            self.dive_at = start
+            self.event("DIVE", level, side)
+        # Rocks, so many steps before they are nearest
+        flow = [c.flow[0] << 1, c.flow[1] << (2 if PACE == 1 else 1), c.flow[2]]
+        pace = sum(v * v for v in flow)
+        if not fresh and pace and c.now >= self.rock_at:
+            for rock in c.rocks:
+                if not rock.life or rock.c is None:
+                    continue
+                p = [rock.c[0] << 1, rock.c[1] << (2 if PACE == 1 else 1), rock.c[2]]
+                if max(map(abs, p)) > 6000:
+                    continue
+                ahead = sum(v * w for v, w in zip(p, flow)) + self.ROCK_LEAD * pace
+                if not 0 <= ahead < steps * pace:
+                    continue
+                n = [v + self.ROCK_LEAD * w for v, w in zip(rock.c, c.flow)]
+                d = self.far(n)
+                if d - rock.r >= SOUND_REACH:
+                    continue
+                self.event("BIG" if rock.r >= SOUND_BIG else "SMALL", self.level(max(d - rock.r, 0), SOUND_ROCK), self.side(n, d))
+                self.rock_at = c.now + SOUND_GAP
+                break
+        # Bolts that go by
+        for k, b in enumerate(c.bolts):
+            s = c.seen(b["at"], c.view) if b else None
+            if s is None or fresh:
+                self.ahead[k] = 0
+                continue
+            sign = 1 if s[2] >= 0 else -1
+            if self.ahead[k] == -sign and b["age"] > 2:         # its own shot is loud enough
+                d = self.far([s[0], s[1], 0])
+                if d < ZING_REACH:
+                    self.event("ZING", self.level(d, SOUND_ZING), self.side(s, d))
+            self.ahead[k] = sign
+        # The droid behind the pilot has its say
+        if engines[0][0] < DROID_NEAR and c.now >= self.droid_at and shot.anchor is not None:
+            self.droid_at = c.now + DROID_WAIT + self.rnd(DROID_MORE)
+            self.event("DROID", 2, engines[0][1])
+        return dict(engines=engines, fresh=fresh, pilot=shot.pilot, events=self.events)
+
+
 WIDE, HIGH = round(128 / 400 * ONE), round(68 / 1000 * ONE)     # half the picture at distance 1
 
 
 def hires():
     """The same view at 640 x 256, interlaced: a pixel is .923 rows wide."""
-    global WIDTH, HEIGHT, ACROSS, LENS, PACE, HIGH
+    global WIDTH, HEIGHT, ACROSS, LENS, PACE, HIGH, BIG, BIG_MORE, LESS, LESS_MORE
+    global TRAP_MOST, POINTS, SWAY, LIFT, GROWN, KNOT, AHEAD, ROLL, TILT, WILD, STRAIGHT, TRAP, SPLINE, ROLLS
     WIDTH, HEIGHT, ACROSS, LENS, PACE = 640, 256, 1000, 443, 2
+    # The flight as it was: larger rocks and faster turns are not measured there
+    BIG, BIG_MORE, LESS, LESS_MORE, TRAP_MOST = 1200, 1000, 600, 500, 1500
+    KNOT, AHEAD, ROLL, TILT, WILD, STRAIGHT, TRAP = 21, 10, 27, 70, False, 29, 8
+    POINTS, SWAY, LIFT, GROWN = 4, 1, (926, 1183), 23500
+    SPLINE, ROLLS = spline(), rolls()
     HIGH = round(128 / 1000 * ONE)
 
 
@@ -205,14 +367,16 @@ class Cast:
 
 
 class Chase:
-    def __init__(self, shots, casts, kinds, sun, motes, seed=1, late=0):
-        self.shots, self.casts, self.kinds, self.motes = shots, casts, kinds, motes
+    def __init__(self, shots, casts, kinds, sun, motes, seed=1, late=0, stars=()):
+        """stars: for the pilots' sky, that turns: groups with a middle, how far that may be
+        from straight ahead (as a cosine) and its stars, directions (14 bits) and colours"""
+        self.shots, self.casts, self.kinds, self.motes, self.stars = shots, casts, kinds, motes, stars
         self.sun = [round(v * (ONE - 1)) for v in sun]
         self.random = seed & M32
-        self.way = [(0, 0)] * 16            # control points, and the same with the bends cut
-        self.soft = [(0, 0)] * 16
-        self.traps = [None] * 16            # a rock where it would have flown on: x, y, z, radius, is it there
-        self.runs = [False] * 16            # control points of a run
+        self.way = [(0, 0)] * RING            # control points, and the same with the bends cut
+        self.soft = [(0, 0)] * RING
+        self.traps = [None] * RING           # a rock where it would have flown on: x, y, z, radius, is it there
+        self.runs = [False] * RING           # control points of a run
         self.aim, self.toward = (0, 0), 0
         self.figure, self.figure_left, self.side, self.phase = 0, 0, 1, 0
         self.rolls = [[-1000, 1], [-1000, 1]]
@@ -226,6 +390,8 @@ class Chase:
         for _ in range(AHEAD + 3):
             self.extend()
         self.stats = dict(tries=0, made=0, traps=0, trap_made=0)
+        self.sound = Director(self)
+        self.lit, self.lit_shot, self.lights = 0, -1, [None, None]
 
     def rnd(self, n):
         """0..n-1"""
@@ -266,7 +432,7 @@ class Chase:
             x, y = self.aim
         else:                               # a breath
             x, y = self.around(700), self.around(400)
-        k = n & 15
+        k = n & RING - 1
         self.last = n
         self.way[k] = x, y
         self.runs[k] = self.figure == 5
@@ -275,50 +441,57 @@ class Chase:
         if self.rnd(5) == 0:                # somebody swings on the way there
             who = self.rnd(3) >> 1
             if self.now > self.rolls[who][0] + ROLL + 3 * KNOT:
-                self.rolls[who] = [(n - 6) * KNOT, self.side]
-        # Had it flown on straight, up to a place in interval n - 3
-        t = (n - 3) * KNOT + TRAP - STRAIGHT
+                self.swing_to(who, (n - 6) * KNOT, self.side)
+        # Had it flown on straight, up to a place in the last interval that is known
+        t = (n - POINTS + 1) * KNOT + TRAP - STRAIGHT
         assert t % KNOT == 0
         self.traps[k] = None
         if n >= 6:
             c = self.around_of(t, self.way)
             w = SPLINE[0]
-            ext = [q14(sum(w[i] * c[i][j] for i in range(4))) + ((sum(w[4 + i] * c[i][j] for i in range(4)) >> 14) * STRAIGHT >> 4) for j in (0, 1)]
+            ext = [weigh(w, 0, c, j) + (weigh(w, 1, c, j) * STRAIGHT >> 4) for j in (0, 1)]
             t += STRAIGHT
             p = self.place(t, self.way)
             dx, dy = ext[0] - p[0], ext[1] - p[1]
             away = math.isqrt(dx * dx + dy * dy)
-            if self.runs[n - 2 & 15] and away >= 64:
+            if self.runs[n - POINTS // 2 & RING - 1] and away >= 64:
                 # In a run it skims them: a big one outside of the bend, a smaller one inside
                 w = SPLINE[t % KNOT * FINE]
                 c = self.around_of(t, self.way)
-                vx, vy = (sum(w[4 + i] * c[i][j] for i in range(4)) >> 18 for j in (0, 1))
+                vx, vy = (weigh(w, 1, c, j) >> 4 for j in (0, 1))
                 r = LESS + self.rnd(LESS_MORE) if n & 1 else BIG + self.rnd(BIG_MORE)
                 clear = (r + max(NARROW, (r >> 2) + NARROW_MORE)) * math.isqrt(vx * vx + vy * vy + STEP * STEP) // STEP
                 if n & 1:
                     clear = -clear
                 self.traps[k] = [p[0] + quotient(dx * clear, away), p[1] + quotient(dy * clear, away), s32(t * STEP), r, False]
             else:
-                r = min((away - 830) * 7 >> 3, 1500)
+                r = min((away - 830) * 7 >> 3, TRAP_MOST)
                 if r > 260:
                     self.traps[k] = [ext[0], ext[1], s32(t * STEP), r, False]
 
+    def swing_to(self, who, start, way):
+        """A ship swings aside from step start: out of the bank it will be in, or it might turn over"""
+        self.rolls[who] = [-1000, 1]
+        if WILD and start >= 0:
+            way = 1 if self.ship(who, start + ROLL // 2)[1][0][1] < 0 else -1
+        self.rolls[who] = [start, way]
+
     def run(self, t):
         """Is step t in a run?"""
-        return self.runs[t // KNOT + 1 & 15]
+        return self.runs[t // KNOT + POINTS // 2 - 1 & RING - 1]
 
     def busy(self):
         """Are the larger rocks needed for a run?"""
-        return self.run(self.now + self.lead) or self.run((self.last - 1) * KNOT)
+        return self.run(self.now + self.lead) or self.runs[self.last & RING - 1]
 
     def around_of(self, t, way):
         k = t // KNOT
-        return [way[(k + i) & 15] for i in range(4)]
+        return [way[(k + i) & RING - 1] for i in range(POINTS)]
 
     def place(self, t, way, f=0):
         """x and y at step t and f parts"""
         w, c = SPLINE[t % KNOT * FINE + f], self.around_of(t, way)
-        return tuple(q14(w[0] * c[0][j] + w[1] * c[1][j] + w[2] * c[2][j] + w[3] * c[3][j]) for j in (0, 1))
+        return tuple(weigh(w, 0, c, j) for j in (0, 1))
 
     def path(self, t, f=0):
         """The camera's way"""
@@ -336,11 +509,11 @@ class Chase:
     def ship(self, who, t, f=0):
         """Place and axes (left, up, nose) of a ship: it banks into its turns."""
         w, c = SPLINE[t % KNOT * FINE + f], self.around_of(t, self.way)
-        at = [q14(sum(w[i] * c[i][j] for i in range(4))) for j in (0, 1)] + [s32(t * STEP + f * (STEP // FINE))]
-        vx, vy = (sum(w[4 + i] * c[i][j] for i in range(4)) >> 14 for j in (0, 1))
-        ax, ay = (sum(w[8 + i] * c[i][j] for i in range(4)) >> 14 for j in (0, 1))
+        at = [weigh(w, 0, c, j) for j in (0, 1)] + [s32(t * STEP + f * (STEP // FINE))]
+        vx, vy = (weigh(w, 1, c, j) for j in (0, 1))
+        ax, ay = (weigh(w, 2, c, j) for j in (0, 1))
         nose = unit(vx, vy, 16 * STEP)
-        b = (926, 1183)[who] + max(ay, -573)
+        b = LIFT[who] + max(ay, -573)
         left = unit(b * nose[2], -ax * nose[2], ax * nose[1] - b * nose[0])
         up = cross(nose, left)
         start, way = self.rolls[who]
@@ -403,6 +576,7 @@ class Chase:
     def look(self):
         """Where the camera is"""
         shot = self.shots[self.shot]
+        self.view = shot.view
         self.trail()
         if shot.anchor is None:
             self.eye = list(self.stand)
@@ -412,13 +586,16 @@ class Chase:
         age = self.now - self.began
         d = [o + (v * age >> 4) for o, v in zip(self.offset, self.drift)]
         self.eye = [x + d[0], y + d[1], s32(self.seat * STEP + f * (STEP // FINE) + d[2])]
+        if shot.pilot:
+            _, (left, up, nose) = self.ship(shot.pilot - 1, self.seat, f)
+            self.view = [[-(v * shot.wide >> 14) for v in left], [-(v * shot.high >> 14) for v in up], nose]
 
-    def seen(self, at):
+    def seen(self, at, view=None):
         """A place in the view, the DSP's scale; None if too far for 16 bits"""
         d = [s32(p - e) for p, e in zip(at, self.eye)]
         if max(abs(v) for v in d) > 32000:
             return None
-        return [sum(v * w for v, w in zip(row, d)) >> 14 for row in self.shots[self.shot].view]
+        return [sum(v * w for v, w in zip(row, d)) >> 14 for row in view or self.shots[self.shot].view]
 
     def on_screen(self, c, r, z, more=0):
         """Is any of a ball in the picture, if it were at distance z?"""
@@ -426,7 +603,8 @@ class Chase:
         return abs(c[0]) - (r * shot.wide >> 14) - more < (z * WIDE >> 14) and abs(c[1]) - (r * shot.high >> 14) - more < (z * HIGH >> 14)
 
     def visible(self, c, r):
-        return c is not None and c[2] > -r and c[2] < FAR and self.on_screen(c, r, max(c[2], 1))
+        """Is it in the picture, or could a pilot turn so that it is?"""
+        return c is not None and c[2] > -r and c[2] < FAR and (self.shots[self.shot].pilot or self.on_screen(c, r, max(c[2], 1)))
 
     # ---- Rocks --------------------------------------------------------------------
     def offer(self, rock, anywhere=False):
@@ -435,6 +613,8 @@ class Chase:
         self.stats["tries"] += 1
         r = kind["size"][0] + self.rnd(kind["size"][1])
         z = shot.depth[0] + self.rnd(shot.depth[1])
+        if WILD:                            # that is its surface: so there is room for large ones
+            z += r
         flow = self.flow[2]                 # steps until it is there, from out of sight
         ahead = SPARE if abs(flow) < ASIDE else quotient(FAR - z, -flow) if flow < 0 else quotient(z + r, flow)
         ahead = self.rnd(ahead + 1) if anywhere else ahead + 1 + self.rnd(SPARE_MORE)
@@ -462,7 +642,7 @@ class Chase:
                 return
             if 0 < s < 2560:
                 # the camera will have gone sideways as well
-                x, y = self.path(min(self.seat + (s >> 4), (self.last - 3) * KNOT))
+                x, y = self.path(min(self.seat + (s >> 4), (self.last - POINTS + 1) * KNOT))
                 x, y, view = x - self.here[0], y - self.here[1], self.shots[self.shot].view
                 there = [c[i] + (flow[i] * s >> 4) - ((view[i][0] * x + view[i][1] * y) >> 14) for i in (0, 1)]
                 if self.on_screen(there, r, limit, 150):
@@ -472,12 +652,12 @@ class Chase:
         t = self.now + quotient(s32(at[2] - s32(self.now * STEP)), STEP)
         if trap:
             pass
-        elif self.now - PASSED < t < (self.last - 3) * KNOT:
+        elif self.now - PASSED < t < (self.last - POINTS + 1) * KNOT:
             p = self.place(t, self.way)
             dx, dy, gap = at[0] - p[0], at[1] - p[1], r + (r >> 3) + 800
             if dx * dx + dy * dy < gap * gap:
                 return
-        elif t >= (self.last - 3) * KNOT:
+        elif t >= (self.last - POINTS + 1) * KNOT:
             return
         for other in self.rocks:
             if other.life and max(abs(s32(a - b)) for a, b in zip(at, other.at)) < r + other.r:
@@ -490,8 +670,8 @@ class Chase:
         k, first = self.rnd(64), self.rnd(3)
         a = [TURNS[k][3 * c:3 * c + 3] for c in range(3)]
         rock.first = first                  # the column that stays: the axis
-        view = self.shots[self.shot].view
-        rock.axes = [[dot(row, col) for row in view] for col in a]
+        shot = self.shots[self.shot]
+        rock.axes = a if shot.pilot else [[dot(row, col) for row in shot.view] for col in a]
         rock.sun = [dot(self.sun, col) for col in a]
         rock.c = c
         self.stats["made"] += 1
@@ -513,6 +693,8 @@ class Chase:
                 rock.angle = (rock.angle + rock.rate) & 65535
                 rock.c = self.seen(rock.at)
                 if self.visible(rock.c, rock.r):
+                    if not rock.shown:
+                        rock.grows = not WILD or rock.c[2] > AFAR - (SKY if self.shots[self.shot].pilot else 0)
                     rock.shown = True
                 elif rock.shown:
                     rock.life = 0
@@ -529,7 +711,7 @@ class Chase:
 
     def spring(self, t, anywhere):
         """What stands where the X-wing would fly at step t without the next turn"""
-        k = (t - TRAP) // KNOT + 3 & 15
+        k = (t - TRAP) // KNOT + POINTS - 1 & RING - 1
         trap = self.traps[k]
         if trap is None or trap[4]:
             return
@@ -564,8 +746,12 @@ class Chase:
             return
         at, axes = self.ship(1, *self.tail)
         if not self.second:                 # two barrels, one after the other
+            self.sound.fired = True
             a = self.rnd(1024)
             self.miss = [SINE[a + 256] * 270 >> 14, SINE[a] * 270 >> 14]
+            # The X-wing swings out of their way, but not each time: somebody sits in there
+            if WILD and self.now > self.rolls[0][0] + ROLL + 3 * KNOT:
+                self.swing_to(0, self.now, 1)
         gun = [(-35, 35)[self.second], -90, 280]
         at = [s32(p + ((axes[0][i] * gun[0] + axes[1][i] * gun[1] + axes[2][i] * gun[2]) >> 14) + (0, 40, 0)[i]) for i, p in enumerate(at)]
         # They need 3/8 of the way between the ships; the X-wing has turned a little by then.
@@ -597,37 +783,52 @@ class Chase:
         return [move[2], c[0][2], c[1][2], c[2][2], move[0], c[2][0], c[0][0], c[1][0], move[1], c[0][1], c[1][1], c[2][1]]
 
     def body(self, at, axes):
-        c = self.seen(at)
+        c = self.seen(at, self.view)
         if c is None:
             return self.HIDDEN
-        view = self.shots[self.shot].view
-        return self.matrix(c, [[dot(row, axis) for row in view] for axis in axes])
+        return self.matrix(c, [[dot(row, axis) for row in self.view] for axis in axes])
 
     def picture(self):
         """Matrices, light levels (a list per object) and dust of this step."""
         shot = self.shots[self.shot]
         cast = self.casts[shot.meshes]
         matrices, levels = [], []
+        fresh, self.lit_shot = self.lit_shot != self.began, self.began
+        self.lit = 1 - self.lit         # the ships' light is new in turn
         for who, t in ((0, (self.now, 0)), (1, self.tail)):
             at, axes = self.ship(who, *t)
             if who:
                 at[1] += 40
+            if shot.pilot == who + 1:
+                matrices.append(self.HIDDEN)
+                levels.append(None)
+                continue
             matrices.append(self.body(at, axes))
+            if not fresh and who != self.lit:
+                levels.append(self.lights[who])
+                continue
             sun = [dot(self.sun, axis) for axis in axes]
             row = []
             for n, count in cast.normals[who]:
                 row += [LEVEL[((n[0] * sun[0] + n[1] * sun[1] + n[2] * sun[2]) >> 21) + 128]] * count
             levels.append(row)
+            self.lights[who] = row
         for rock in self.rocks:
             kind = self.kinds[rock.kind]
             if not rock.life or rock.c is None or rock.c[2] >= FAR or not rock.shown:
                 matrices.append(self.HIDDEN)
                 levels.append(None)
                 continue
-            factor = rock.factor
-            if rock.c[2] > GROWN:
-                g = quotient((FAR - rock.c[2]) << 14, FAR - GROWN)
-                factor = q14(factor * q14(g * (2 * ONE - g)))
+            factor, c, far = rock.factor, rock.c, 0
+            if shot.pilot:              # it is as far as in the other shots, but the sky is nearer
+                c, far = self.seen(rock.at, self.view), SKY
+                if c is None or c[2] >= FAR - far or c[2] <= -rock.r or not self.on_screen(c, rock.r, max(c[2], 1)):
+                    matrices.append(self.HIDDEN)
+                    levels.append(None)
+                    continue
+            if rock.grows and c[2] > GROWN - far:
+                g = quotient((FAR - far - c[2]) << 14, FAR - GROWN)
+                factor = q14(factor * (q14(q14(g * g) * (3 * ONE - 2 * g)) if WILD else q14(g * (2 * ONE - g))))
             a = rock.angle >> 6
             si, co = SINE[a], SINE[a + 256]
             i, j = [(1, 2), (2, 0), (0, 1)][rock.first]
@@ -637,18 +838,39 @@ class Chase:
             col[j] = [q14(q * co - p * si) for p, q in zip(rock.axes[i], rock.axes[j])]
             sun[i] = q14(rock.sun[i] * co + rock.sun[j] * si)
             sun[j] = q14(rock.sun[j] * co - rock.sun[i] * si)
-            matrices.append(self.matrix(rock.c, col, factor))
+            if shot.pilot:
+                col = [[dot(row, axis) for row in self.view] for axis in col]
+            matrices.append(self.matrix(c, col, factor))
             levels.append(kind["levels"][cell_of(*sun)])
         for b in self.bolts:
             matrices.append(self.body(b["at"], b["axes"]) if b else self.HIDDEN)
         matrices.append(matrices[0])
-        return dict(shot=self.shot, matrices=matrices, levels=levels, dust=self.dust())
+        if any(s.pilot for s in self.shots):        # what stands in the sky, around the camera
+            matrices.append(self.matrix([0, 0, 0], [[row[k] << 2 for row in self.view] for k in range(3)]) if shot.pilot else self.HIDDEN)
+        return dict(shot=self.shot, matrices=matrices, levels=levels, dust=self.dust(), stars=self.starry() if shot.pilot else [])
+
+    def starry(self):
+        """The stars a pilot sees: place in the picture and colour"""
+        out, glass = [], self.shots[self.shot].glass
+        for middle, limit, members in self.stars:
+            if dot(self.view[2], middle) < limit:
+                continue
+            for *at, colour in members:
+                x, y, z = (dot(row, at) for row in self.view)
+                if z < ONE // 2:
+                    continue
+                row = (y * 1000 + z * (HEIGHT // 2)) // z
+                column = (x * ACROSS + z * (WIDTH // 2)) // z
+                if 0 <= column < WIDTH and 0 <= row < HEIGHT and glass[row * WIDTH + column]:
+                    out.append((row * WIDTH + column, colour))
+        assert len(out) <= STARS_MOST
+        return out
 
     def dust(self):
         """Streaks from where grains were half a step ago: place in the picture
         and shade."""
-        out, view, flow = [], self.shots[self.shot].view, self.flow
-        half = [v >> 1 for v in flow]
+        out, view = [], self.view
+        half = [v >> 1 for v in ([0, 0, -STEP] if self.shots[self.shot].pilot else self.flow)]
         for m in self.motes:
             p = [((m[i] - self.eye[i]) & (BOX[i] - 1)) - BOX[i] // 2 for i in range(3)]
             a = [sum(v * w for v, w in zip(row, p)) >> 14 for row in view]
@@ -667,4 +889,5 @@ class Chase:
                     place = (y >> 7) * WIDTH + (x >> 7)
                     out += [(place, shade)] if WIDTH == 256 else [(place & ~1, shade), (place | 1, shade)]
                 x, y = x + dx, y + dy
-        return out
+        glass = self.shots[self.shot].glass
+        return out if glass is None else [(place, shade) for place, shade in out if glass[place]]

@@ -25,6 +25,12 @@
 ;
 ; The program owns the whole DSP: Dsp_ExecBoot loads P:$0-$1FF, everything
 ; else arrives through commands 1 and 2 (P:$200 up is the same RAM as Y).
+;
+; Films with cockpits (WINDOW): the host puts a picture's worth of the mask at
+; Y:window, 1 = to be seen through the window, whenever another window is due.
+; Every picture begins with that mask, so nothing of what the cockpit hides is
+; ever drawn or sent.
+;
 ; X:$3EA9-$3F40 is also P:$7EA9-$7F40, where TOS keeps the loader it needs for
 ; the next DSP program.  ps1_demo.s reads it out before the first pose and puts
 ; it back at the end.
@@ -69,6 +75,8 @@ WIDE		equ	SCREEN_W/512		; 1: columns do not fit a byte
 BIG		equ	WIDE*SCENE		; 1: nor do rows, and there are no banks
 HIRES		equ	WIDE-BIG		; 1: the T-Rex with 640 columns
 STEPS		equ	HIRES+SCENE		; 1: long runs go out as start and steps
+WINDOW		equ	@DEF(WINDOWS)		; 1: a film with cockpits, whose host says which
+						; pixels are free at the start of a picture
 MASKW		equ	$11f9-$800		; words of its mask, and one behind it
 HIGH		equ	$4000			; X memory as program memory
 	IF	SCENE
@@ -204,6 +212,8 @@ ytri		equ	$11fa
 ytri		equ	mask+SCREEN_H0*COLS	; 3 words per triangle, see make_ps1_demo.py
 	ENDIF
 ynorm		equ	ytri+N_TRI*3	; 3 signed bytes in one word
+window		equ	ynorm		; WINDOW: what the mask begins with (scenes
+					; have no normals)
 
 WAITTX	macro
 	jclr	#m_tde,x:<<m_sr,*
@@ -1496,6 +1506,14 @@ build
 	jsr	>outline
 	jsr	<slice_open
 	ELSE
+	IF	WINDOW			; but for the cockpit
+	move	#>window,r0
+	move	#>mask,r2
+	do	#SCREEN_H*COLS,build_window
+	move	y:(r0)+,x0
+	move	x0,y:(r2)+
+build_window
+	ELSE
 	move	#>mask,r2
 	move	#>$ffffff,x0
 	IF	WIDE
@@ -1510,6 +1528,7 @@ build
 	move	#>$ffff00,x0
 	rep	#SCREEN_H
 	move	x0,y:(r2)+n2
+	ENDIF
 	ENDIF
 	move	#>xbands,r0
 	move	#>$7fffff,x0
@@ -3351,6 +3370,11 @@ slices_end
 	move	#>xnode,r1
 	move	#COLS,n0
 	move	#3*COLS,n2
+	IF	WINDOW
+	move	#>window,r5
+	move	n0,n6
+	move	n2,n5
+	ENDIF
 	move	#>$7f7f7f,y1
 	do	#SCREEN_H/4,cells_end
 	clr	b
@@ -3372,6 +3396,9 @@ cells_most
 	nop
 cells_right
 	move	b1,x:(r1)+
+	IF	WINDOW
+	move	(r5)+n5
+	ENDIF
 	move	(r2)+n2
 cells_end
 	ENDIF
@@ -3409,12 +3436,30 @@ build_sent
 cells_word
 	move	r2,r0
 	move	(r2)+
+	IF	WINDOW			; drawn: not free any more, but it was
+	move	r5,r6
+	move	(r5)+
+	move	y:(r0)+n0,a
+	move	y:(r6)+n6,x0
+	eor	x0,a	y:(r0)+n0,y0
+	move	y:(r6)+n6,x0
+	tfr	y0,a	a1,x1
+	eor	x0,a	y:(r0)+n0,y0
+	or	x1,a	y:(r6)+n6,x0
+	tfr	y0,a	a1,x1
+	eor	x0,a	y:(r0)+n0,y0
+	or	x1,a	y:(r6)+n6,x0
+	tfr	y0,a	a1,x1
+	eor	x0,a
+	or	x1,a
+	ELSE
 	move	y:(r0)+n0,a
 	move	y:(r0)+n0,x0
 	and	x0,a	y:(r0)+n0,x0
 	and	x0,a	y:(r0)+n0,x0
 	and	x0,a
 	not	a			; 1 = drawn
+	ENDIF
 	move	a1,x0
 	and	y1,a
 	add	y1,a			; a byte's upper bit: any of the lower ones

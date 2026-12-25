@@ -20,6 +20,8 @@
 ;                  SCENE         a scene of tools/make_scene_demo.py instead of the
 ;                                T-Rex: ready poses in a loop, a fixed camera, a
 ;                                backdrop with shadows, no music (section 1.6)
+;                  SILENT        a scene with sounds, sound.bin, without them
+;                  SOUND_TRACE   they are logged: SOUND.RES at the end (sound.s)
 ;                  LIVE_SEED=n   a live scene's first random number, for tests;
 ;                  LIVE_LATE=n   and a start n x 336 steps later (frost.s: 192)
 ; =============================================================================
@@ -28,6 +30,11 @@
 	include	"src/xbios.s"
 	ifd	SCENE
 	include	"scene.i"			; sizes, too
+	ifd	SOUNDS
+	ifnd	SILENT
+SOUND		equ	1
+	endc
+	endc
 	include	"scene_dsp.i"
 	else
 	include	"ps1_data.i"
@@ -96,7 +103,13 @@ TOS_LOADER_WORDS equ	$7f41-$7ea9
 HOST		equ	$ffffa202		; status; data long at HOST+2
 HOST_DATA	equ	2
 HZ200		equ	$4ba
+	if	LIVE
+DELAY_MAX	equ	5*STEP_TIME/2		; the pages hold three steps at most: with
+						; more every third picture waits so long
+						; that the next step is late, and stays so
+	else
 DELAY_MAX	equ	60*256			; 300 ms, in 1/256 ticks as due
+	endc
 DELAY_SPARE	equ	2*256			; time to spare that is kept
 DELAY_PICTURES	equ	16			; looked at before the delay shrinks
 
@@ -145,6 +158,44 @@ STAMP	macro				; PS1_BENCH: time since the last one
 	moveq	#\1*4,d0
 	bsr	bench_stamp
 	endc
+	endm
+
+; The sound DMA's playback, for the music and the scenes' sound.  Only its half
+; of the registers is touched, and it only while the record channel is not
+; looked at.
+PLAY	macro				; \2 bytes at \1, over and over; uses d0-d1
+	move.b	$ffff8901.w,d0
+	andi.b	#$70,d0				; the playback registers, stopped
+	move.b	d0,$ffff8901.w
+	move.l	#\1,d1
+	swap	d1
+	move.b	d1,$ffff8903.w
+	swap	d1
+	move.w	d1,-(sp)
+	move.b	(sp)+,$ffff8905.w
+	move.b	d1,$ffff8907.w
+	add.l	#\2,d1
+	swap	d1
+	move.b	d1,$ffff890f.w
+	swap	d1
+	move.w	d1,-(sp)
+	move.b	(sp)+,$ffff8911.w
+	move.b	d1,$ffff8913.w
+	ori.b	#3,d0				; play, repeat
+	move.b	d0,$ffff8901.w
+	endm
+PLAYED	macro				; d0 = address it is at; uses d1
+	move.b	$ffff8901.w,d0
+	bclr	#7,d0				; look at the playback address
+	move.b	d0,$ffff8901.w
+.again\@	move.b	$ffff890b.w,d1
+	moveq	#0,d0
+	move.b	$ffff8909.w,d0
+	swap	d0
+	move.b	$ffff890b.w,d0
+	cmp.b	d0,d1
+	bne.s	.again\@
+	lsl.w	#8,d0
 	endm
 
 	text
@@ -595,6 +646,9 @@ prepare_now				; waits for the next step's time
 .wait
 	if	SPARES
 	bsr	spare_paint
+	endc
+	ifd	SOUND
+	bsr	sound_idle
 	endc
 	bsr	step_is_due
 	bmi.s	.wait
@@ -1219,11 +1273,23 @@ show_page
 	if	SPARES
 	bra.s	.look
 .time	bsr	spare_paint
+	ifd	SOUND
+	bsr	sound_idle
+	endc
 .look	tst.b	flip_waits			; the picture before is still waiting
 	bne.s	.time
 	else
+	ifd	SOUND
+	bra.s	.look
+.time	bsr	sound_idle
+.look
+	endc
 	tst.b	flip_waits			; the picture before is still waiting
+	ifd	SOUND
+	bne.s	.time
+	else
 	bne.s	show_page
+	endc
 	endc
 .blank	move.l	$466.w,d1			; and the page drawn next must be off
 	cmp.l	last_blank,d1			; the screen: one blank after that
@@ -1812,25 +1878,7 @@ music_start				; with the first picture
 	tst.b	music_running
 	bne.s	.no
 	st	music_running
-	move.b	$ffff8901.w,d0
-	andi.b	#$70,d0				; the playback registers, stopped
-	move.b	d0,$ffff8901.w
-	move.l	#music_ring,d1
-	swap	d1
-	move.b	d1,$ffff8903.w
-	swap	d1
-	move.w	d1,-(sp)
-	move.b	(sp)+,$ffff8905.w
-	move.b	d1,$ffff8907.w
-	add.l	#MUSIC_RING,d1
-	swap	d1
-	move.b	d1,$ffff890f.w
-	swap	d1
-	move.w	d1,-(sp)
-	move.b	(sp)+,$ffff8911.w
-	move.b	d1,$ffff8913.w
-	ori.b	#3,d0				; play, repeat
-	move.b	d0,$ffff8901.w
+	PLAY	music_ring,MUSIC_RING
 .no	rts
 
 music_close
@@ -1848,17 +1896,7 @@ music_close
 music_where
 	tst.b	music_running
 	beq.s	.off
-	move.b	$ffff8901.w,d0
-	bclr	#7,d0				; look at the playback address
-	move.b	d0,$ffff8901.w
-.again	move.b	$ffff890b.w,d1
-	moveq	#0,d0
-	move.b	$ffff8909.w,d0
-	swap	d0
-	move.b	$ffff890b.w,d0
-	cmp.b	d0,d1
-	bne.s	.again
-	lsl.w	#8,d0
+	PLAYED
 	sub.l	#music_ring,d0
 	rts
 .off	moveq	#-1,d0

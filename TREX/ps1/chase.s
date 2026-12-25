@@ -27,7 +27,15 @@ S_SWING		equ	82
 S_WAIT		equ	84
 S_PLATE		equ	86			; the backdrop, offset in data
 S_RUN		equ	90			; for the runs between big rocks
+	ifd	LV_WINDOWS
+S_PILOT		equ	92			; the camera is the X-wing's pilot: 1, the
+						; TIE's: 2; else 0
+S_WINDOW	equ	94			; what the DSP's mask begins with, in data
+S_GLASS		equ	98			; a bit per pixel, 1 = window; 0: no cockpit
+S_SIZE		equ	102
+	else
 S_SIZE		equ	92
+	endc
 WITH_TIE	equ	32767
 ; Sets of meshes in LV_CASTS
 C_ROOMS		equ	0			; objects for the three kinds of rocks
@@ -46,6 +54,7 @@ K_SIZE		equ	12
 RK_KIND		equ	0
 RK_LIFE		equ	2			; steps it may wait unseen, 0 = none
 RK_SHOWN	equ	4			; it has been in the picture
+RK_GROWS	equ	5			; and came from far away
 RK_SEEN		equ	6			; RK_C is valid
 RK_R		equ	8			; radius
 RK_FACTOR	equ	10
@@ -80,11 +89,25 @@ MOTE_DOTS	equ	8
 MOTE_BYTES	equ	4
 	endc
 L_LEVEL		equ	L_FRONT+4+LV_MOTES*MOTE_DOTS*MOTE_BYTES
-L_SIZE		equ	L_LEVEL+(TRIANGLES+3)/4*4
+	ifd	SOUND
+L_SOUND		equ	L_LEVEL+(TRIANGLES+3)/4*4
+L_WINDOW	equ	L_SOUND+SR_SIZE
+	else
+L_WINDOW	equ	L_LEVEL+(TRIANGLES+3)/4*4
+	endc
+	ifd	LV_WINDOWS
+L_BEHIND	equ	L_WINDOW+4		; a pilot's stars
+L_SIZE		equ	L_BEHIND+4+LV_STARS_MOST*4
+	else
+L_SIZE		equ	L_WINDOW
+	endc
 
 	include	"live_macros.s"
 
-WEIGH	macro					; \3 = four weights at \1(a1) times the
+; A step's weights: LV_POINTS (4 or 6) each for the place, the way and the bend
+W_WAY		equ	LV_POINTS*2
+W_BEND		equ	LV_POINTS*4
+WEIGH	macro					; \3 = the weights at \1(a1) times the
 	move.w	\1(a1),\3			; control points' coordinate \2
 	muls.w	\2(a0),\3
 	move.w	\1+2(a1),d5
@@ -96,6 +119,14 @@ WEIGH	macro					; \3 = four weights at \1(a1) times the
 	move.w	\1+6(a1),d5
 	muls.w	\2+12(a0),d5
 	add.l	d5,\3
+	if	LV_POINTS=6
+	move.w	\1+8(a1),d5
+	muls.w	\2+16(a0),d5
+	add.l	d5,\3
+	move.w	\1+10(a1),d5
+	muls.w	\2+20(a0),d5
+	add.l	d5,\3
+	endc
 	Q14	\3
 	ext.l	\3
 	endm
@@ -148,6 +179,8 @@ engine_start
 	move.l	#(16*LIVE_LATE+5)*LV_KNOT,live_fire_at
 	move.l	#-1000,live_rolls
 	move.l	#-1000,live_rolls+8
+	moveq	#-1,d0
+	move.l	d0,live_lit+(RECORDS-1)*4
 	lea	live_bolts,a0
 	moveq	#LV_BOLTS-1,d7
 .bolt	move.w	#-1,B_AGE(a0)
@@ -158,9 +191,41 @@ engine_start
 	bsr	live_extend
 	move.w	(sp)+,d7
 	dbra	d7,.way
+	ifd	SOUND
+	bsr	live_sound_start
+	endc
 	rts
 
 	include	"live.s"
+	ifd	SOUND
+	include	"chase_sound.s"
+	endc
+
+	if	LV_WILD
+; The ship of (a0) in live_rolls swings aside from step d1: way d2, but if that is
+; known out of the bank it will be in, or it might turn over.  Uses d0-d7/a0-a3.
+live_aside
+	move.l	a0,-(sp)
+	move.l	#-1000,(a0)
+	move.l	d1,-(sp)
+	bmi.s	.known
+	move.l	a0,d7
+	sub.l	#live_rolls,d7
+	lsr.w	#3,d7
+	move.l	d1,d0
+	addi.l	#LV_ROLL/2,d0
+	lea	live_body,a2
+	bsr	live_ship
+	moveq	#1,d2
+	tst.w	12+2(a2)			; its left side is down?
+	bmi.s	.known
+	moveq	#-1,d2
+.known	move.l	(sp)+,d1
+	move.l	(sp)+,a0
+	move.l	d1,(a0)
+	move.w	d2,4(a0)
+	rts
+	endc
 
 ; ---- The way ------------------------------------------------------------------
 ; a0, a1 = control points and weights at step d0 and live_fine parts; a0 = a
@@ -169,10 +234,10 @@ live_knots
 	divul.l	#LV_KNOT,d1:d0
 	mulu.w	#LV_FINE,d1
 	add.w	live_fine,d1
-	mulu.w	#24,d1
+	mulu.w	#LV_POINTS*6,d1
 	lea	data+LV_SPLINE,a1
 	add.l	d1,a1
-	andi.w	#15,d0
+	andi.w	#LV_RING-1,d0
 	lea	(a0,d0.w*4),a0
 	rts
 
@@ -187,12 +252,12 @@ live_place
 live_path
 	move.l	d0,-(sp)
 	lea	live_soft,a0
-	bsr.s	live_place
+	bsr	live_place
 	move.l	d0,d2
 	move.l	d1,d3
 	move.l	(sp)+,d0
 	lea	live_way,a0
-	bsr.s	live_place
+	bsr	live_place
 	move.l	live_shot,a0
 	sub.l	d2,d0
 	muls.w	S_GRIP(a0),d0
@@ -320,7 +385,7 @@ live_extend
 	move.l	live_last,d7
 	addq.l	#1,d7
 	move.l	d7,live_last
-	moveq	#15,d6
+	moveq	#LV_RING-1,d6
 	and.w	d7,d6
 	cmpi.w	#5,live_figure
 	seq	(live_runs,d6.w)
@@ -329,10 +394,10 @@ live_extend
 	; the same with the bends cut, a point earlier
 	move.w	d6,d0
 	subq.w	#1,d0
-	andi.w	#15,d0
+	andi.w	#LV_RING-1,d0
 	move.w	d6,d1
 	subq.w	#2,d1
-	andi.w	#15,d1
+	andi.w	#LV_RING-1,d1
 	lea	(a0,d1.w*4),a1
 	lea	(a0,d0.w*4),a2
 	move.w	(a2),d3
@@ -369,28 +434,35 @@ live_extend
 	move.l	d7,d1
 	subq.l	#6,d1
 	muls.l	#LV_KNOT,d1
+	move.w	live_side,d2
+	if	LV_WILD
+	movem.l	d6-d7,-(sp)
+	bsr	live_aside
+	movem.l	(sp)+,d6-d7
+	else
 	move.l	d1,(a0)
-	move.w	live_side,4(a0)
+	move.w	d2,4(a0)
+	endc
 .no_roll
-	; what it would have met without the turn before interval n - 3
+	; what it would have met without the turn in the last interval that is known
 	lsl.w	#4,d6
 	lea	(live_traps,d6.w),a3
 	clr.l	T_R(a3)				; T_SET too
 	cmpi.l	#6,d7
 	blt	.no_trap
 	move.l	d7,d0
-	subq.l	#3,d0
+	subq.l	#LV_POINTS-1,d0
 	muls.l	#LV_KNOT,d0
 	addi.l	#LV_TRAP-LV_STRAIGHT,d0		; a multiple of LV_KNOT
 	move.l	d0,d6
 	lea	live_way,a0
 	bsr	live_knots
-	WEIGH	8,0,d2
+	WEIGH	W_WAY,0,d2
 	muls.w	#LV_STRAIGHT,d2
 	asr.l	#4,d2
 	WEIGH	0,0,d0
 	add.l	d0,d2
-	WEIGH	8,2,d3
+	WEIGH	W_WAY,2,d3
 	muls.w	#LV_STRAIGHT,d3
 	asr.l	#4,d3
 	WEIGH	0,2,d0
@@ -413,8 +485,8 @@ live_extend
 	move.l	d0,d3
 	bsr	live_root
 	move.w	d7,d0
-	subq.w	#2,d0
-	andi.w	#15,d0
+	subq.w	#LV_POINTS/2,d0
+	andi.w	#LV_RING-1,d0
 	tst.b	(live_runs,d0.w)
 	beq.s	.alone
 	cmpi.w	#64,d4
@@ -422,9 +494,9 @@ live_extend
 .alone	subi.l	#830,d4
 	muls.w	#7,d4
 	asr.l	#3,d4
-	cmpi.l	#1500,d4
+	cmpi.l	#LV_TRAP_MOST,d4
 	ble.s	.not_huge
-	move.w	#1500,d4
+	move.w	#LV_TRAP_MOST,d4
 .not_huge
 	cmpi.w	#260,d4
 	ble.s	.no_trap
@@ -433,9 +505,9 @@ live_extend
 	rts
 	; In a run it skims them: a big one outside of the bend, a smaller one inside
 .skim	move.w	d4,-(sp)
-	WEIGH	8,0,d2				; how it moves sideways in a step
+	WEIGH	W_WAY,0,d2				; how it moves sideways in a step
 	asr.l	#4,d2
-	WEIGH	8,2,d3
+	WEIGH	W_WAY,2,d3
 	asr.l	#4,d3
 	muls.w	d2,d2
 	muls.w	d3,d3
@@ -477,10 +549,10 @@ live_extend
 	move.l	d1,T_AT(a3)
 	move.l	d0,T_AT+4(a3)
 	rts
-.put	move.l	d2,(a0,d6.w*4)			; the first three again at the end
-	cmpi.w	#3,d6
+.put	move.l	d2,(a0,d6.w*4)			; the first ones again at the end
+	cmpi.w	#LV_POINTS-1,d6
 	bhs.s	.once
-	move.l	d2,16*4(a0,d6.w*4)
+	move.l	d2,LV_RING*4(a0,d6.w*4)
 .once	rts
 
 ; Where the fighter is on the way: it falls back and catches up in a slow wave
@@ -536,11 +608,11 @@ live_ship
 	mulu.w	#LV_STEP/LV_FINE,d1
 	add.l	d1,d0
 	move.l	d0,8(a2)
-	WEIGH	16,0,d2
-	WEIGH	16,2,d3
+	WEIGH	W_BEND,0,d2
+	WEIGH	W_BEND,2,d3
 	movem.l	d2-d3,live_bend
-	WEIGH	8,0,d0
-	WEIGH	8,2,d1
+	WEIGH	W_WAY,0,d0
+	WEIGH	W_WAY,2,d1
 	move.l	#16*LV_STEP,d2
 	bsr	live_unit
 	movem.w	d0-d2,12+12(a2)
@@ -549,10 +621,10 @@ live_ship
 	bge.s	.not_down
 	move.l	#-573,d3
 .not_down
-	addi.l	#926,d3
+	addi.l	#LV_LIFT,d3
 	tst.w	d7
 	beq.s	.x_wing
-	addi.l	#1183-926,d3
+	addi.l	#LV_LIFT_TIE-LV_LIFT,d3
 .x_wing	move.l	live_bend,d4
 	move.w	d3,d5
 	muls.w	d0,d5				; b * nose.x
@@ -663,6 +735,11 @@ live_visible
 	ble.s	live_unseen
 	cmpi.l	#LV_FAR,d1
 	bge.s	live_unseen
+	ifd	LV_WINDOWS
+	move.l	live_shot,a1
+	tst.w	S_PILOT(a1)			; or could be, if he turns
+	bne.s	live_may_be
+	endc
 	moveq	#0,d2
 	tst.l	d1
 	bgt.s	live_ball
@@ -694,6 +771,7 @@ live_ball
 	lsr.l	d5,d4
 	cmp.l	d4,d3
 	bge.s	live_unseen
+live_may_be
 	moveq	#1,d0
 	rts
 live_unseen
@@ -703,8 +781,8 @@ live_unseen
 ; NZ if step d0 is in a run between big rocks; uses d1
 live_run_at
 	divul.l	#LV_KNOT,d1:d0
-	addq.w	#1,d0
-	andi.w	#15,d0
+	addq.w	#LV_POINTS/2-1,d0
+	andi.w	#LV_RING-1,d0
 	tst.b	(live_runs,d0.w)
 	rts
 
@@ -715,7 +793,7 @@ live_busy
 	bsr.s	live_run_at
 	bne.s	.yes
 	move.w	live_last+2,d0
-	andi.w	#15,d0
+	andi.w	#LV_RING-1,d0
 	tst.b	(live_runs,d0.w)
 .yes	rts
 
@@ -759,6 +837,9 @@ live_cut
 	lea	data+LV_SHOTS,a2
 	add.l	d0,a2
 	move.l	a2,live_shot
+	ifd	LV_WINDOWS
+	move.l	a2,live_sees
+	endc
 	move.w	S_LENGTH+2(a2),d0
 	bsr	live_rnd
 	add.w	S_LENGTH(a2),d0
@@ -835,7 +916,7 @@ live_cut
 	add.l	live_offset+8,d6
 	movem.l	d0-d1/d6,live_stand
 .moves	lea	live_traps+T_SET,a0		; all rocks are new
-	moveq	#16-1,d0
+	moveq	#LV_RING-1,d0
 .again	clr.w	(a0)
 	lea	T_SIZE(a0),a0
 	dbra	d0,.again
@@ -929,6 +1010,9 @@ live_offer
 	move.w	S_DEPTH+2(a2),d0
 	bsr	live_rnd
 	add.w	S_DEPTH(a2),d0
+	if	LV_WILD
+	add.w	live_r,d0			; so far off is its surface
+	endc
 	move.w	d0,d7				; distance
 	move.w	S_FLOW+4(a2),d2
 	cmpi.w	#LV_ASIDE,d2
@@ -1050,7 +1134,7 @@ live_settle
 	andi.l	#$ffff,d0
 	add.l	live_seat,d0
 	move.l	live_last,d1
-	subq.l	#3,d1
+	subq.l	#LV_POINTS-1,d1
 	muls.l	#LV_KNOT,d1
 	cmp.l	d1,d0
 	ble.s	.known
@@ -1102,7 +1186,7 @@ live_settle
 	ext.l	d0
 	add.l	live_now,d0
 	move.l	live_last,d2
-	subq.l	#3,d2
+	subq.l	#LV_POINTS-1,d2
 	muls.l	#LV_KNOT,d2
 	cmp.l	d2,d0
 	bge	.no
@@ -1192,7 +1276,17 @@ live_settle
 	move.w	d0,RK_FIRST(a4)
 	move.l	a2,a0
 	lea	RK_AXES(a4),a3
+	ifd	LV_WINDOWS
+	move.l	live_shot,a1
+	tst.w	S_PILOT(a1)
+	beq.s	.its_view
+	movem.w	(a0),d0-d6/a0-a1		; he turns: the world's
+	movem.w	d0-d6/a0-a1,(a3)
+	bra.s	.its_axes
+.its_view
+	endc
 	bsr	live_turn
+.its_axes
 	move.l	a2,a0
 	lea	RK_SUN(a4),a3
 	bsr	live_sunlight
@@ -1209,8 +1303,8 @@ live_spring
 	move.l	d0,d1
 	mulu.l	#LV_KNOT,d1
 	addq.l	#LV_TRAP,d1			; when the X-wing will be there
-	addq.l	#3,d0
-	andi.w	#15,d0
+	addq.l	#LV_POINTS-1,d0
+	andi.w	#LV_RING-1,d0
 	lsl.w	#4,d0
 	lea	(live_traps,d0.w),a0
 	tst.w	T_R(a0)
@@ -1305,6 +1399,21 @@ live_step
 	lea	RK_C(a4),a0
 	bsr	live_visible
 	beq.s	.unseen
+	if	LV_WILD
+	tst.b	RK_SHOWN(a4)
+	bne.s	.known_one
+	move.l	#LV_AFAR,d0			; does it come from far away?
+	ifd	LV_WINDOWS
+	move.l	live_shot,a0
+	tst.w	S_PILOT(a0)
+	beq.s	.no_seat
+	subi.l	#LV_SKY,d0
+.no_seat
+	endc
+	cmp.l	RK_C+8(a4),d0
+	slt	RK_GROWS(a4)
+.known_one
+	endc
 	st	RK_SHOWN(a4)
 	bra.s	.next
 .unseen	tst.b	RK_SHOWN(a4)
@@ -1373,6 +1482,9 @@ live_shoot
 	bsr	live_fighter
 	tst.b	live_second
 	bne.s	.aimed
+	ifd	SOUND
+	st	sound_fired
+	endc
 	move.w	#1024,d0
 	bsr	live_rnd
 	move.w	(data+LV_SINE+512,d0.w*2),d1
@@ -1383,6 +1495,19 @@ live_shoot
 	muls.w	#270,d1
 	Q14	d1
 	move.w	d1,live_miss+2
+	if	LV_WILD				; the X-wing swings out of their way, but not
+	move.l	live_now,d1			; each time: somebody sits in there
+	lea	live_rolls,a0
+	move.l	(a0),d0
+	addi.l	#LV_ROLL+3*LV_KNOT,d0
+	cmp.l	live_now,d0
+	bge.s	.swings
+	moveq	#1,d2
+	bsr	live_aside
+	lea	live_body,a2			; the fighter again
+	bsr	live_fighter
+.swings
+	endc
 .aimed	move.w	live_next_bolt,d0
 	move.w	d0,d1
 	addq.w	#1,d1
@@ -1496,6 +1621,14 @@ live_picture
 	bsr	frame_record
 	move.l	live_shot,a0
 	move.l	S_PLATE(a0),F_BACKDROP(a6)
+	ifd	LV_WINDOWS
+	move.l	S_WINDOW(a0),L_WINDOW(a6)
+	move.w	S_PILOT(a0),d7
+	beq.s	.stands
+	bsr	live_turned
+	move.l	live_shot,a0
+.stands
+	endc
 	moveq	#0,d0
 	move.w	S_SET(a0),d0
 	move.l	d0,F_POSE(a6)
@@ -1508,7 +1641,18 @@ live_picture
 	dbra	d1,.none
 
 	moveq	#0,d7
-.ship	move.l	live_now,d0
+.ship
+	ifd	LV_WINDOWS
+	move.l	live_shot,a0
+	move.w	S_PILOT(a0),d0
+	subq.w	#1,d0
+	cmp.w	d0,d7
+	bne.s	.seen
+	addq.l	#2,a4				; its cockpit is in the backdrop
+	bra	.ship_lit
+.seen
+	endc
+	move.l	live_now,d0
 	lea	live_body,a2
 	tst.w	d7
 	bne.s	.fighter
@@ -1526,7 +1670,41 @@ live_picture
 	lea	12(a0),a1
 	bsr	live_matrix
 	sne	(live_shown,d7.w)
-	lea	live_body+12,a0			; light per group of like faces
+	ifd	LV_WINDOWS
+	tst.w	C_CLUSTERS(a5,d7.w*2)
+	bne.s	.has_light
+	addq.l	#2,a4				; there is no such ship in this set
+	bra	.ship_lit
+.has_light
+	endc
+	; Light: one ship's per picture, the other's is the last picture's still,
+	; but for a new shot's first one
+	move.w	live_slot,d0
+	subq.w	#1,d0
+	andi.w	#RECORDS-1,d0
+	move.l	(live_lit,d0.w*4),d1
+	cmp.l	live_began,d1
+	bne.s	.light
+	move.w	d0,d1
+	add.w	d7,d1
+	btst	#0,d1
+	beq.s	.light
+	mulu.w	#L_SIZE,d0
+	add.l	#live_records+L_LEVEL,d0
+	move.l	d0,a1
+	lea	L_LEVEL(a6),a0
+	move.w	(a4)+,d1
+	add.w	d1,a0
+	add.w	d1,a1
+	sub.w	(a4),d1				; the next object's first triangle
+	not.w	d1
+	lsr.w	#5,d1				; what is too much is written over
+.lit	rept	8
+	move.l	(a1)+,(a0)+
+	endr
+	dbra	d1,.lit
+	bra.s	.ship_lit
+.light	lea	live_body+12,a0			; light per group of like faces
 	lea	live_sun,a3
 	bsr	live_sunlight
 	movem.w	live_sun,d2-d4
@@ -1552,9 +1730,12 @@ live_picture
 .face	move.b	d0,(a0)+
 	dbra	d1,.face
 	dbra	d6,.group
+.ship_lit
 	addq.w	#1,d7
 	cmpi.w	#2,d7
 	bne	.ship
+	move.w	live_slot,d0
+	move.l	live_began,(live_lit,d0.w*4)
 
 	lea	live_matrices+2*12*4,a2
 	lea	live_shown+2,a1
@@ -1593,9 +1774,48 @@ live_picture
 .flame	move.l	(a0)+,(a2)+
 	dbra	d0,.flame
 	move.b	live_shown,(a1)
+	ifd	LV_WINDOWS
+	clr.l	F_BEHIND(a6)
+	move.l	live_shot,a0
+	tst.w	S_PILOT(a0)
+	beq.s	.no_sky
+	st	1(a1)				; planet, ring and moon: directions
+	lea	live_view+12,a0
+	bsr	.tilted
+	lea	live_view,a0
+	bsr	.tilted_x
+	lea	live_view+6,a0
+	bsr	.tilted
+	bsr	live_stars
+.no_sky
+	endc
 	bsr	live_dust
+	ifd	SOUND
+	bsr	live_sound
+	endc
+	ifd	LV_WINDOWS
+	move.l	live_shot,live_sees
+	endc
 	movem.l	(sp)+,a4-a6
 	rts
+	ifd	LV_WINDOWS
+; A row of the view (a0) for a mesh with 32768 for 1 around the camera
+.tilted	clr.l	(a2)+
+	bsr	.tilts
+	bsr	.tilts
+.tilts
+	move.w	(a0)+,d0
+	ext.l	d0
+	add.l	d0,d0
+	move.l	d0,(a2)+
+	rts
+.tilted_x	clr.l	(a2)+				; the third one first
+	addq.l	#4,a0
+	bsr	.tilts
+	subq.l	#6,a0
+	bsr	.tilts
+	bra	.tilts
+	endc
 
 ; Rock a5: its matrix at (a2), its triangles' levels, (a1) = it is shown
 .stone	tst.w	RK_LIFE(a5)
@@ -1609,8 +1829,53 @@ live_picture
 	blt.s	.shown
 .hidden	lea	12*4(a2),a2
 	rts
-.shown	st	(a1)
+	ifd	LV_WINDOWS
+; Is it there where a pilot looks now?  live_c, and d1 = how far in terms of the
+; other shots: the sky is nearer.  EQ: no
+.where	move.l	a1,-(sp)
+	lea	RK_AT(a5),a0
+	lea	live_c,a3
+	bsr	live_seen
+	beq.s	.not_there
+	moveq	#0,d0
+	move.w	RK_R(a5),d0
+	lea	live_c,a0
+	move.l	8(a0),d1
+	move.l	d1,d2
+	add.l	d0,d2
+	ble.s	.behind
+	cmpi.l	#LV_FAR-LV_SKY,d1
+	bge.s	.behind
+	moveq	#0,d2
+	tst.l	d1
+	bgt.s	.ahead
+	moveq	#1,d1
+.ahead	bsr	live_ball
+	beq.s	.not_there
+	move.l	live_c+8,d1
+	addi.l	#LV_SKY,d1
+	moveq	#1,d0
+.not_there
+	movem.l	(sp)+,a1			; keeps the flags
+	rts
+.behind	moveq	#0,d0
+	bra.s	.not_there
+	endc
+.shown
+	ifd	LV_WINDOWS
+	move.l	live_shot,a0
+	tst.w	S_PILOT(a0)
+	beq.s	.is_there
+	bsr.s	.where
+	beq.s	.hidden
+.is_there
+	endc
+	st	(a1)
 	move.w	RK_FACTOR(a5),d7
+	if	LV_WILD
+	tst.b	RK_GROWS(a5)
+	beq.s	.grown
+	endc
 	cmpi.l	#LV_GROWN,d1
 	ble.s	.grown
 	move.l	#LV_FAR,d0			; it grows out of the dark
@@ -1619,8 +1884,18 @@ live_picture
 	clr.w	d0
 	lsr.l	#2,d0
 	divu.w	#LV_FAR-LV_GROWN,d0
+	if	LV_WILD				; g * g * (3 - 2 * g): slowly at first
+	move.w	d0,d2
+	mulu.w	d2,d2
+	Q14	d2
+	move.w	#3*16384,d1
+	sub.w	d0,d1
+	sub.w	d0,d1
+	move.w	d2,d0
+	else					; g * (2 - g)
 	move.w	#32768,d1
 	sub.w	d0,d1
+	endc
 	mulu.w	d1,d0
 	Q14	d0
 	mulu.w	d0,d7
@@ -1657,6 +1932,27 @@ live_picture
 	addq.w	#2,d3
 	addq.w	#2,d4
 	dbra	d0,.part
+	ifd	LV_WINDOWS
+	lea	RK_C(a5),a1
+	lea	live_axes,a0
+	move.l	live_shot,a3
+	tst.w	S_PILOT(a3)
+	beq.s	.in_view
+	lea	live_body,a3			; these axes are the world's
+	bsr	live_turn
+	lea	live_body,a0
+	lea	live_c,a1
+.in_view
+	move.l	8(a1),(a2)+
+	TIMES	4
+	TIMES	10
+	TIMES	16
+	move.l	(a1),(a2)+
+	TIMES	12
+	TIMES	0
+	TIMES	6
+	move.l	4(a1),(a2)+
+	else
 	lea	live_axes,a0
 	move.l	RK_C+8(a5),(a2)+
 	TIMES	4
@@ -1667,6 +1963,7 @@ live_picture
 	TIMES	0
 	TIMES	6
 	move.l	RK_C+4(a5),(a2)+
+	endc
 	TIMES	2
 	TIMES	8
 	TIMES	14
@@ -1747,10 +2044,123 @@ live_picture
 	rts
 
 ; Streaks from where grains of dust were half a step ago
+	ifd	LV_WINDOWS
+; The pilot of ship d7 - 1 looks where it flies, and tilts with it: live_view,
+; which live_sees points to until the picture is made.  Uses d0-d7/a0-a3
+live_turned
+	subq.w	#1,d7
+	beq.s	.x_wing
+	move.w	live_tail_fine,live_fine
+.x_wing	move.l	live_seat,d0
+	lea	live_body,a2
+	bsr	live_ship
+	clr.w	live_fine
+	lea	live_body+12,a1
+	lea	live_view,a2
+	move.l	#live_view-S_VIEW,live_sees
+	move.l	live_shot,a0
+	move.w	S_WIDE(a0),d1
+	bsr.s	.across				; right and down
+	move.w	S_HIGH(a0),d1
+	bsr.s	.across
+	move.l	(a1)+,(a2)+
+	move.w	(a1)+,(a2)+
+	clr.l	(a2)+				; and so the dust comes
+	move.w	#-LV_STEP,(a2)
+	rts
+.across	moveq	#3-1,d2
+.part	move.w	(a1)+,d0
+	muls.w	d1,d0
+	Q14	d0
+	neg.w	d0
+	move.w	d0,(a2)+
+	dbra	d2,.part
+	rts
+
+; The stars that a pilot sees now, in groups: those of one far from where he
+; looks are passed over at once.  Uses d0-d7/a0-a5
+live_stars
+	move.l	live_shot,a5
+	move.l	S_GLASS(a5),a4
+	add.l	#data,a4
+	move.l	a6,d0
+	sub.l	#data,d0
+	add.l	#L_BEHIND,d0
+	move.l	d0,F_BEHIND(a6)
+	lea	L_BEHIND+2(a6),a2
+	lea	data+LV_STARS,a0
+	lea	live_view,a3
+	moveq	#LV_STAR_GROUPS-1,d7
+.group	movem.w	(a0)+,d0-d2
+	lea	12(a3),a1
+	ROW	d3,d4
+	Q14	d3
+	move.w	(a0)+,d4
+	move.w	(a0)+,d6			; so many - 1
+	cmp.w	d4,d3
+	blt	.far_off
+.star	movem.w	(a0)+,d0-d2
+	lea	12(a3),a1
+	ROW	d3,d4
+	Q14	d3
+	cmpi.w	#8192,d3
+	blt.s	.next
+	lea	6(a3),a1
+	ROW	d4,d5
+	Q14	d4
+	muls.w	#1000,d4
+	move.w	d3,d5
+	mulu.w	#HEIGHT/2,d5
+	add.l	d5,d4
+	bmi.s	.next
+	divu.w	d3,d4				; its row
+	cmpi.w	#HEIGHT,d4
+	bhs.s	.next
+	muls.w	(a3),d0
+	muls.w	2(a3),d1
+	add.l	d1,d0
+	muls.w	4(a3),d2
+	add.l	d2,d0
+	Q14	d0
+	muls.w	#LV_ACROSS,d0
+	move.w	d3,d5
+	mulu.w	#WIDTH/2,d5
+	add.l	d5,d0
+	bmi.s	.next
+	divu.w	d3,d0				; and column
+	cmpi.w	#WIDTH,d0
+	bhs.s	.next
+	moveq	#0,d5
+	move.w	d4,d5
+	mulu.w	#WIDTH,d5
+	add.w	d0,d5
+	bftst	(a4){d5:1}
+	beq.s	.next				; behind the frame
+	move.w	d5,(a2)+
+	move.w	(a0),(a2)+
+.next	addq.l	#2,a0
+	dbra	d6,.star
+	dbra	d7,.group
+	bra.s	.count
+.far_off
+	lea	8(a0,d6.w*8),a0
+	dbra	d7,.group
+.count	lea	L_BEHIND+2(a6),a1
+	move.l	a2,d0
+	sub.l	a1,d0
+	lsr.l	#2,d0
+	move.w	d0,-(a1)
+	rts
+	endc
+
 live_dust
 	lea	L_FRONT+2(a6),a2
 	lea	data+LV_MOTES_AT,a3
+	ifd	LV_WINDOWS
+	move.l	live_sees,a5
+	else
 	move.l	live_shot,a5
+	endc
 	moveq	#LV_MOTES-1,d7
 .mote	move.w	d7,-(sp)
 	move.w	(a3)+,d0
@@ -1876,6 +2286,29 @@ live_dust
 	dbra	d0,.dot
 .next	move.w	(sp)+,d7
 	dbra	d7,.mote
+	ifd	LV_WINDOWS
+	move.l	live_shot,a5
+	move.l	S_GLASS(a5),d0			; not on the cockpit
+	beq.s	.all_glass
+	lea	data,a1
+	add.l	d0,a1
+	lea	L_FRONT+2(a6),a0
+	move.l	a0,a3
+	moveq	#0,d1
+	bra.s	.look_next
+.look	move.l	(a0)+,d0			; place, colour
+	swap	d0
+	move.w	d0,d1
+	swap	d0
+	bftst	(a1){d1:1}
+	beq.s	.look_next
+	move.l	d0,(a3)+
+.look_next
+	cmpa.l	a0,a2
+	bne.s	.look
+	move.l	a3,a2
+.all_glass
+	endc
 	move.l	a2,d0
 	lea	L_FRONT+2(a6),a2
 	sub.l	a2,d0
@@ -1906,7 +2339,12 @@ live_wanted	ds.l	1			; the picture's
 live_last	ds.l	1			; the last known control point
 live_cut_at	ds.l	1
 live_began	ds.l	1			; of the shot
+live_lit	ds.l	RECORDS			; and of the ones the records are from
 live_shot	ds.l	1			; it in LV_SHOTS
+	ifd	LV_WINDOWS
+live_sees	ds.l	1			; the same, or one with S_VIEW and S_FLOW of a
+live_view	ds.w	9+3			; pilot, who turns: these
+	endc
 live_cast	ds.l	1			; its meshes in LV_CASTS
 live_lag	ds.l	1			; the fighter is behind, parts: mean
 live_gap	ds.l	1			; now
@@ -1957,12 +2395,12 @@ live_trap_at	ds.l	1
 live_aim	ds.w	2			; a run's side now: y, x
 live_toward	ds.w	1			; its direction
 live_tries	ds.w	1
-live_runs	ds.b	16			; control points of a run
+live_runs	ds.b	LV_RING			; control points of a run
 live_trap	ds.b	1			; it is one
 	even
-live_way	ds.l	16+3			; control points x.w, y.w
-live_soft	ds.l	16+3
-live_traps	ds.b	16*T_SIZE
+live_way	ds.l	LV_RING+LV_POINTS-1			; control points x.w, y.w
+live_soft	ds.l	LV_RING+LV_POINTS-1
+live_traps	ds.b	LV_RING*T_SIZE
 live_bolts	ds.b	LV_BOLTS*B_SIZE
 live_rocks	ds.b	LV_ROCKS*RK_SIZE
 	cnop	0,4

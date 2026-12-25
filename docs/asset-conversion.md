@@ -110,6 +110,24 @@ read these from the git-ignored `blender/swbf/`:
 - **`space/`, rocks:** `asteroid_small_01_mesh` and `asteroid_large_01_mesh` of the 2015
   game with their `T_Asteroid_*_RGBA` textures. R and G hold the relief and A the
   cavities, so the film script makes the colour, smoothed across the seams of the page.
+- **`cockpit/`:** what the pilots of `chase` have around them. `xwingcockpit_mesh.obj` (34,933 triangles) and
+  `tiefightercockpit_mesh.obj` (27,274) with their textures are the 2015 game's own cockpits
+  (`gameplay/vehicles/xwing/xwingcockpit_mesh`, `gameplay/vehicles/tiefighter/tiefightercockpit_mesh`, exported with `FrostyLods.exe`).
+  They stand still in the picture, so Blender renders one still of each, clear where the windows are
+  (`xwing_cockpit.png`, `tiefighter_cockpit.png`, 1024x436, ten seconds for both). `make FILM=chase film` needs these two, with `COCKPITS=0` it does not:
+
+  ```sh
+  blender -b --python-exit-code 1 --python tools/blender_film_cockpit.py -- blender/swbf/cockpit blender/swbf/cockpit
+  ```
+
+- **`sounds/`:** the chase's sounds, WAVs of the 2015 game's `SW01_Vehicles_*` and `SW01_Weapons_*` waves. `FrostySounds.exe`
+  (source: `C:\Arbeit\FrostyToolsuite\headless\FrostySounds.cs`) lists and decodes them, one file per variation; a list in a text file
+  goes after an `@`. `tools/make_chase_sounds.py` names those it takes. Without the folder the chase is silent.
+
+  ```powershell
+  C:\Arbeit\FrostyToolsuite\release\FrostyEditor\FrostySounds.exe $game starwarsbattlefront --list "$env:TEMP/sounds.tsv"
+  C:\Arbeit\FrostyToolsuite\release\FrostyEditor\FrostySounds.exe $game starwarsbattlefront --export blender/swbf/sounds SW01_Vehicles SW01_Weapons_Cannons_L-s1 SW01_Weapons_Projectiles_Cannon_PassBy
+  ```
 - **`space/`, Star Destroyer:** `stardestroyer_01_scale80_lod3_mesh` and
   `stardestroyer_01_scale_80_engine_01_mesh` of the 2015 game with the
   `T_StarDestroyer*` textures; the Death Star is the 2017 game's

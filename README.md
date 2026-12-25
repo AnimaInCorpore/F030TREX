@@ -76,8 +76,8 @@ animal, two minutes in all. `TREX.SND` belongs beside them, too.
 
 **Films on the same renderer.** `make DOSBOX=/path/to/dosbox FILM=chase film` builds a
 TIE fighter hunting an X-wing through an asteroid field. It is computed while it
-runs, endless and never the same twice (256 columns, 16.7 pictures a second in
-cycle-exact Hatari). `FILM=hoth` is two AT-ATs in a snowstorm (256 columns, 12.5 a
+runs, endless and never the same twice, sometimes from the pilots' seats (256 columns, about
+16 pictures a second in cycle-exact Hatari). `FILM=hoth` is two AT-ATs in a snowstorm (256 columns, 12.5 a
 second), `FILM=hoth_hires` one of them at 640x312 and `FILM=destroyer` a Star
 Destroyer before the Death Star at 640x256 (both 8.3 a second). `FILM=chase_hires` is
 the chase at 640x256 and 10 pictures a second; it needs 14 MB. `make FILM=chase

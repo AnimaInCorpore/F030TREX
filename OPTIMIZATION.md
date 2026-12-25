@@ -518,10 +518,12 @@ the repository (`blender/films/`).
 | Its drawing loop | [`TREX/ps1/draw_film.s`](TREX/ps1/draw_film.s), the same |
 | The endless chase, 68030 side | [`TREX/ps1/chase.s`](TREX/ps1/chase.s), included by `scene.s` |
 | Frostline, 68030 side | [`TREX/ps1/frost.s`](TREX/ps1/frost.s), the same |
+| The chase's sound: mixer; what is heard when | [`TREX/ps1/sound.s`](TREX/ps1/sound.s), included by `scene.s`; [`TREX/ps1/chase_sound.s`](TREX/ps1/chase_sound.s), by `chase.s` |
 | What both share: steps ahead, records for the DSP, random numbers, vectors, matrices | [`TREX/ps1/live.s`](TREX/ps1/live.s), `live_macros.s`, `live_seen.s`, `live_matrix.s` |
 | Tables, limits, coverage | [`tools/make_scene_demo.py`](tools/make_scene_demo.py), a library |
 | The films | [`tools/make_hoth_film.py`](tools/make_hoth_film.py), [`tools/make_destroyer_film.py`](tools/make_destroyer_film.py) |
-| The chase: tables; the same model in Python | [`tools/make_chase_film.py`](tools/make_chase_film.py), [`tools/chase_model.py`](tools/chase_model.py) |
+| The chase: tables; the same model in Python; its sounds | [`tools/make_chase_film.py`](tools/make_chase_film.py), [`tools/chase_model.py`](tools/chase_model.py), [`tools/make_chase_sounds.py`](tools/make_chase_sounds.py) |
+| Its cockpits: a still of each | [`tools/blender_film_cockpit.py`](tools/blender_film_cockpit.py) |
 | Frostline: tables and landscape; the model; machines and their page | [`tools/make_frost_film.py`](tools/make_frost_film.py), [`tools/frost_model.py`](tools/frost_model.py), [`tools/frost_meshes.py`](tools/frost_meshes.py) |
 | Gloamkeep: rooms, textures, light, route, tiles | [`tools/make_keep_film.py`](tools/make_keep_film.py) |
 | Sunfall Minster: mesh, glass, flight, tiles, timing; its light | [`tools/make_church_film.py`](tools/make_church_film.py), [`tools/bake_light.py`](tools/bake_light.py) |
@@ -531,7 +533,8 @@ the repository (`blender/films/`).
 contention ([raw figures](docs/performance/films-steps-2026-12-24.json),
 [of the version before](docs/performance/films-2026-12-24.json); `chase`, `chase_hires` and `destroyer`
 [with their present ships](docs/performance/films-ships-2026-12-25.json), all but `destroyer` and the churches
-[with their present meshes](docs/performance/films-meshes-2026-12-25.json)). No physical
+[with their present meshes](docs/performance/films-meshes-2026-12-25.json); `chase`
+[with huge rocks, cockpits and sound](docs/performance/films-chase-2026-12-25.json)). No physical
 Falcon. "Unpaced" shows every picture as soon as it is ready, "Before" was the span stream without steps, with the old ships;
 "DSP alone" is the mean of all pictures in the simulator rig (`chase`, `chase_hires`, `frost`: of the
 first 80 to 220 of two to four flights or battles each).
@@ -541,7 +544,7 @@ first 80 to 220 of two to four flights or battles each).
 | `hoth` | 1,151 a shot | 63.7 ms, 15.7 FPS | 67.9 | 86 | 11.6 | 9.6 | | 42.3 | 60.9 | 12.5 a second |
 | `hoth_hires` | 821 a shot | 112.8 ms, 8.9 FPS | 113.8 | 248 | 7.7 | 33.9 | | 71.0 | 93.0 | 8.3 a second, 4 after a cut |
 | `destroyer` | 945 | 91.0 ms, 11.0 FPS | 106.3 | 224 | 4.8 | 12.3 | | 73.8 | 75.2 | 8.3 a second, 4 to 5 after a cut |
-| `chase` | 2,534 | 39.3 ms, 25.4 FPS | 40.1 | 125 | 7.4 | 5.3 | 9.2 | 17.2 | 26.7 to 29.6 | 16.7 a second |
+| `chase` | 2,534 | 49.4 ms, 20.2 FPS | 40.1 | 165 | 7.5 | 7.9 | 13.8 | 19.7 | not measured again | 16.1 a second |
 | `frost` | 2,151 | 54.2 ms, 18.5 FPS | 52.0 | 120 | 9.8 | 7.1 | 17.2 | 20.0 | 39.7 and 49.6 | 12.5 a second |
 | `chase_hires` | 2,384 | 86.0 ms, 11.6 FPS | 81.7 | 257 | 7.7 | 25.9 | 11.4 | 40.0 | 58.8 and 58.9 | 10 a second |
 | `keep` | 952 to 1,672 a room, 227 drawn | 140.8 ms, 7.1 FPS | 150.2 | 185 | 8.0 | 1.4 | | 131.2 | 78.4 | 6.9 a second |
@@ -551,14 +554,31 @@ first 80 to 220 of two to four flights or battles each).
 
 The revised meshes (below) against the ones before, in the same pictures and by the same program: `hoth` 63.7 against
 66.1 ms, `hoth_hires` 112.8 against 111.1, `frost` 54.2 against 53.0 (300 pictures each of battles 3 and 8), `keep` 140.8
-against 140.6, `keep_lit` 101.8 against 101.9. The chases fly other ways now, past larger rocks: `chase` 39.3 ms over 2,400
-pictures of eight flights (38.0 before, over 5,400 of 14), `chase_hires` 86.0 over 1,500 of five (79.2 before, over 3,000 of
+against 140.6, `keep_lit` 101.8 against 101.9. The chases fly other ways now, past larger rocks: `chase` took 39.3 ms over 2,400
+pictures of eight flights (38.0 before, over 5,400 of 14); the row above is the version after that, with huge rocks, sound, and cockpits before a
+turning sky, again 2,400 pictures of eight flights (2, 5, 7, 11, 129, 210, 350, 437). `chase_hires` 86.0 over 1,500 of five (79.2 before, over 3,000 of
 five).
 
 The older renderer takes 322 ms for the lone walker and 448 ms for both at 640x400
 (2.8h). That is not an A/B: its picture is larger and lit at run time. The slowest
 pictures are those after a cut, when each of the three pages gets a whole new
 backdrop. The T-Rex program did not change by a byte.
+
+**How far the Videl's share can be trusted** (2026-12-25). f030probe measured on a Falcon030 what the display takes from the
+68030 at 80 to 640 bytes a line, and Hatari's 25 cycles per 17 longs are fitted to that. The films at 256 columns fetch 512
+bytes a line, within that range. Those at 640 columns fetch 1,280, twice the most that was measured: the probe leaves this mode out,
+because it leaves the 68030 almost no bus. So their figures are extrapolated. The same programs with other costs:
+
+| Milliseconds a picture | No contention | 19 cycles | 25, as fitted | 35 | 45 |
+|---|---:|---:|---:|---:|---:|
+| `hoth` | 63.5 | | 63.7 | 63.9 | |
+| `chase`, 300 pictures of flight 1 | 33.5 | | 33.8 | 34.0 | |
+| `hoth_hires` | 101.7 | 107.1 | 113.0 | 122.1 | 124.8 |
+| `chase_hires`, 300 pictures of flight 1 | 75.6 | 79.8 | 82.2 | 87.2 | 88.6 |
+
+At 640 columns 17 longs last 33 cycles on the screen. If a refill took longer, the Videl would run dry, and Hatari then keeps
+the bus busy for the whole visible line; so the last two columns are about the most this model can charge, 8 to 10 % above the figures
+in use. All of this is Hatari. No film has been timed on a Falcon030.
 
 **What a picture has** (`PD_FRAME`, 32 bytes of offsets): a matrix per object, the
 vertices of the one object that may change its shape (the last one), backdrop,
@@ -706,20 +726,32 @@ magnified, but change the picture; not built.
 
 Nothing of it is recorded. The way through the field is a B-spline, whose control
 points come from five kinds of manoeuvres in random order, size and direction.
-Everything else follows from it: the X-wing banks into its turns and sometimes
-swings 25 degrees to the side and back, the TIE flies the same way .6 to 1.9 s (29 to 99 m) later and shoots along it,
+Everything else follows from it: the X-wing banks into its turns and
+swings aside when it is shot at, the TIE flies the same way .6 to 1.9 s (29 to 99 m) later and shoots along it,
 the rocks get places off that way. About every six seconds one is put exactly where the
-X-wing would be, had it not turned: that is what it dodges. A sixth kind is a run between big rocks (below). Eight kinds of shots,
+X-wing would be, had it not turned: that is what it dodges. A sixth kind is a run between big rocks (below). Nine kinds of shots
+(eight with `COCKPITS=0`),
 each with random place, drift and length, follow each other in random order. The first random number
 is the time of the start; `LIVE_SEED=n` repeats a flight.
 
-- **Never all the way round.** A fighter used to roll through 360 degrees, which looked as if it had been hit. Now neither
-  passes 95 degrees; the X-wing is beyond 90 for 0.02 % of the time (3.17 % before). It still changes from
-  one side to the other about 15 times a minute.
+- **A pilot sits in it** (`KNOT`, `POINTS`, `SWAY`, `LIFT`, `ROLL`, `TILT`). A fighter used to roll through 360 degrees, which looked as if it had been hit;
+  later it swerved fast, but with jerks no pilot would survive. Now the way is a spline of the fifth degree through six control points, one every 16
+  steps (.96 s), so that the bank, which follows the way's bend, has no corners. A swing aside always leads out of the bank it is in, never further into
+  it, and no ship passes 65 degrees in 32 hours of flight in the model. 95 % of the time the X-wing stays below:
+
+  | | Third degree, `KNOT` 15 | Fifth degree, `KNOT` 16 |
+  |---|---:|---:|
+  | Roll, degrees a second | 213 | 108 |
+  | How fast that changes, degrees/s2 | 1,298 | 322 |
+  | Load | 7.7 g | 5.1 g |
+  | How fast that changes | 22.1 g/s | 10.4 g/s |
+
+  `chase_hires` keeps the older, slower flight (`hires()` in the model, `LV_WILD` 0).
 - **Runs between big rocks** (`RUN`), 2.1 to 2.45 a minute, about 40 % of the time. Four or five pairs of control points lead
-  hard from side to side. At each bend a rock of 12 to 22 m radius lies on the outside and one of 6 to 11 m inside,
-  7 m or more beside the way. A run begins with a cut to one of three kinds of shot
-  made for it (behind the TIE, before the X-wing looking back, close behind the X-wing looking ahead). The rocks for it are put
+  hard from side to side. At each bend a rock of 45 to 70 m radius lies on the outside and one of 15 to 24 m inside,
+  7 m or more beside the way (`chase_hires`: 12 to 22 and 6 to 11 m). The other large ones have 30 to 70 m. A rock's surface, not its middle, is what
+  has to lie at the shot's depth, or the largest would find no room. A run begins with a cut to one of the kinds of shot
+  made for it (behind the TIE, before the X-wing looking back, close behind the X-wing looking ahead, either pilot's view). The rocks for it are put
   there while out of sight; one that is refused is tried up to five times, each time further out, instead of being made smaller. That
   places 94 to 99 % of the big ones (4 % by the old rule). So a rock of more than 5 m passes within 13 m six to ten times a
   minute.
@@ -730,17 +762,21 @@ is the time of the start; `LIVE_SEED=n` repeats a flight.
 - **The TIE's distance** changes all the time: a mean per shot, random within the
   shot's range (42 m from the side to 73 m from behind the TIE, on average), and a sine about it
   with a period of 7 to 10 s. So it lies between two steps, and the spline's and the
-  roll's tables have 52 rows a step (29 KB); whole steps would make it jerk. In two of the
-  eight shots the camera hangs on the TIE, and it is the X-wing that comes and goes.
+  roll's tables have 52 rows a step (29 KB); whole steps would make it jerk. In two kinds
+  of shots the camera hangs on the TIE, and it is the X-wing that comes and goes.
   It aims at where the X-wing will be when the bolt is there.
 - **Light** changes all the time, as ships and rocks turn, so texels stay
   indexed (not at 640 columns, below): a level per triangle and picture picks one of 16 colour tables. A ship's
-  normals are merged to 200 (X-wing) and 70 (TIE), a dot product each. A rock has a
+  normals are merged to 200 (X-wing) and 70 (TIE), a dot product each. Since the sound came, only one ship is lit
+  per picture and the other keeps the last picture's levels, but for the first picture of a shot. A rock has a
   ready row of levels for each of 1,024 directions of the sun (an octahedron's map).
 - **Rocks are recycled only unseen**, and keep their mesh as long as they live, so
-  none changes its shape, appears or vanishes. New ones grow out of the dark between
-  300 and 235 m.
-- **The camera moves but never turns within a shot**, so the sky can be painted.
+  none changes its shape, appears or vanishes.
+- **They come from afar.** The DSP sees 327 m, and a rock of 70 m radius that begins there is 100 rows high within a second. So one first seen beyond
+  255 m (`AFAR`; `RK_GROWS`) grows by g2(3 - 2g) between 300 and 120 m, as if it came from much further away (in the pilots' views all of that 50 m sooner; `chase_hires` as before, 300 to 235). One that
+  enters at the side has its size at once. Height in rows after it came into sight, median and 95 %: after .6 s 1 and 10 (6 and 78 when it grew
+  between 300 and 235 m), after 1 s 2 and 23 (7 and 106), after 2 s 6 and 87. For that and the longer spline 15 control points are known ahead, in a ring of 32.
+- **The camera moves but never turns within a shot**, so the sky can be painted. The pilots' views turn; their sky is a mesh (below).
 - **Composed one picture ahead.** `live_ahead` makes the next picture's record right
   after the PICTURE command, while the DSP works and the 68030 would only wait. Of
   its 9.6 ms part is therefore free.
@@ -765,15 +801,145 @@ plane cuts a rock. None appears within the picture; about 36 an hour, fast ones,
 pictures equal the model's in every pixel: 460 from four flights and 250 of `chase_hires` from two. With the version before the runs: Pictures dumped in Hatari equalled the
 model's in every pixel: 1,500 from three flights and 400 across the point where
 the distance flown exceeds 31 bits, after 4.8 days (`LIVE_LATE=20484`). In a
-recording of five minutes 4,879 of 5,007 pictures stay exactly three blanks, 16.65 a second (with the stream before).
+recording of five minutes 4,879 of 5,007 pictures stay exactly three blanks, 16.65 a second (with the stream before). With the
+ships, rocks and passages of 2026-12-25 (Hatari, `LIVE_SEED=350`, 15,000 refreshes) it is 4,897 of 4,993, 16.65 a second,
+and none stays longer than five blanks. (Without sound, cockpits and huge rocks.)
+
+**With huge rocks and the flight a pilot can stand** (2026-12-25, `films-chase-2026-12-25.json`). In 142 hours in the model a ship came within
+7.5 m of a rock's enclosing ball in 2,033 pictures; in none lies a corner of the ship inside the rock (least gap 0.1 m, by the triangles' surfaces). In 62 hours no rock appears within the picture;
+fast ones still enter at its edge already large. Rocks cover 16.5 % of the picture. Pictures against the model: next part.
+
+#### The chase from the pilots' seats (`WINDOWS`, 2026-12-25)
+
+Two of nine kinds of shots show what the X-wing's and the TIE's pilot see (`make FILM=chase COCKPITS=0 film` leaves them out). The cockpits are the 2015 game's own,
+34,933 and 27,274 triangles ([asset conversion](docs/asset-conversion.md#models-of-the-films)). They stand still in the picture, so a still of each is
+painted into that shot's backdrop. The cockpit covers 26 % (X-wing) and 52 % (TIE) of the picture. In the first version the sky was a painting too and stood still
+while the ship banked. From outside that does not show, from the seat it looked wrong. Now everything outside turns with the ship.
+
+- **The view turns** (`live_turned`). In such a shot `live_sees` points to a matrix made from the ship's own axes for every picture, in all others to the
+  shot's. Ships, bolts, rocks, dust and stars go through it. Whether a rock is alive and in sight is still decided
+  in the shot's level view, so that turning back and forth never makes one come or go; what is heard follows the turned view for ships and bolts, the level one for rocks.
+- **Planet, ring and moon are a mesh** (`SkyMesh`), the 20th object: 80 triangles on 62 points, 310 m around the camera, which stays in their middle; so
+  its matrix is the view alone. One page of 256x256 texels, dithered in the picture's own colours. The DSP sorts it behind everything, for which rocks
+  have to end 50 m sooner in these shots (`SKY`). In 128,026 pictures of the model 3 of 425,593 rocks might be sorted behind a piece of planet, each less than a row high.
+- **Stars are points in groups** (`live_stars`): 515 in 24 groups. One dot product tells whether a group can be in the picture at all, then each star costs up to three. They go into
+  `F_BEHIND`, so the 68030 draws them under the mesh. At most 98 in a picture, room for 160.
+- **What is lost:** the coloured clouds. The backdrop behind the glass is one dark blue.
+- **The planet has three quarters of its size there** (`SEAT_SKY`). What it covers is what costs: at full size a picture from the X-wing took 70.3 ms, now
+  56.0, of that drawing 34.6 and 23.7 (the same four flights, 200 pictures each). Another set of rocks (3, 4, 5 of the larger kinds instead of 5, 4, 3) did not help: 58.3.
+
+- **The DSP draws only what the window shows.** Its free mask does not begin with ones but with the window: 24 pixels a word, 1 = glass.
+  Triangles go front to back against it as always, so what the frame hides is neither textured nor sent. The mask is 1,496 words at `DSP_WINDOW`
+  (Y:$2FAC to $3583, behind the triangles; scenes have no normals there). The host sends it with LOADY before FRAME, only if the shot's window is
+  another than the last one's (`dsp_window`); open shots have a mask of ones. `F_CELLS` now means drawn: free in the window
+  and not in the mask. Otherwise the 68030 would restore the backdrop under the whole cockpit in every picture.
+- **Its own ship is not drawn.** The camera sits exactly in the ship (`grip` 4), which has no matrix, no light and no flames (`S_PILOT`).
+- **Dust** is drawn by the 68030 in front of everything, so a bit per pixel (`S_GLASS`, 4,352 bytes a cockpit) says which dots lie on glass.
+- **A set of meshes of its own** (`SETS`): in a pilot's shots his own ship is missing, and the sky takes its place in the DSP's tables. They are nearly full: 3 x 2,534 +
+  4 x 1,584 = 13,938 of 13,991 X words.
+- **Heard from inside** (`SR_PILOT`): the pilot's own engine is a loop of the cabin's rumble, its instruments and the muffled engine, at full level and in the middle; the other
+  ship's engine is 5 dB quieter. A voice changes its loop at the cut. 36 sounds now, 60.5 s, 745 KB.
+
+| New per shot (`S_`), under `ifd LV_WINDOWS` | |
+|---|---|
+| `S_PILOT` | word: 0, 1 X-wing, 2 TIE |
+| `S_WINDOW` | long: the DSP's mask, offset in `scene.bin`; goes to the picture's record as `L_WINDOW` |
+| `S_GLASS` | long: the bit per pixel, 0 without a cockpit |
+
+| New per picture, under `ifd LV_WINDOWS` | |
+|---|---|
+| `L_WINDOW` | long: the DSP's mask for this picture |
+| `L_BEHIND` | the stars: their number, then place and colour, a word each, for up to `LV_STARS_MOST`; `F_BEHIND` points there, or is 0 |
+| `LV_STARS` (table) | per group its middle, the least cosine to the view, number - 1, then three words of direction and a colour per star |
+
+**Measured** (cycle-exact Hatari, stock 16 MHz and 4 MiB, RGB, with sound; no physical Falcon; [raw figures](docs/performance/films-chase-2026-12-25.json)).
+Unpaced, 300 pictures each of flights 2, 5, 7, 11, 129, 210, 350 and 437:
+
+| Milliseconds | Pictures | Mean | 95 % below | Over 60 | Upload | Clear | Model | Draw |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| X-wing's seat | 462 | 53.8 | 75 | 32 % | 5.0 | 9.2 | 17.7 | 21.4 |
+| TIE's seat | 465 | 55.5 | 85 | 33 % | 6.9 | 8.8 | 18.9 | 20.3 |
+| All other shots | 1,473 | 46.1 | 73 | 26 % | 8.5 | 7.3 | 11.0 | 19.0 |
+
+The stars are about 4 ms of the model's part in a seat (flight 28 with and without them, 43.7 and 39.5 ms). With the sky painted a picture from the seats took 27.3 ms, but
+with smaller rocks and another flight.
+
+Paced, 989 pictures a flight; the flights differ from version to version, so only the means compare:
+
+| | Exactly three blanks | Pictures a second | Longest |
+|---|---|---|---|
+| Rocks up to 22 m, no cockpits, flights 2, 5, 7, 129, 210, 350 | 96.4 % | 16.62 | |
+| Twice that | 93.1 % | 16.47 | |
+| Rocks up to 70 m, fast swerves | 88 % | 16.10 (15.75 to 16.55) | |
+| **As built**: the same rocks, smooth flight, cockpits before a turning sky | 88.3 % (81.2 to 91.1) | 16.12 (15.64 to 16.36) | 8 |
+
+So the size of the rocks is what costs: they have no more triangles, but more pixels. A recording of two minutes (flight 3166) has 15.87 a second.
+
+**Checked:** 550 pictures dumped in Hatari from eight flights (3, 13, 18, 28, 45, 3166 with cockpits, 430 pictures, 244 of them from the seats; 41 and 2069 without, 120)
+equal the model's in every pixel. In flights 5, 129, 350 and 3166 all 990 sound records each and the state of every voice equal the model's. The other
+films' programs did not change by a byte (`frost`: the two of its delay), nor did any other film's DSP program. `chase_hires` has the same tables, and
+80 pictures of flights 7 and 180 equal the model's.
+
+**Other ways to move the sky**, not built. Copying the whole backdrop in every picture takes 33 ms (measured: 32.9 and 33.0 ms, flights 20 and 350,
+300 pictures each). A larger painting moved under the window would cost 16 to 24 ms of that, but cannot tilt, and the bank is most of the motion. Turning a
+painting pixel by pixel on the 68030 would take two to three times the copy (estimate).
+
+**Limits:** `chase_hires` has no cockpits, its 14 MiB are full. The instruments are painted: nothing on them moves.
 
 **How busy the three are** (emulator; the link's share is an estimate from its units
 at 2 us each). `chase`: DSP 30 to 40 ms and 68030 about 40 ms a picture, SSI link
-about a quarter of it. `destroyer`: 75 and 91 ms, with the stream before 101 and 106 and the link about three quarters. In `chase` the two are
+about a quarter of it (before the huge rocks and the cockpits). `destroyer`: 75 and 91 ms, with the stream before 101 and 106 and the link about three quarters. In `chase` the two are
 well balanced. What still blocks both is the hand-over of the vertices through
 the host port, 5 to 13 ms.
 
+#### The chase's sound (`SOUNDS`, 2026-12-25)
+
+The game's own sounds, if `blender/swbf/sounds` has them ([asset conversion](docs/asset-conversion.md#models-of-the-films)); without
+that folder `make_chase_film.py` leaves `SOUNDS` out and the film is silent. `-DSILENT` builds a silent one all the same. Only `chase`
+has sound. **M** switches it off and on.
+
+- **What is heard.** Both engines all the time, louder and to the side as the ships are; a laser per shot; a fly-by when a ship tears past the
+  camera; a whoosh for a rock near the camera, another for one of 20 m radius or more; now and then a bolt that hisses past, a dive of the TIE and the droid. A minute of
+  flight 350 has about 64 laser pairs, 14 rocks and 4 of the droid. 34 sounds, 55.5 s, 684 KB with their tables (`sound.bin`), before the cockpits' two.
+- **Decided with the picture.** `live_sound` writes a record of 44 bytes into the picture's (`L_SOUND`): a cut or not, level and side of both engines, and
+  up to four events. It has random numbers of its own, so a flight stays the same with and without sound. `Director` in `chase_model.py` is
+  the same in Python.
+- **The mixer** has four voices, two of them the engines', at 12,292 Hz. A sample is a byte, the number of its value in a table with one long (left, right) per
+  value: 24 levels, 1.25 dB apart, by five sides, 120 KB, made at the start. Adding two channels is one `add.l`. The levels are limited so that four voices never overflow. The engines
+  hold next to nothing above 3 kHz and have half the rate.
+- **Four frames per sample.** Playback shares clock and format with the DSP's record link, 49.17 kHz and four tracks, of which the DAC gets the first. So a second
+  of sound is 787 KB in the ring (128 KB, 32 pieces of 5.2 ms); two of a sample's four frames are the mean of it and the one before.
+- **When.** TOS's vertical-blank list calls the mixer after the page flip and it fills up to eight pieces ahead, so no late picture can stop the sound. Where the program waits
+  anyway (`show_page`, `prepare_now`) it goes up to 18 ahead. A picture's sounds are mixed as soon as the one before it is on the screen, and so are heard with it. The blank must not read the DMA's
+  address: its registers may be switched to the record channel. It reckons the place from the last one read before `record_start` and the 200 Hz clock.
+
+**Cost**, 300 pictures of flight 350, unpaced, in Hatari: silent 37.3 ms a picture; playback alone, nothing mixed, 38.3; all of it 41.9. So the playback's own
+bus share is 1.0 ms and the mixing 3.6 of 42. Not faster: the data cache on during the mixing (44.0 against 43.8 ms).
+
+**Would the DSP mix it for less?** Not built; an estimate. It has the time (alone it needs 31 to 45 ms of the 60 in the first 130 pictures of four flights) and about 1,600 free Y words. But the arithmetic is
+the smaller part: the 68030 would still send up to 740 codes a picture through the host port, take 740 pairs back and write each into four frames. That
+might save 2 ms a picture, and the sound would depend on the pictures: the slowest takes 129 ms.
+
+**The delay that locked itself** (found with the sound, but older). `show_page` shows a picture at its step's time plus a common delay, which grows
+when one is late, up to 300 ms. Three pages hold three steps, 180 ms here. With 215 ms every third picture waited so long for its page that the next step was
+overdue; that one was left out, was late again and kept the delay up. After one heavy passage the pattern 6-3-3 blanks went on for 30
+pictures, which needed no more than 53 ms each. With `LIVE` the most is now two and a half steps (`DELAY_MAX`). Pictures of six blanks among 989, with sound: flight 350 13 -> 0, flight 5 22 -> 0.
+
+| Hatari, 989 pictures, paced | Exactly three blanks | A second | Longest |
+|---|---:|---:|---:|
+| Silent, flights 350, 2, 7, 5, 11 | 97.9, 98.4, 98.7, 98.7, 97.2 % | 16.64 to 16.66 | 4, once 5 |
+| With sound, flights 350, 2, 7, 5, 11 | 95.5, 97.7, 97.0, 94.8, 94.6 % | 16.60, 16.65, 16.66, 16.55, 16.53 | 5 |
+
+`frost` keeps exactly four blanks in 99.7 % with either limit; `chase_hires` stays exactly five in 88.8 and 87.3 % (flights 350 and 5; 88.8 and 85.6 before).
+
+**Checked** in Hatari: 520 pictures of four flights with the sound on, and 100 of `chase_hires` from two, equal the model's in every pixel. 2,200 sound records of two flights equal the
+model's, and 990 of a paced recording, 15 of them with steps left out. The state of every voice in 11,633 pieces equals the same mixer in Python, and the recorded sound follows that
+mix for 60 s without a gap. The three T-Rex programs and all films but the chases and `frost` (the two bytes of its delay) did not change by a byte. Nobody has heard it on a Falcon030 yet.
+`-DSOUND_TRACE` logs records and voices to `SOUND.RES`.
+
 #### The chase at 640x256 (`chase_hires`, 14 MiB)
+
+It has no sound: 13.5 of its 14 MiB are in use, and tables, ring and sounds need more than what is left.
 
 The same model and the same view with 4.7 times the pixels. A picture is two of
 the model's steps, which last 50 ms here instead of 60, so all is a fifth faster.
@@ -998,7 +1164,7 @@ refresh is a little faster than 50 Hz.
 from X:$0800 (with the larger rings $0C00 or $1000), at most 1,999 triangles at 312 rows, and depth within
 2,048 buckets of 48 (`chase`, `frost`: 16, up to 327 m), or finer ones by `DEPTH`. The near plane is at 500 units; a film
 puts a hidden object 30,000 behind the camera. The DSP program ends at P:$073B,
-`WIDE` P:$076F, `LIVE` P:$0771, both P:$07A8, of $07A9: `chase_hires` has one word left. The film player's stream buffers
+`WIDE` P:$076F, `LIVE` P:$0771, with `WINDOWS` P:$077A, `LIVE` and `WIDE` P:$07A8, of $07A9: `chase_hires` has one word left. The film player's stream buffers
 have 64 KB (`WIDE`: 128) unless the tool sees that the fullest picture needs more (`STREAM_KB`,
 castle and church: 128, `church_hires`: 2 x 128): too small a buffer hangs the program. `FILM_FIRST=n` lets a test begin with picture n,
 so that a long film can be compared in parts side by side.
@@ -1023,7 +1189,7 @@ joints. The larger leg texture shows more and costs nothing.
 **Films (2026-12-24), section 1.6.** On the release's renderer, Hatari only:
 two walkers at 256x176 **63.7 ms / 15.7 FPS**, one at 640x312 **112.8 ms / 8.9
 FPS**, a Star Destroyer at 640x256 **91.0 ms / 11.0 FPS**, the endless asteroid chase
-at 256x136 **39.3 ms / 25.4 FPS** and at 640x256 **86.0 ms / 11.6 FPS**, the endless battle on the ice at 256x136
+at 256x136 **49.4 ms / 20.2 FPS** and at 640x256 **86.0 ms / 11.6 FPS**, the endless battle on the ice at 256x136
 **54.2 ms / 18.5 FPS**. Every pixel a polygon: a castle at 256x200 **140.8 ms / 7.1 FPS**, with lit textures **101.8 ms / 9.8 FPS**, a
 church at 256x176 **106.8 ms / 9.4 FPS**, and at 640x216 **258.1 ms / 3.9 FPS**. All unpaced.
 

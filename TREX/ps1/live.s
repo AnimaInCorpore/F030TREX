@@ -64,6 +64,13 @@ send_frame
 	bsr	send_set
 .has_it
 	endc
+	ifd	LV_WINDOWS
+	move.l	L_WINDOW(a6),d0
+	cmp.l	dsp_window,d0
+	beq.s	.same_window
+	bsr	send_window
+.same_window
+	endc
 	moveq	#3,d0
 	bsr	dsp_send
 	move.l	F_POSE(a6),d0
@@ -104,6 +111,29 @@ send_frame
 	dbra	d7,.pose
 	dbra	d6,.object
 	rts
+
+	ifd	LV_WINDOWS
+; Another shot, another cockpit, or none: d0 = what the DSP's mask begins with
+send_window
+	move.l	d0,dsp_window
+	lea	data,a0
+	add.l	d0,a0
+	moveq	#2,d0				; LOADY
+	bsr	dsp_send
+	move.l	#DSP_WINDOW,d0
+	bsr	dsp_send
+	move.l	#HEIGHT*((WIDTH+23)/24),d0
+	bsr	dsp_send
+	move.w	#HEIGHT*((WIDTH+23)/24)-1,d1
+.word	SENDABLE
+	move.l	(a0)+,HOST_DATA(a5)
+	dbra	d1,.word
+	rts
+
+	bss
+dsp_window	ds.l	1			; which one it has
+	text
+	endc
 
 ; The end of a picture: where the DSP has drawn, for the page's next turn
 read_cells
@@ -255,7 +285,11 @@ live_cross
 
 ; Three axes at (a0) seen in the view: (a3)+.  Uses d0-d4/d6/a1
 live_turn
+	ifd	LV_WINDOWS
+	move.l	live_sees,a1
+	else
 	move.l	live_shot,a1
+	endc
 	lea	S_VIEW(a1),a1
 	moveq	#3-1,d6
 .axis	movem.w	(a0)+,d0-d2
