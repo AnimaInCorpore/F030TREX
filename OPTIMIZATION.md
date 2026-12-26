@@ -139,6 +139,10 @@ A/B.
   through the 16-tap one, 4-8 through the 24-tap one, 9 through the 12-tap one,
   10-12 through the 24-tap one. The matrix uses the angles from before the
   step's update, the translation is the one after it.
+- **Rotation.** By the tilt, then by the turn. Third row, before the camera's
+  scale of (-4098, 2048, -4098)/4096: -sin(turn)*cos(tilt), +sin(tilt),
+  cos(turn)*cos(tilt). The lights turn with the same matrix. Until 2026-12-26 the
+  sine of the tilt had the wrong sign there (see Validation).
 - **Projection.** GTE arithmetic: H = 1000, 16.16 screen X and Y, the 640-pixel
   X scaled by 0.4 with 12 fractional bits kept. Back faces by NCLIP, order by
   the average depth in buckets of OTZ/4.
@@ -238,8 +242,8 @@ them to 0 again at its end. The host clears the table once at the start.
 - The codes are jump distances in the drawing loop. vasm would shorten the
   handlers' branches, so the table is raw words and `ds.b` size checks stop the
   build if a handler moves.
-- Mean 20,100 units a picture (34,246 before). Longest seen in 420 random
-  views: 73,434 of a buffer's 131,072.
+- Mean 20,100 units a picture (34,246 before). Longest seen in 780 random
+  views: 74,457 of a buffer's 131,072.
 
 **DSP transmit ring.** 512 words at X:$0600, a modulo buffer. The walker writes
 through R3; a two-instruction interrupt at P:$10 and P:$12 sends through R7. TIE
@@ -336,6 +340,29 @@ first version (this one hashed with music, at 4 and 14 MiB).
 Against the capture (averaged down to 256 columns) they differ by 5.36 of 255
 rms on average, at most 10.23 at step 232, mostly the 32 light levels and edges.
 
+- **Wrong depth in every tilted view, found and fixed on 2026-12-26.** One sign in
+  `send_frame` was wrong, -sin(tilt) for +sin(tilt) in the third row. The matrix
+  was then no rotation: from above or below, far parts lay over near ones (the
+  gums over the skull, a leg over the body), had the wrong size and the wrong
+  light. The opening never tilts, so its 330 pictures could not show it, and the
+  random views were compared only with the first version, which had the fault too.
+  Now the matrix equals the original's in every bit in 380 pictures, 102 of them
+  tilted, and the light matrix in 99 of 99 tilted ones. The 330 pictures and
+  their time (93.8 ms) are the same as before.
+- **Against the original with keys held** (Hatari against `tools/ps1ref`, which
+  gets the same keys two pictures earlier; its picture n-1 is step n), rms of 255:
+
+  | 256 columns | Pictures | Before | Now | Most, now |
+  |---|---:|---:|---:|---:|
+  | Opening | 114 | 3.5 | 3.5 | 8.0 |
+  | Keys, level | 180 | 4.0 | 3.9 | 8.9 |
+  | Keys, tilted up to 11 degrees | 263 | 7.4 | 4.8 | 9.7 |
+  | Keys, tilted more | 236 | 10.0 | 3.6 | 9.5 |
+
+  Three random key plans of 1,800 steps (2,062 pictures with keys, nearly all
+  tilted, many from close by) differ by 5.0 on average and 13.2 at most. In the
+  worst ones the same parts lie in front as in the original; what is left is the
+  grain of the texture.
 - **Rig:** 66 steps and 420 random views, many from close by, compared
   with the first version by triangle, bank and texel: no pixel differs, none is
   drawn twice, no stream breaks, no band is too narrow.
@@ -344,6 +371,9 @@ rms on average, at most 10.23 at step 232, mostly the 32 light levels and edges.
   replace it. Corners between 1,023 and 1,024 were rejected, which the GTE does
   not do. The first version has that fault too, and the comparison views where it
   shows were repeated with the fault corrected in it.
+- **These views had the wrong sign too.** Repeated with the right one in 360 other
+  random views: no solid pixel is drawn twice, the longest stream has 74,457 of
+  131,072 units, and in 120 more the highest light level is 31.
 - **Light overflow, found and fixed on 2026-12-24.** The bank was `tint<<5 |
   level`, and a level of 32 or more became the next tint's level 0: black patches
   with straight upper edges under the jaw and on the neck in views from above. The
@@ -413,7 +443,7 @@ before), so on a 4 MB Falcon there is little room for resident programs.
 (ms; "DSP alone" is the simulator rig at 68 clocks a unit, all 330 pictures.) From far away the
 DSP sets the pace and music costs nothing. In the close-ups (145 to 209) it is the
 68030, so music costs more than its average there: 35 to 37 ms a picture.
-In real time, with music, a recording of `TREXTOUR.TOS` shows 646 pictures in 121 s, 5.34 a second
+In real time, with music, a recording of `TREXTOUR.TOS` shows 656 pictures in 121 s, 5.42 a second
 (563, 4.65 a second, before): its camera stays closer than the show's.
 
 **What made it faster:**
@@ -496,8 +526,12 @@ A place is (row * 640 + column) / 4. A span's x counts from it, and the next spa
 - **In one session** the program, the program again, the 256-column one and this one start and run, at 4 and 14 MiB.
 - **The demo at 256 columns is untouched:** its DSP program and `TREX.TOS` are the same to the byte, and so are its 330
   pictures.
-- **Against the original's capture:** checked side by side with the first version (steps 130, 175 and 250).
-  There is no measured difference as at 256 columns yet.
+- **Tilted views were wrong here too** until 2026-12-26, in this version and in `TREXTOUR.TOS` (1.5, Validation). The
+  same line repairs them; the 330 pictures are the same as before (`9104dd04…`). The random views above had the wrong sign.
+  600 others with the right one: 38 pixels at the edges in the worst 60, nothing left over, longest 41,264 units.
+- **Against the original with keys held,** at its own 640 columns: the opening differs by 2.1 rms of 255 (most 7.0), level views
+  by 2.3 (6.2), views tilted up to 11 degrees by 2.8 (6.9), views tilted more by 2.1 (5.3). A random key plan with many
+  close views (328 pictures) differs by 6.1 on average and 12.5 at most, again only in the texture's grain.
 
 **The films use the same two ideas** since the same day, with other codes: 1.6, "How the pixels travel".
 

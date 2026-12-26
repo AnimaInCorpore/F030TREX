@@ -1060,8 +1060,7 @@ send_frame
 	move.w	d4,10(a1)			; -(cy*sx)
 	MUL12	d1,d2
 	move.w	d2,12(a1)			; -sy*cx
-	neg.w	d0
-	move.w	d0,14(a1)			; -sx
+	move.w	d0,14(a1)			; sx
 	MUL12	d1,d3
 	move.w	d3,16(a1)			; cy*cx
 
