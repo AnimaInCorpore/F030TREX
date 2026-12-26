@@ -458,7 +458,6 @@ SIZES = (3000, 4000), (1000, 2000), (120, 240)    # their radii, cm: least, most
 if HIRES:                       # wider pictures leave the DSP less memory, and lit texels
                                 # the 68030 none for more than two X-wings
     SETS = (("fine", "lod5"), (2, 3, 4)), (("lod5", "lod5"), (4, 3, 3))
-    SIZES = (700, 1500), (240, 480), (90, 170)
 if COCKPITS:                    # the seats' own: the fighter is behind the one and around the
     SETS += (("lod5", None), (5, 4, 3)),        # other, which leaves room for the sky
 
@@ -630,7 +629,7 @@ def main(models, out, film=0, seed=1, late=0):
             ("SPLIT_R", model.SPLIT_R[0][0]), ("SPLIT_R_MORE", model.SPLIT_R[0][1]), ("SPLIT_R2", model.SPLIT_R[1][0]), ("SPLIT_R2M", model.SPLIT_R[1][1]),
             ("SPLIT_NEAR", model.SPLIT_NEAR[0]), ("NEAR_BY", model.SPLIT_NEAR[1]), ("SPLIT_FAR", model.SPLIT_FAR[0]), ("FAR_BY", model.SPLIT_FAR[1]))]
         return heard + [("LV_" + name, value) for name, value in (
-            ("STEP", model.STEP), ("PACE", model.PACE), ("ACROSS", model.ACROSS), ("KNOT", model.KNOT), ("FINE", model.FINE), ("AHEAD", model.AHEAD), ("RING", model.RING), ("WILD", int(model.WILD)), ("POINTS", model.POINTS), ("LIFT", model.LIFT[0]), ("LIFT_TIE", model.LIFT[1]), ("AFAR", model.AFAR), ("TRAP_MOST", model.TRAP_MOST), ("SALVO", model.SALVO), ("PAUSE", model.PAUSE),
+            ("STEP", model.STEP), ("PACE", model.PACE), ("ACROSS", model.ACROSS), ("KNOT", model.KNOT), ("FINE", model.FINE), ("AHEAD", model.AHEAD), ("RING", model.RING), ("POINTS", model.POINTS), ("LIFT", model.LIFT[0]), ("LIFT_TIE", model.LIFT[1]), ("AFAR", model.AFAR), ("TRAP_MOST", model.TRAP_MOST), ("SALVO", model.SALVO), ("PAUSE", model.PAUSE),
             ("PAUSE_MORE", model.PAUSE_MORE), ("STRAIGHT", model.STRAIGHT), ("TRAP", model.TRAP), ("LEAD", model.LEAD), ("TRIES", model.TRIES), ("RUN", model.RUN), ("RUN_MORE", model.RUN_MORE), ("SWERVE", model.SWERVE), ("SWERVE_MORE", model.SWERVE_MORE),
             ("NARROW", model.NARROW), ("NARROW_MORE", model.NARROW_MORE), ("BIG", model.BIG), ("BIG_MORE", model.BIG_MORE), ("LESS", model.LESS), ("LESS_MORE", model.LESS_MORE),
             ("SPARE", model.SPARE), ("SPARE_MORE", model.SPARE_MORE), ("PATIENCE", model.PATIENCE), ("PASSED", model.PASSED),

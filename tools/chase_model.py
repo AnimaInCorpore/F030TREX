@@ -28,7 +28,6 @@ NO_Z = -30000               # behind every camera
 ONE = 16384
 ROLL, TILT = 34, 60         # steps a swing to the side and back takes; how far, of 1024 a turn
 LIFT = 1250, 1600           # how little the ships bank into their turns
-WILD = True                 # the X-wing swings aside when it is shot at, and rocks come closer
 BOLT_LIFE, BOLT_STEP, BOLTS = 17, 1140, 4
 SALVO, PAUSE, PAUSE_MORE = 8, 15, 19    # steps between pairs of bolts, and rows of them
 STRAIGHT, TRAP = 22, 6      # steps it flies straight on into a trap; those of the interval
@@ -98,7 +97,7 @@ def spline():
 
 def rolls():
     """Never all the way round: a fighter that turns over looks as if it had been hit."""
-    return [round(math.sin(math.pi * k / (ROLL * FINE)) ** (3 if WILD else 2) * TILT) for k in range(ROLL * FINE)]
+    return [round(math.sin(math.pi * k / (ROLL * FINE)) ** 3 * TILT) for k in range(ROLL * FINE)]
 
 
 SPLINE, ROLLS = spline(), rolls()
@@ -349,15 +348,9 @@ WIDE, HIGH = round(128 / 400 * ONE), round(68 / 1000 * ONE)     # half the pictu
 
 def hires():
     """The same view at 640 x 256, interlaced: a pixel is .923 rows wide."""
-    global WIDTH, HEIGHT, ACROSS, LENS, PACE, HIGH, BIG, BIG_MORE, LESS, LESS_MORE
-    global TRAP_MOST, POINTS, SWAY, LIFT, KNOT, AHEAD, ROLL, TILT, WILD, STRAIGHT, TRAP, SPLINE, ROLLS
-    global SPLIT_NEAR, SPLIT_FAR
+    global WIDTH, HEIGHT, ACROSS, LENS, PACE, HIGH, KNOT, ROLL, STRAIGHT, TRAP, SPLINE, ROLLS
     WIDTH, HEIGHT, ACROSS, LENS, PACE = 640, 256, 1000, 443, 2
-    # The flight as it was: larger rocks and faster turns are not measured there
-    BIG, BIG_MORE, LESS, LESS_MORE, TRAP_MOST = 1200, 1000, 600, 500, 1500
-    KNOT, AHEAD, ROLL, TILT, WILD, STRAIGHT, TRAP = 21, 13, 27, 70, False, 29, 8
-    POINTS, SWAY, LIFT = 4, 1, (926, 1183)
-    SPLIT_NEAR, SPLIT_FAR = (20, 600), (31, 840)        # as far away as there: this spline has no SWAY
+    KNOT, ROLL, STRAIGHT, TRAP = 19, 41, 26, 7          # the same flight in steps of 50 ms
     SPLINE, ROLLS = spline(), rolls()
     HIGH = round(128 / 1000 * ONE)
 
@@ -517,7 +510,7 @@ class Chase:
     def swing_to(self, who, start, way):
         """A ship swings aside from step start: out of the bank it will be in, or it might turn over"""
         self.rolls[who] = [-1000, 1]
-        if WILD and start >= 0:
+        if start >= 0:
             way = 1 if self.ship(who, start + ROLL // 2)[1][0][1] < 0 else -1
         self.rolls[who] = [start, way]
 
@@ -606,8 +599,8 @@ class Chase:
         apart = self.parting(self.now)
         if apart:                       # till they are together again
             self.cut_at = self.block_at + (POINTS // 2 + 1) * KNOT + TRAP + self.rnd(KNOT)
-            if shot.anchor is None and self.seats:
-                self.cut_at += 20       # both come by close to it
+            if shot.anchor is None:     # with seats both come by close to it, else one is far off
+                self.cut_at += 20 if self.seats else -10
         if PACE > 1:                    # drawn a cut early: its sky gets painted meanwhile
             self.next = self.other(self.cut_at)
         self.lag, self.swing = shot.lag[0] + self.rnd(shot.lag[1]), shot.lag[2]
@@ -680,9 +673,7 @@ class Chase:
         shot, kind = self.shots[self.shot], self.kinds[rock.kind]
         self.stats["tries"] += 1
         r = kind["size"][0] + self.rnd(kind["size"][1])
-        z = shot.depth[0] + self.rnd(shot.depth[1])
-        if WILD:                            # that is its surface: so there is room for large ones
-            z += r
+        z = shot.depth[0] + self.rnd(shot.depth[1]) + r     # that is its surface: so there is room for large ones
         flow = self.flow[2]                 # steps until it is there, from out of sight
         ahead = SPARE if abs(flow) < ASIDE else quotient(FAR - z, -flow) if flow < 0 else quotient(z + r, flow)
         ahead = self.rnd(ahead + 1) if anywhere else ahead + 1 + self.rnd(SPARE_MORE)
@@ -837,7 +828,7 @@ class Chase:
             a = self.rnd(1024)
             self.miss = [SINE[a + 256] * 270 >> 14, SINE[a] * 270 >> 14]
             # The X-wing swings out of their way, but not each time: somebody sits in there
-            if WILD and self.now > self.rolls[0][0] + ROLL + 3 * KNOT:
+            if self.now > self.rolls[0][0] + ROLL + 3 * KNOT:
                 self.swing_to(0, self.now, 1)
         gun = [(-35, 35)[self.second], -90, 280]
         at = [s32(p + ((axes[0][i] * gun[0] + axes[1][i] * gun[1] + axes[2][i] * gun[2]) >> 14) + (0, 40, 0)[i]) for i, p in enumerate(at)]

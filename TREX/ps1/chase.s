@@ -132,7 +132,7 @@ WEIGH	macro					; \3 = the weights at \1(a1) times the
 	Q14	\3
 	ext.l	\3
 	endm
-	ifnd	LIVE_LATE			; for tests: 26885 (chase_hires: 20484) is
+	ifnd	LIVE_LATE			; for tests: 26885 (chase_hires: 22640) is
 LIVE_LATE	equ	0			; just before the way in cm wraps, after 4.8 days
 	endc
 
@@ -205,7 +205,6 @@ engine_start
 	include	"chase_sound.s"
 	endc
 
-	if	LV_WILD
 ; The ship of (a0) in live_rolls swings aside from step d1: way d2, but if that is
 ; known out of the bank it will be in, or it might turn over.  Uses d0-d7/a0-a3.
 live_aside
@@ -229,7 +228,6 @@ live_aside
 	move.l	d1,(a0)
 	move.w	d2,4(a0)
 	rts
-	endc
 
 ; ---- The way ------------------------------------------------------------------
 ; a0, a1 = control points and weights at step d0 and live_fine parts; a0 = a
@@ -460,14 +458,9 @@ live_extend
 	subq.l	#6,d1
 	muls.l	#LV_KNOT,d1
 	move.w	live_side,d2
-	if	LV_WILD
 	movem.l	d6-d7,-(sp)
 	bsr	live_aside
 	movem.l	(sp)+,d6-d7
-	else
-	move.l	d1,(a0)
-	move.w	d2,4(a0)
-	endc
 .no_roll
 	; what it would have met without the turn in the last interval that is known
 	lsl.w	#4,d6
@@ -1060,12 +1053,14 @@ live_cut
 	bsr	live_rnd
 	addi.l	#(LV_POINTS/2+1)*LV_KNOT+LV_TRAP,d0
 	add.l	live_block_at,d0
-	ifd	LV_WINDOWS
 	tst.w	S_ANCHOR(a2)
 	bpl.s	.till
+	ifd	LV_WINDOWS
 	moveq	#20,d1				; both come by close to it
-	add.l	d1,d0
+	else
+	moveq	#-10,d1				; one is far off, the other soon gone
 	endc
+	add.l	d1,d0
 .till	move.l	d0,live_cut_at
 .together
 	if	SPARES				; drawn a cut early: its sky gets
@@ -1225,9 +1220,7 @@ live_offer
 	move.w	S_DEPTH+2(a2),d0
 	bsr	live_rnd
 	add.w	S_DEPTH(a2),d0
-	if	LV_WILD
 	add.w	live_r,d0			; so far off is its surface
-	endc
 	move.w	d0,d7				; distance
 	move.w	S_FLOW+4(a2),d2
 	cmpi.w	#LV_ASIDE,d2
@@ -1804,8 +1797,8 @@ live_shoot
 	muls.w	#270,d1
 	Q14	d1
 	move.w	d1,live_miss+2
-	if	LV_WILD				; the X-wing swings out of their way, but not
-	move.l	live_now,d1			; each time: somebody sits in there
+	move.l	live_now,d1			; the X-wing swings out of their way, but not
+						; each time: somebody sits in there
 	lea	live_rolls,a0
 	move.l	(a0),d0
 	addi.l	#LV_ROLL+3*LV_KNOT,d0
@@ -1816,7 +1809,6 @@ live_shoot
 	lea	live_body,a2			; the fighter again
 	bsr	live_fighter
 .swings
-	endc
 .aimed	move.w	live_next_bolt,d0
 	move.w	d0,d1
 	addq.w	#1,d1

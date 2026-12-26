@@ -80,7 +80,7 @@ runs, endless and never the same twice, sometimes from the pilots' seats (256 co
 16 pictures a second in cycle-exact Hatari). `FILM=hoth` is two AT-ATs in a snowstorm (256 columns, 12.5 a
 second), `FILM=hoth_hires` one of them at 640x312 and `FILM=destroyer` a Star
 Destroyer before the Death Star at 640x256 (both 8.3 a second). `FILM=chase_hires` is
-the chase at 640x256 and 10 pictures a second; it needs 14 MB. `make FILM=chase
+the chase at 640x256 and 9.5 pictures a second; it needs 14 MB. `make FILM=chase
 film_run` plays the result, `film_bench` measures. These are made from locally
 installed games ([how to export the models](docs/asset-conversion.md#models-of-the-films)),
 so neither models nor programs are in this repository. `FILM=frost` needs no game:

@@ -1,0 +1,184 @@
+{
+ "description": "OPTIMIZATION.md 1.6, 'The chase at 640x256', huge rocks: the sizes of the chase at 256 columns. Otherwise as in films-chase-hires-smooth-2026-12-26.json, the version before. 'unpaced': every picture as soon as it is ready, PS1_BENCH=900. 'paced': as shown, 989 pictures a flight; 'five_blanks_percent': the share that stays exactly five blanks on the screen. 'model': hours of flight in tools/chase_model.py. Emulator only.",
+ "hatari": "e0ba35347e5783793888a637e2d3bc181ef265910329a30cdac8b69e282ef46b",
+ "hatari_options": "--machine falcon --cpulevel 3 --cpuclock 16 --fpu none --mmu false --cpu-exact true --compatible true --data-cache true --addr24 true --videl-contention true --monitor rgb --dsp emu --memsize 14 --fast-boot true --patch-tos true",
+ "films": {
+  "chase_hires": {
+   "size": "640x256",
+   "memory_mib": 14,
+   "triangles": 2384,
+   "vertices": 1488,
+   "film_tos_bytes": 11177648,
+   "film_tos_sha256": "d453e0368fb76670a909a028f2067e117e2b6bc8eedc5fa62a731366b1d0e557",
+   "tables_sha256": "592414976060627ce0c726534af4f89782d9e14e6749d63772b65c683f69ed5b",
+   "unpaced": {
+    "pictures": 7200,
+    "ms": 88.6,
+    "ms_95_percent": 176.0,
+    "over_100_ms_percent": 27.4,
+    "slowest_ms": 299.0,
+    "stages_ms": {
+     "motion": 0.8,
+     "upload": 7.0,
+     "clear": 26.8,
+     "model": 9.9,
+     "draw": 44.0
+    },
+    "ms_per_seed": {
+     "2": 93.9,
+     "5": 86.3,
+     "7": 83.9,
+     "11": 94.5,
+     "129": 92.5,
+     "210": 86.5,
+     "350": 85.6,
+     "437": 85.3
+    },
+    "by_scene": {
+     "run": {
+      "pictures": 2302,
+      "ms": 91.9,
+      "over_100_ms_percent": 25.0
+     },
+     "parting_standing_camera": {
+      "pictures": 651,
+      "ms": 66.9,
+      "over_100_ms_percent": 4.5
+     },
+     "parting_with_the_tie": {
+      "pictures": 532,
+      "ms": 95.7,
+      "over_100_ms_percent": 38.0
+     },
+     "parting_with_the_x_wing": {
+      "pictures": 235,
+      "ms": 91.1,
+      "over_100_ms_percent": 31.1
+     },
+     "first_after_a_cut": {
+      "pictures": 160,
+      "ms": 186.6,
+      "over_100_ms_percent": 100.0
+     },
+     "else": {
+      "pictures": 3320,
+      "ms": 84.4,
+      "over_100_ms_percent": 28.1
+     }
+    }
+   },
+   "paced": {
+    "2": {
+     "a_second": 9.11,
+     "five_blanks_percent": 76.9,
+     "longest": 12
+    },
+    "5": {
+     "a_second": 9.68,
+     "five_blanks_percent": 88.1,
+     "longest": 12
+    },
+    "7": {
+     "a_second": 9.61,
+     "five_blanks_percent": 85.7,
+     "longest": 11
+    },
+    "129": {
+     "a_second": 9.43,
+     "five_blanks_percent": 83.3,
+     "longest": 12
+    },
+    "210": {
+     "a_second": 9.55,
+     "five_blanks_percent": 87.2,
+     "longest": 11
+    },
+    "350": {
+     "a_second": 9.61,
+     "five_blanks_percent": 85.9,
+     "longest": 11
+    }
+   },
+   "dsp_alone_ms": {
+    "2": 63.6,
+    "4": 51.1,
+    "6": 64.5,
+    "10": 57.6,
+    "13": 62.4,
+    "17": 60.5,
+    "18": 58.5,
+    "24": 74.3,
+    "27": 61.4,
+    "29": 64.0,
+    "45": 68.4,
+    "52": 62.5,
+    "2 late": 63.6,
+    "3 late": 67.0,
+    "9 late": 55.5,
+    "11 late": 73.3
+   },
+   "pictures_compared": 3680,
+   "different_pixels": 0,
+   "longest_stream_bytes": 74644,
+   "stream_buffer_bytes": 393216,
+   "model": {
+    "seconds_between_partings": {
+     "least": 25,
+     "mean": 35,
+     "most": 51
+    },
+    "hours_of_partings": 44.0,
+    "partings": 4488,
+    "rocks_gone_when_passed": 0,
+    "most_bank_degrees": 65,
+    "most_load_g": 7.5,
+    "most_bank_where_they_part_degrees": 60,
+    "seconds_of_bare_rock_median": 1.8,
+    "hours_for_corners_inside_a_rock": 35.2,
+    "corners_inside_a_rock": 0,
+    "least_gap_m": 1.4,
+    "steps_for_the_near_plane": 2396594,
+    "parting_rocks_cut": 0,
+    "others_cut_percent": 0.12,
+    "steps_for_rocks_appearing_inside": 2895000,
+    "rocks_appearing_inside": 0,
+    "hours_for_unknown_control_points": 21.0,
+    "unknown_control_points": 0,
+    "rocks_over_5_m_a_minute": {
+     "within_13_m": 4.8,
+     "within_20_m": 12.8,
+     "within_30_m": 20.1
+    },
+    "rocks_at_bends_there_percent": {
+     "outside": 73.6,
+     "inside": 74.6
+    }
+   }
+  },
+  "chase": {
+   "near_plane_cuts_percent": 0.11,
+   "rocks_over_5_m_a_minute": {
+    "within_13_m": 4.8,
+    "within_20_m": 13.4,
+    "within_30_m": 20.5
+   },
+   "rocks_at_bends_there_percent": {
+    "outside": 67.6,
+    "inside": 71.4
+   }
+  },
+  "chase_without_cockpits": {
+   "option": "COCKPITS=0",
+   "near_plane_cuts_percent": 0.15,
+   "rocks_over_5_m_a_minute": {
+    "within_13_m": 4.0,
+    "within_20_m": 12.4,
+    "within_30_m": 19.9
+   },
+   "rocks_at_bends_there_percent": {
+    "outside": 70.6,
+    "inside": 75.2
+   }
+  }
+ }
+}
