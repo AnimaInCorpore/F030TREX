@@ -11,20 +11,22 @@ pictures a second, with or without music; no Falcon has run it yet.
 
 ![Original above, Falcon below](docs/previews/trex-ps1-vs-falcon.png)
 
-| Key | Original button |
-|---|---|
-| Arrows | D-pad: move |
-| W, S | Triangle, cross: tilt |
-| A, D | Square, circle: turn |
-| Q, E | L1, R1 |
-| 1, 3 | L2, R2 |
-| Q+S, E+W | L1 + cross, R1 + triangle: nearer, farther |
-| Esc | Select: quit |
-| Space | Show every step instead of keeping time |
-| M | Music off and on |
+| Key | What it does | Original button |
+|---|---|---|
+| Arrows | Move the T-Rex | D-pad |
+| A, D | Turn it | Square, circle |
+| W, S | Tilt it: snout up, snout down | Triangle, cross |
+| 1 | Open the mouth | L2 |
+| 3 | Bare the teeth | R2 |
+| Q, E | Turn the head to the viewer, away | L1, R1 |
+| Q+S, E+W | Nearer, farther (the head turns and the body tilts as well) | L1 + cross, R1 + triangle |
+| Esc | Quit | Select |
+| Space | Show every step instead of keeping time | |
+| M | Music off and on | |
 
-Any button takes over from the show; without input it ends after 100 seconds,
-like the original.
+The opening, about 10 seconds, runs by itself; only Esc, Space and M work during
+it. After that the T-Rex follows the keys for as long as they are held. Without
+input the demo ends after 100 seconds, like the original.
 
 ## Download
 

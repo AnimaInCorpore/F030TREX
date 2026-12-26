@@ -154,8 +154,17 @@ A/B.
   it. The Falcon steps by the clock and skips pictures, but shows only the
   original's own steps, none in between: step 273 is ready at 9.67 s, the
   original's comes at 9.56 s.
-- **Input and end.** Any button takes over from the choreography. Select leaves,
-  and so do 5,001 blanks without input (100.5 s; the Falcon left at 100.49 s).
+- **Input and end.** The choreography ignores every button but Select until step
+  273; from then on the controls follow the pad. Checked in the original: with
+  the D-pad's left held from picture 50 on, the first picture that differs is
+  number 275 of 330. The Falcon version, with square held from step 100 on, shows the same
+  pictures as without until then. Select leaves at any time, and so do 5,001
+  blanks without input (100.5 s; the Falcon left at 100.49 s).
+- **What the buttons do** (Hatari, each held for 2.9 s): the D-pad moves the
+  T-Rex, square and circle turn it, triangle and cross tilt it. L2 opens the
+  mouth (target 4), R2 bares the teeth (5), R1 turns the head away from the
+  viewer (6), L1 towards the viewer (8). L1 with cross brings it nearer, R1 with triangle takes it
+  farther away; both still do what each button does alone.
 
 **Division of work.** The 68030 runs the motion, copies music, clears the page by
 8-row bands and copies texels. The DSP morphs, transforms, culls, sorts by

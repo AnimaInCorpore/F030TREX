@@ -32,19 +32,26 @@ the Hatari emulator only.
 
 KEYS
 ----
-  Arrows    move (D-pad)
-  W, S      tilt (triangle, cross)
-  A, D      turn (square, circle)
-  Q, E      L1, R1
-  1, 3      L2, R2
+  Arrows    move the T-Rex
+  A, D      turn it
+  W, S      tilt it: snout up, down
+  1         open the mouth
+  3         bare the teeth
+  Q, E      head to you, away
   Q+S, E+W  nearer, farther
-  Esc       quit (Select)
   Space     every step / keep time
   M         music off / on
+  Esc       quit
 
-The show runs by itself until you press
-a button.  Without input it ends after
-100 seconds, like the original.
+On the pad: D-pad; square, circle;
+triangle, cross; L2; R2; L1, R1; Esc
+is Select.
+
+The opening, about 10 seconds, runs by
+itself: only Esc, Space and M work
+then.  After it the T-Rex is yours.
+Without input the demo ends after 100
+seconds, like the original.
 
 
 WHAT IT DOES TO THE MACHINE
@@ -65,23 +72,23 @@ Mesh
 
 DSP56001
   Morph, transform, projection, back
-  faces, three lights per corner, fog,
-  and every span down to the texel.
+  faces, depth order, what is hidden,
+  three lights per corner, fog, and
+  every span down to the texel.
 
 68030
-  Motion, depth sort, and copying the
+  Motion, music, and copying the
   texels to a true colour page.
 
 
 SPEED
 -----
 Hatari, set to a stock 16 MHz Falcon
-with exact timing: 6.6 pictures a
-second with music, 7.4 without.  It
-has not run on a real Falcon yet, so
-expect a different number there.  The
-show keeps its pace by skipping
-pictures.
+with exact timing: 10.7 pictures a
+second, with music or without.  It has
+not run on a real Falcon yet, so expect
+a different number there.  The show
+keeps its pace by skipping pictures.
 
 
 CREDITS
