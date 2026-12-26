@@ -13,6 +13,11 @@
 ;   C_ROW | r            place of the next span: (row * WIDTH + column) / 4
 ;   C_TRI | r            a triangle: number * 8, place
 ;   C_END | 0            the picture is complete
+;   C_DARK | x           so many pixels, which become half as bright once everything
+;                        is drawn (the race's shadows, ridge.s)
+;   C_COPY | x           so many pixels, V in Q8.8, U: the texels as they are
+;   C_PAIR | x           so many pixels, V, U as for C_LONG: two pixels for each step.
+;   C_ODD | x            The same after a first single pixel, which is not counted
 ;
 ; Spans count their x from the place, and the next one is a row further down.
 ; Triangles come front to back without the pixels that others hide, so their
@@ -59,6 +64,14 @@ C_STEP	equ	C_ROW+17
 C_END	equ	C_STEP+9
 C_TRI	equ	C_END+2
 	endc
+	if	SMALL				; the race's, see ridge_dsp.asm
+C_DARK	equ	C_STEPS+26+BLOCK*STEP_BYTES/2
+	else
+C_DARK	equ	C_TRI+32
+	endc
+C_COPY	equ	C_DARK+10
+C_PAIR	equ	C_COPY+2
+C_ODD	equ	C_PAIR+2
 STREAM_AHEAD equ (2*(HEIGHT*(SHORT+1)+16)+15)&$fff0	; a triangle over all rows
 NEXT	macro					; read the code of the next span, go there
 	move.w	(a1)+,d0
@@ -113,6 +126,9 @@ draw
 	ifd	PS1_STREAM			; and one picture's stream in a file
 	bsr	dump_stream
 	endc
+	ifd	PS1_DSP				; or the DSP's own time: nothing is drawn
+	rts
+	endc
 	endc
 	move.l	a5,-(sp)
 	movec	cacr,d0
@@ -132,6 +148,9 @@ draw
 	moveq	#0,d3
 	moveq	#0,d4
 	moveq	#0,d7
+	ifd	DARKS
+	lea	darks,a4
+	endc
 	clr.l	stream_safe			; nothing received yet
 	move.b	prepared,d3
 	or.b	bands_read,d3
@@ -197,8 +216,83 @@ draw
 	endc
 .refill	bsr	stream_limit
 	NEXT
+	ifd	DARKS
+	ds.b	2*C_DARK-(*-.pixels)
+.h_dark	move.l	a2,(a4)+
+	move.w	(a1)+,(a4)+
+	add.l	d5,a3
+	NEXT
+.h_copy	dc.w	$6000
+	dc.w	.copy-*
+.h_pair	dc.w	$6000
+	dc.w	.pair-*
+.h_odd	move.w	(a1)+,d6
+	move.l	(a1)+,d0
+	move.b	d0,d1
+	swap	d0
+	move.w	d0,d3
+	move.b	d1,d3
+	add.l	d2,d0
+	addx.b	d7,d1
+	TEXEL
+	bra.s	.pairs
+.pair	move.w	(a1)+,d6
+	move.l	(a1)+,d0
+	move.b	d0,d1
+	swap	d0
+.pairs	moveq	#14,d3				; up to seven pairs, then eight at a time
+	and.w	d6,d3
+	eor.w	d3,d6
+	eori.w	#14,d3
+	jmp	(.eight+16,pc,d3.w*8)
+.eight	rept	8
+	move.w	d0,d3
+	move.b	d1,d3
+	add.l	d2,d0
+	addx.b	d7,d1
+	move.w	(a5,d3.l*2),d4
+	move.w	d4,(a2)+
+	move.w	d4,(a2)+
+	endr
+	subi.w	#16,d6
+	bpl	.eight
+	lsr.w	#1,d6
+	bcc.s	.paired				; and one more pixel
+	move.w	d0,d3
+	move.b	d1,d3
+	TEXEL
+.paired	add.l	d5,a3
+	NEXT
+
+.copy	move.w	(a1)+,d6
+	move.w	(a1)+,d3
+	move.w	(a1)+,d0
+	move.b	d0,d3
+	move.l	a5,d0
+	lea	(a5,d3.l*2),a5
+	lsr.w	#1,d6
+	bcc.s	.longs
+	move.w	(a5)+,(a2)+
+.longs	moveq	#31,d3
+	and.w	d6,d3
+	neg.w	d3
+	lsr.w	#5,d6
+	jmp	(.copied,pc,d3.w*2)
+.many	rept	32
+	move.l	(a5)+,(a2)+
+	endr
+.copied	dbra	d6,.many
+	move.l	d0,a5
+	add.l	d5,a3
+	NEXT
+	endc
 .end	move.l	(sp)+,a5
+	ifd	DARKS
+	bsr	cache_on
+	bra	darken
+	else
 	bra	cache_on
+	endc
 
 	CODE_AT	.h_long,C_LONG
 	CODE_AT	.h_steps,C_STEPS
@@ -206,6 +300,12 @@ draw
 	CODE_AT	.h_step,C_STEP
 	CODE_AT	.h_end,C_END
 	CODE_AT	.h_tri,C_TRI
+	ifd	DARKS
+	CODE_AT	.h_dark,C_DARK
+	CODE_AT	.h_copy,C_COPY
+	CODE_AT	.h_pair,C_PAIR
+	CODE_AT	.h_odd,C_ODD
+	endc
 
 
 ; Wait until the (D1.b + 1) * 11 spans from A1 on are in memory.  Sets stream_safe

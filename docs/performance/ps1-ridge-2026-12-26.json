@@ -1,0 +1,166 @@
+{
+ "date": "2026-12-26",
+ "program": "blender/films/ridge (make FILM=ridge film_bench)",
+ "machine": "Hatari a305097b, cycle-exact, stock Falcon030 16 MHz, 14 MiB, RGB, TOS 4.02, Videl contention; no physical Falcon",
+ "method": "the whole film, four runs of a quarter each (-DFILM_FIRST); each run's first picture is left out, as the DSP gets all earlier quads with it",
+ "unpaced": {
+  "fa": {
+   "what": "256x240 without RIDGE.SND",
+   "pictures": 655,
+   "ms_per_picture": 122.5,
+   "pictures_per_second": 8.16,
+   "percentiles_5_50_95_ms": [
+    96.8,
+    118.1,
+    168.0
+   ],
+   "slowest_ms": 209.5,
+   "stages_ms": {
+    "motion": 0.09,
+    "upload": 5.45,
+    "clear": 0.13,
+    "music_or_wait": 0.03,
+    "draw": 116.76,
+    "rest": 0.07
+   }
+  },
+  "fb": {
+   "what": "256x240 with music",
+   "pictures": 655,
+   "ms_per_picture": 134.7,
+   "pictures_per_second": 7.43,
+   "percentiles_5_50_95_ms": [
+    112.5,
+    132.0,
+    171.6
+   ],
+   "slowest_ms": 260.5,
+   "stages_ms": {
+    "motion": 0.12,
+    "upload": 5.75,
+    "clear": 0.15,
+    "music_or_wait": 9.51,
+    "draw": 119.06,
+    "rest": 0.08
+   }
+  },
+  "fc": {
+   "what": "256x240, PS1_SERIAL: the 68030 draws from a finished stream (draw)",
+   "pictures": 655,
+   "ms_per_picture": 122.4,
+   "pictures_per_second": 8.17,
+   "percentiles_5_50_95_ms": [
+    96.7,
+    116.9,
+    171.4
+   ],
+   "slowest_ms": 210.2,
+   "stages_ms": {
+    "motion": 0.09,
+    "upload": 5.45,
+    "clear": 0.12,
+    "music_or_wait": 8.53,
+    "draw": 108.16,
+    "rest": 0.07
+   }
+  },
+  "fd": {
+   "what": "256x240, PS1_SERIAL PS1_DSP: nothing is drawn, the DSP's own time (music_or_wait)",
+   "pictures": 655,
+   "ms_per_picture": 117.0,
+   "pictures_per_second": 8.54,
+   "percentiles_5_50_95_ms": [
+    83.4,
+    114.2,
+    169.2
+   ],
+   "slowest_ms": 210.1,
+   "stages_ms": {
+    "motion": 0.07,
+    "upload": 5.46,
+    "clear": 0.13,
+    "music_or_wait": 111.28,
+    "draw": 0.04,
+    "rest": 0.06
+   }
+  },
+  "h": {
+   "what": "256x200 (--height 200) without music",
+   "pictures": 684,
+   "ms_per_picture": 110.6,
+   "pictures_per_second": 9.04,
+   "percentiles_5_50_95_ms": [
+    84.4,
+    107.6,
+    149.9
+   ],
+   "slowest_ms": 194.7,
+   "stages_ms": {
+    "motion": 0.09,
+    "upload": 5.12,
+    "clear": 0.12,
+    "music_or_wait": 0.03,
+    "draw": 105.16,
+    "rest": 0.07
+   }
+  },
+  "hs": {
+   "what": "256x200, PS1_SERIAL",
+   "pictures": 684,
+   "ms_per_picture": 110.8,
+   "pictures_per_second": 9.02,
+   "percentiles_5_50_95_ms": [
+    84.1,
+    107.6,
+    155.4
+   ],
+   "slowest_ms": 193.8,
+   "stages_ms": {
+    "motion": 0.08,
+    "upload": 5.14,
+    "clear": 0.11,
+    "music_or_wait": 13.08,
+    "draw": 92.34,
+    "rest": 0.07
+   }
+  },
+  "hd": {
+   "what": "256x200, PS1_SERIAL PS1_DSP",
+   "pictures": 684,
+   "ms_per_picture": 108.3,
+   "pictures_per_second": 9.23,
+   "percentiles_5_50_95_ms": [
+    76.6,
+    106.8,
+    149.7
+   ],
+   "slowest_ms": 195.3,
+   "stages_ms": {
+    "motion": 0.08,
+    "upload": 5.14,
+    "clear": 0.12,
+    "music_or_wait": 102.88,
+    "draw": 0.02,
+    "rest": 0.07
+   }
+  }
+ },
+ "real_time": {
+  "what": "256x240 with music, PS1_TRACE, 700 pictures from the start and into the second round",
+  "film_pictures": 659,
+  "film_seconds": 96.66,
+  "pictures_per_second": 7.38,
+  "left_out": 9,
+  "deviation_from_its_time_ms_1_99_percent": [
+   -124,
+   55
+  ],
+  "longest_between_two_pictures_ms": 280
+ },
+ "against_the_original": {
+  "pictures": 658,
+  "pixels_off_by_more_than_4_of_31_percent": 2.54,
+  "in_patches_wider_than_an_edge_percent": 0.039,
+  "worst_picture_percent": 1.23
+ }
+}

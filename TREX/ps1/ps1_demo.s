@@ -11,7 +11,7 @@
 ; Build switches:  HIRES         the original's 640x240 instead (RGB or TV only)
 ;                  PS1_BENCH=n   show every step, stop after n, write a report
 ;                  PS1_DUMP      with PS1_BENCH: also write every picture
-;                  PS1_SERIAL, PS1_STREAM=n  see draw
+;                  PS1_SERIAL, PS1_STREAM=n, PS1_DSP (with PS1_SERIAL)  see draw
 ;                  STAY          do not leave after 100 s without input
 ;                  SHOW          go on after the original's show with a camera
 ;                                tour, tour.s, 120 s in all; then leave
@@ -45,6 +45,22 @@ SOUND		equ	1
 	endc
 	endc
 
+	ifnd	SCENE
+MUSIC		equ	1
+	endc
+	ifd	LV_MANTA			; the other demo of the disc, manta.s: it goes
+MUSIC		equ	1			; by the pad and the clock as the T-Rex does
+	else
+SPRITES		equ	0
+	ifd	SCENE
+	ifd	LV_RIDGE			; the race's drive, ridge.s: a film with music
+MUSIC		equ	1
+	else
+MUSIC		equ	0
+	endc
+	endc
+	endc
+
 	xref	ssi_dma_claim
 	xref	ssi_dma_release
 
@@ -63,7 +79,11 @@ PAGE_BYTES	equ	LINE_BYTES*(HEIGHT+16)	; 16 spare rows: a damaged stream
 PAGES		equ	3
 SPARES		equ	LIVE&WIDE		; as many again: the next shot's (14 MB)
 	ifd	SCENE
+	ifd	LV_MANTA
+BANDS		equ	HEIGHT/8		; each two longs, for eight rows of cells
+	else
 BANDS		equ	1			; not used: F_CELLS says what is covered
+	endc
 STREAM_BYTES	equ	STREAM_KB*1024*(1+WIDE*(1+LIVE*4)) ; LIVE: whatever comes
 	else
 BANDS		equ	HEIGHT/8
@@ -103,7 +123,7 @@ TOS_LOADER_WORDS equ	$7f41-$7ea9
 HOST		equ	$ffffa202		; status; data long at HOST+2
 HOST_DATA	equ	2
 HZ200		equ	$4ba
-	if	LIVE
+	if	LIVE&(1-MUSIC)
 DELAY_MAX	equ	5*STEP_TIME/2		; the pages hold three steps at most: with
 						; more every third picture waits so long
 						; that the next step is late, and stays so
@@ -582,6 +602,9 @@ frame	bsr	next_page
 	ifd	KEEP_STEPS
 	move.w	built_step,drawn_step
 	endc
+	ifd	LV_MANTA
+	move.l	built_record,drawn_record
+	endc
 	sf	prepared
 	btst	#0,(a5)
 	beq.s	.building
@@ -650,6 +673,13 @@ prepare_now				; waits for the next step's time
 	ifd	SOUND
 	bsr	sound_idle
 	endc
+	ifd	LV_RIDGE			; one of its pictures stands for 7.5 s,
+	bsr	music_where			; the ring lasts for 0.67 s
+	tst.l	d0
+	bmi.s	.quiet
+	bsr	music_fill_from
+.quiet
+	endc
 	bsr	step_is_due
 	bmi.s	.wait
 	else
@@ -705,7 +735,15 @@ step_is_due				; N = not yet
 	rts
 
 	ifd	SCENE
+	ifd	LV_MANTA
+	include	"manta.s"
+	else
+	ifd	LV_RIDGE
+	include	"ridge.s"
+	else
 	include	"scene.s"
+	endc
+	endc
 	else
 ; -----------------------------------------------------------------------------
 ; Motion: thirteen control channels through FIR filters, as sub_80127368.
@@ -1788,10 +1826,10 @@ video_base				; d0 = address; the low byte goes last
 	move.b	d0,$ffff820d.w
 	rts
 
-	ifnd	SCENE
+	if	MUSIC
 ; -----------------------------------------------------------------------------
-; Music: the original's sequence, rendered by tools/ps1ref, from a file beside
-; the program.  Without the file the demo is silent.
+; Music: the original's sequence, rendered by tools/ps1ref (the manta's is a track
+; of the disc), from a file beside the program.  Without the file the demo is silent.
 ;
 ; Playback shares the DMA's 16-bit stereo mode and 49.17 kHz with the DSP's
 ; record route: every 12.3 kHz sample makes four frames, two of them
@@ -2217,7 +2255,7 @@ dsp_image	incbin	"ps1_dsp.bin"
 ; The program's upper part first: its address is the same RAM in Y memory.
 dsp_loads
 	dc.l	2,$200,DI_REST_COUNT,dsp_image+DI_REST
-	ifd	HIRES				; and what lies in X memory
+	ifd	DI_HIGH				; and what lies in X memory
 	dc.l	1,DI_HIGH_FIRST,DI_HIGH_COUNT,dsp_image+DI_HIGH
 	endc
 	dc.l	0
@@ -2225,10 +2263,16 @@ dsp_loads_tables
 	dc.l	1,DI_X_FIRST,DI_X_COUNT,dsp_image+DI_X
 	dc.l	1,DSP_XINV,256,data+PD_INV
 	dc.l	1,DSP_XGRAD,1025,data+PD_GRAD
+	ifnd	LV_RIDGE			; its quads come with the pictures
 	dc.l	1,DSP_XUV,TRIANGLES*2,data+PD_UV
 	dc.l	2,DSP_YTRI,TRIANGLES*3,data+PD_TRI
+	endc
 	ifnd	SCENE
 	dc.l	2,DSP_YNORM,3610,data+PD_NORMAL
+	endc
+	ifd	LV_MANTA
+	dc.l	1,DSP_XTABLES,DSP_XTABLES_N,data+PD_DSPX
+	dc.l	2,DSP_YTABLES,DSP_YTABLES_N,data+PD_DSPY
 	endc
 	dc.l	1,DSP_COVER,97,data+PD_COVERX
 	dc.l	2,DSP_COVER,97,data+PD_COVERY
@@ -2262,7 +2306,17 @@ key_map		dc.b	$48,P_UP,$50,P_DOWN,$4b,P_LEFT,$4d,P_RIGHT
 		dc.b	$10,P_L1,$12,P_R1,$02,P_L2,$04,P_R2,$01,P_SELECT,-1
 zero_texel	dc.b	0
 full_texel	dc.b	-1
+	endc
+	ifd	LV_MANTA
+name_music	dc.b	"MANTA.SND",0
+	else
+	ifd	LV_RIDGE
+name_music	dc.b	"RIDGE.SND",0
+	else
+	if	MUSIC
 name_music	dc.b	"TREX.SND",0
+	endc
+	endc
 	endc
 	ifd	LIGHTS				; from the first level's texels to each
 	cnop	0,4
@@ -2377,12 +2431,14 @@ music_key	ds.b	1
 keys		ds.b	128
 	cnop	0,4
 page_bands	ds.l	(PAGES+1)*BANDS*2
-triangle_table	ds.l	TRIANGLES*2*SETS
+triangle_table	ds.l	(TRIANGLES*SETS+SPRITES)*2
 	ifnd	SCENE
 pose_work	ds.w	VERTICES*3
 	cnop	0,4
 clut_memory	ds.b	6*CLUT_BYTES
 pose_memory	ds.l	PD_POSES*VERTICES*2
+	endc
+	if	MUSIC
 music_ring	ds.b	MUSIC_RING
 music_file	ds.b	MUSIC_BLOCK
 	endc

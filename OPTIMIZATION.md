@@ -535,6 +535,142 @@ A place is (row * 640 + column) / 4. A span's x counts from it, and the next spa
 
 **The films use the same two ideas** since the same day, with other codes: 1.6, "How the pixels travel".
 
+### 1.5b The manta, Demo One's other animal demo (2026-12-26)
+
+`MANTA.EXE` of the 1995 disc (sha256 `809455bb…`): a manta ray that swims on its own and follows the pad, and 200 fish that keep
+away from it. Ported like the T-Rex: same models, morphs, motion, behaviour of the fish, order of drawing, colours, controls, pace
+and music, at 256x240 instead of 640x240, for 4 MiB. It is built as `FILM=manta`, since it shares the films' span stream, but nothing
+in it is recorded. Its tables come from a disc image and are not in the repository.
+
+| Part | File |
+|---|---|
+| Motion, two palettes, water, keys (68030) | [`TREX/ps1/manta.s`](TREX/ps1/manta.s), included by `ps1_demo.s` |
+| Fish, morphs, near fish, fish pictures (DSP) | [`TREX/ps1/manta_dsp.asm`](TREX/ps1/manta_dsp.asm), included by `ps1_dsp.asm` |
+| Tables from the disc | [`tools/make_manta_demo.py`](tools/make_manta_demo.py) |
+
+```sh
+make DOSBOX=/path/to/dosbox PS1_DISC=/path/to/disc.img FILM=manta film        # FILM.TOS and MANTA.SND
+make DOSBOX=/path/to/dosbox PS1_DISC=/path/to/disc.img FILM=manta film_bench  # unpaced, PS1STAT.RES
+```
+
+**Keys:** arrows move, W and S tilt, A and D turn, Q farther, E nearer, Return scares the fish (a quick rise does, too), M music, space
+every step, Esc quits. The camera comes nearer by itself for the first 9 s. After 100 s without a key the program leaves, as the original does.
+
+**What is where.** The manta has 272 vertices in three morph targets, the three nearest fish 116 each in two: 620 vertices and 1,002
+triangles. The other fish are pictures of 64x26 texels in 32 directions, three poses and 16 depths of haze, scaled without a triangle.
+
+- **The DSP does all that the original's CPU did for the fish**: 200 of them in 635 clocks each (random numbers, keeping away, turning),
+  the morphs, the three nearest ones' matrices with a square root and arc tangents of its own, and the pictures' place, size and haze.
+  The 68030 sends about 50 words a picture.
+- **`FRAME` is another one here** (`school_frame`): number of steps; per step fright and the manta's place; its matrix, a quarter in size; the
+  camera's and the viewer's Z; the weights of the morphs. Several steps can go with one picture, so the motion keeps its pace.
+- **Fish are nodes of the depth sort** behind the triangles' (`xnode + N_TRI`), linked first, so they lie before triangles of the same bucket
+  as in the original. `picture` draws one row by row, and of each row only the runs that have something in them (3,417 words for all rows
+  of all pictures), as rows of a large triangle: U and V are computed only for what is still free.
+- **Depth buckets are 16 deep** and become 32 when manta and fish are more than 32,640 apart.
+- **Reject limits count from the middle.** The GTE clamps X and Y at 1,024 before the GPU adds its drawing offset; here that is
+  before the 320 and 120 are added. The T-Rex's limits count after it and never mattered there.
+- **Palettes.** Haze and the water's colour depend on the row, so a fish has one of 16 levels in 15 rows; the manta's two palettes are made anew
+  for each picture from its depth and row.
+- **Memory of the DSP.** P to $736 of $7A9. X: tables $1E38 to $2E5F, fish pictures from $2E60, code $34A0 to $39DB of $3FFF. Y: tables
+  $1DB8 to $3B12. `FRAME` borrows the triangles' constants at X:$08 to $3F and puts them back.
+
+**Checked against the original**, whose program ran on a real BIOS (`tools/ps1ref`) with logs of its memory: 610 steps without keys and
+twice 715 with all keys, no step left out.
+
+| | No keys | Keys 1 | Keys 2 |
+|---|---:|---:|---:|
+| Fish seen, depth, direction, pose, haze that differ | 0 | 0 | 0 |
+| Fish pictures one of 640 columns or a row off, place / size | 66 / 131 | 64 / 135 | 13 / 33 |
+| Vertices so, of about 440,000, manta / near fish | 40 / 236 | 78 / 303 | 58 / 339 |
+| Pixels off by more than 24 of 255 in every third picture, average / worst | 0.44 / 1.02 % | 0.20 / 0.56 % | 0.04 / 0.08 % |
+
+The off vertices come from the GTE's rounded reciprocal; the DSP's H/z is exact. The original dithers its 8-bit colours in a 4x4 pattern, here
+they are its average in 16 bits. Pixels are taken at the middles of the 256 columns.
+
+**Speed**, cycle-exact Hatari `a305097b`, stock 16 MHz, 4 MiB, RGB, Videl contention ([raw figures](docs/performance/ps1-manta-2026-12-26.json)).
+No physical Falcon. Unpaced, one step a picture; the original shows one every two blanks, 24.9 a second.
+
+| | ms/picture | FPS | Slowest | Motion | Clear | Draw |
+|---|---:|---:|---:|---:|---:|---:|
+| 900 steps without keys | 42.8 | 23.4 | 50 | 1.5 | 5.0 | 35.9 |
+| 715 steps with all keys | 37.3 | 26.8 | 49 | 1.7 | 4.5 | 30.8 |
+| As near as it gets | 52.6 | 19.0 | 106 | 1.6 | 7.2 | 43.4 |
+
+In real time with music and keys: 2,685 pictures in 122.7 s, **21.9 a second**, 17.7 to 24.9 over ten seconds, always 24.8 steps a second.
+**The DSP sets the pace** except close up: 39.6 of 41.7 ms (HATARI_DSP_PCPROF, 600 pictures): small triangles 13.1, fish pictures 5.7 and their
+rows 3.5, behaviour 4.0, culling 2.9, vertices 2.7, end of the picture 2.9. The 68030 alone needs 23 ms. Not done: a short way for runs
+of a fish within one mask word, estimated at 1.5 ms.
+
+The T-Rex's programs and DSP images are the same to the byte as before, and so are the films' (seven programs, three DSP images).
+
+### 1.5c Ridge Racer's self-running drive (2026-12-26)
+
+What `RIDGE.EXE` of PlayStation Picks (SCUS-94952) shows without a pad after its title: a drive through the course with replay cameras (39.1 s),
+the table of best times (7.5 s), a second drive (50.0 s), all with its music, then from the start. 256x240 instead of 320x240, 14 MiB. Built as
+`FILM=ridge`. The original decides where cars and cameras are; a run of it is recorded and turned into tables. Nobody can drive here.
+[What is on the disc, and how to record the run](docs/ridge-racer.md); tables and programs are not in the repository.
+
+| Part | File |
+|---|---|
+| Player (68030) | [`TREX/ps1/ridge.s`](TREX/ps1/ridge.s), included by `ps1_demo.s`; codes for copies, pairs and shadows in `draw_film.s` |
+| Lists of quads (DSP) | [`TREX/ps1/ridge_dsp.asm`](TREX/ps1/ridge_dsp.asm), included by `ps1_dsp.asm` |
+| Recording | [`tools/ps1ref`](tools/ps1ref/README.md), option `corners`; `polygons.cpp` finds what shows |
+| Tables | [`tools/make_ridge_demo.py`](tools/make_ridge_demo.py) |
+
+```sh
+make DOSBOX=/path/to/dosbox RIDGE_RUN=/path/to/run FILM=ridge film        # FILM.TOS and RIDGE.SND
+make DOSBOX=/path/to/dosbox RIDGE_RUN=/path/to/run FILM=ridge FILM_PICTURES=659 film_bench
+```
+
+**A picture is a list of quads, nearest first**, 534 on average, 928 at most, in the order of the original's own table and only with triangles
+that show (872 on average, 1,564 at most). So the DSP neither culls nor sorts. It transforms the four corners with the original's matrix, projects, clips and
+hides as everywhere. It keeps 1,376 quads (`N_SLOT`); a picture brings only new ones, 185 on average. `ridge_dsp.asm` has the format.
+
+- **Lists build on each other, so none may be lost.** When the player is late it leaves pictures out, but their quads go to the DSP all the
+  same, with a list of nothing (`send_frame`). Before that a picture left out put wrong quads into later ones, and the list of shadows
+  ran over its end.
+- **Textures are ready screen words** of what is used, 6.7 MB in 7,522 pieces. The original exchanges a region of its video memory
+  while it drives and repeats small parts with the GPU's texture window (command E2), so the recording has every upload and for each quad its
+  window. Textures that never come near are stored with only every second, fourth ... column or row.
+- **Light** is in the texels. A car's quad has one light, in steps of 16 of 128; the 569 where it changes most across them have pictures of
+  their own (`SOFT`, 0.6 MB). See-through texels have the one colour that the original shows there most.
+- **New codes in the span stream**: `C_COPY` for the sky, whose tiles are stored as wide as on the screen; `C_PAIR` and `C_ODD` for textures
+  with at most half a texel for a pixel (one look-up for two pixels, a third of all pixels); `C_DARK` for shadows: the DSP saves the mask below them,
+  draws what is behind, and the 68030 halves those pixels at the end.
+- **The sender stops while the DSP is silent for long.** A shadow as large as the screen saves and restores 2,640 mask words; meanwhile the
+  running SSI sender overtook the writer. `ridge_save` and `ridge_restore` switch its interrupt off first (bit 14 of CRB).
+- **The music's ring** (0.67 s) is topped up once a picture, and here also while the player waits (`prepare_now`): the table of best times stands
+  for 7.5 s, during which the ring would repeat and the music come late ever after.
+- **Counts of 0** must not go to the DSP: `DO` takes them for 65,536. There is always at least one matrix and one word of the list.
+- **Memory of the DSP.** P to $7BF of $829; for that the mask begins $80 later than in the other films (`LIST`). Matrices from Y:$1280, the
+  quads behind them to $3FFF, their texture coordinates in X.
+- **Schedule.** Each picture's time is 60.1 ms + 8.9 us a run + 13.3 us a triangle, fitted to all measured pictures (standard deviation
+  10 ms), and 13 ms for the music and as a reserve. The whole is as long as the original's.
+
+**Checked against the original**: all 658 pictures of the drives, each with the original's of the same moment, 256 of its 320 columns: 2.54 % of
+the pixels differ by more than 4 of 31, nearly all at edges and in fine patterns (its dither, its rounding of the corners); in patches wider
+than an edge 0.039 %, at worst 1.23 % (a picture with a board right before the camera). With and without music the pictures are the same.
+
+**Speed**, cycle-exact Hatari `a305097b`, stock 16 MHz, 14 MiB, RGB, Videl contention ([raw figures](docs/performance/ps1-ridge-2026-12-26.json)).
+No physical Falcon. Unpaced, all pictures:
+
+| | ms/picture | Pictures a second | 68030 draws | DSP alone |
+|---|---:|---:|---:|---:|
+| 256x240 | 122.5 | 8.2 | 108.2 | 111.3 |
+| 256x240 with music | **134.7** | **7.4** | | |
+| 256x200 (`--height 200`, not the default) | 110.6 | 9.0 | 92.3 | 102.9 |
+
+In real time with music: 659 pictures in 96.7 s, **7.4 a second**; 9 of 700 were left out, 98 % came within 0.13 s of their time. The original
+shows 30 a second.
+
+**Both processors are equally long at it**, so a gain needs both. The DSP: 15 ms for the corners and the next entry, then the rows of wide
+triangles and the texture gradients (simulator, 16 pictures: 104 ms in all). Copying the sky and the pairs took the first 100 pictures from 139.1 to
+134.3 ms, less than the 68030 saved, as the DSP then set the pace. The code layout for small triangles (`SMALL`) gave 0.9 ms. The music takes 9.5 ms a
+picture: each sample becomes 64 bytes for the DMA. Not done: corners shared between neighbours (973 of 1,880 are different ones).
+
+The programs of the T-Rex (three) and of the other films (ten) and their DSP programs are the same to the byte as before.
+
 ### 1.6 Films on the same renderer (2026-12-24)
 
 `SCENE` turns the programs of 1.5 into a player: for prepared films, a loop of
@@ -1380,6 +1516,12 @@ FPS**, a Star Destroyer at 640x256 **91.0 ms / 11.0 FPS**, the endless asteroid 
 at 256x136 **48.7 ms / 20.5 FPS** and at 640x256 **88.6 ms / 11.3 FPS**, the endless battle on the ice at 256x136
 **53.2 ms / 18.8 FPS**. Every pixel a polygon: a castle at 256x200 **140.0 ms / 7.1 FPS**, with lit textures **101.3 ms / 9.9 FPS**, a
 church at 256x176 **105.3 ms / 9.5 FPS**, and at 640x216 **258.1 ms / 3.9 FPS**. All unpaced.
+
+**The manta (2026-12-26), section 1.5b.** 256x240, stock machine, Hatari only: **42.8 ms / 23.4 FPS** unpaced without keys,
+21.9 pictures a second in real time with music.
+
+**Ridge Racer's drive (2026-12-26), section 1.5c.** 256x240, 14 MiB, Hatari only: **134.7 ms / 7.4 FPS** with music, 122.5 ms / 8.2 FPS
+without; 7.4 pictures a second in real time.
 
 **Release (2026-12-23), section 1.5.** The PS1 demo at 256x240, 330 steps on
 Hatari `862b3eb6…`: **93.9 ms / 10.65 FPS** with music, **93.2 ms / 10.73 FPS**

@@ -987,6 +987,8 @@ ps1_bench_object: create_dirs $(PS1_DEPS)
 define assemble_ps1
 mkdir -p $(1) && \
 		cp ./TREX/ps1/ps1_dsp.asm $(1)/ps1.asm && \
+		cp ./TREX/ps1/manta_dsp.asm $(1)/manta.asm && \
+		cp ./TREX/ps1/ridge_dsp.asm $(1)/ridge.asm && \
 		{ [ $(2) -ef $(1)/model.inc ] || cp $(2) $(1)/model.inc; } && \
 		cp ./src/ioequ.inc ./tools/asm56k/ASM56000.EXE ./tools/asm56k/CLDLOD.EXE ./tools/asm56k/DOS4GW.EXE $(1)/ && \
 		printf 'ASM56000.EXE -q -a -bps1.cld -z -lps1.lst ps1.asm > asm.txt\r\nCLDLOD.EXE ps1.cld > ps1.lod\r\nexit\r\n' > $(1)/BUILD.BAT && \
@@ -1037,6 +1039,10 @@ trex_ps1_hires_bench: create_dirs $(VASM) $(VLINK) $(PS1_HI_DEPS) ./TREX/m68030/
 # (-DSILENT: without); COCKPITS=0: without the pilots' views.  frost, keep and church need nothing but this repository; the
 # others are made of local game data (docs/asset-conversion.md).  So everything goes to
 # the git-ignored blender/films/$(FILM), and DOSBOX is needed.
+# manta is no film but the other animal demo of the T-Rex's disc (section 1.5b, 256x240, 4 MB):
+# PS1_DISC=image of Demo One (1995) with 2352-byte sectors.
+# ridge is Ridge Racer's self-running drive (section 1.5c, 256x240, 14 MB): RIDGE_RUN=directory of a run of
+# the original that docs/ridge-racer.md tells how to record.
 # The number after a film's directory is its pictures a second; for keep and church only the rate
 # they are tried at, then each picture gets the time it takes.
 #   make DOSBOX=... FILM=chase film        FILM.TOS
@@ -1049,6 +1055,8 @@ FILM_PICTURES=300
 FILM_FLAGS=
 FILM_BENCH_FLAGS=-DLIVE_SEED=1
 FILM_MONITOR=rgb
+PS1_DISC=./assets/MAIN.img
+RIDGE_RUN=./blender/films/ridge-run
 FILM_TABLES_hoth=./tools/make_hoth_film.py ./blender/swbf/whiteout-film/model $(FILM_DIR) 12.5
 FILM_TABLES_hoth_hires=./tools/make_hoth_film.py ./blender/swbf/whiteout-film-hi/model $(FILM_DIR) 8.3333333
 FILM_TABLES_chase=./tools/make_chase_film.py $(if $(filter 0,$(COCKPITS)),,--cockpits) ./blender/swbf $(FILM_DIR)
@@ -1063,14 +1071,19 @@ FILM_MEMORY_church=14
 FILM_TABLES_church_hires=./tools/make_church_film.py --hires $(FILM_DIR) 2
 FILM_MEMORY_church_hires=14
 FILM_TABLES_destroyer=./tools/make_destroyer_film.py ./blender/swbf $(FILM_DIR) 8.3333333
+FILM_TABLES_manta=./tools/make_manta_demo.py $(PS1_DISC) $(FILM_DIR)
+FILM_ROOM_manta=0x7aa 0x4000
+FILM_ROOM_ridge=0x82a
+FILM_TABLES_ridge=./tools/make_ridge_demo.py $(RIDGE_RUN) $(FILM_DIR)
+FILM_MEMORY_ridge=14
 FILM_VASM=$(VASM) ./TREX/ps1/ps1_demo.s -quiet -Felf -m68030 -I. -I$(FILM_DIR) -ITREX/ps1 -DSCENE $(FILM_FLAGS)
 .PHONY: film_data
 film_data: create_dirs $(VASM) $(VLINK) ./TREX/m68030/build/ssi_dma4.o
-	@test -n "$(FILM_TABLES_$(FILM))" || { echo "FILM is frost, keep, keep_lit, church, church_hires, hoth, hoth_hires, chase, chase_hires or destroyer"; exit 1; }
+	@test -n "$(FILM_TABLES_$(FILM))" || { echo "FILM is frost, keep, keep_lit, church, church_hires, hoth, hoth_hires, chase, chase_hires, destroyer, manta or ridge"; exit 1; }
 	mkdir -p $(FILM_DIR)
 	python3 $(FILM_TABLES_$(FILM))
 	$(call assemble_ps1,$(FILM_DIR),$(FILM_DIR)/model.inc)
-	python3 ./tools/make_ps1_demo.py dsp $(FILM_DIR)/[Pp][Ss]1.[Ll][Oo][Dd] $(FILM_DIR)/scene_dsp.bin $(FILM_DIR)/scene_dsp.i
+	python3 ./tools/make_ps1_demo.py dsp $(FILM_DIR)/[Pp][Ss]1.[Ll][Oo][Dd] $(FILM_DIR)/scene_dsp.bin $(FILM_DIR)/scene_dsp.i $(FILM_ROOM_$(FILM))
 film: film_data
 	$(FILM_VASM) -o $(FILM_DIR)/film.o -L $(FILM_DIR)/film.lst
 	$(VLINK) $(FILM_DIR)/film.o ./TREX/m68030/build/ssi_dma4.o -tos-fastload -b ataritos -s -e start -o $(FILM_DIR)/FILM.TOS

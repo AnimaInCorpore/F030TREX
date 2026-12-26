@@ -95,6 +95,16 @@ light computed by radiosity (256x176, 8.8 a second, 14 MB); `church_hires` shows
 in five minutes, also from behind the pillars (3.76 a second, 14 MB). Esc ends a film.
 [How they work](OPTIMIZATION.md#16-films-on-the-same-renderer-2026-12-24).
 
+**The manta of the same disc.** `make DOSBOX=/path/to/dosbox PS1_DISC=/path/to/disc.img FILM=manta film` builds Demo One's
+other animal demo, a manta ray and 200 fish, faithful to the original like the T-Rex and with the same keys
+(256x240, 4 MB, about 22 pictures a second in cycle-exact Hatari); Return scares the fish. It needs an image of the
+1995 disc, so it is not in this repository, either. [How it works](OPTIMIZATION.md#15b-the-manta-demo-ones-other-animal-demo-2026-12-26).
+
+**Ridge Racer drives by itself.** `make DOSBOX=/path/to/dosbox RIDGE_RUN=/path/to/run FILM=ridge film` builds what the demo on
+PlayStation Picks shows without a pad: both drives through the course with the original's cameras, cars and music
+(256x240, 14 MB, about 7 pictures a second in cycle-exact Hatari). It needs a recorded run of the original
+([how to make one](docs/ridge-racer.md#recording-a-run)). [How it works](OPTIMIZATION.md#15c-ridge-racers-self-running-drive-2026-12-26).
+
 **The release up to v1.3** is `make trex_release_old`. The rest of this file
 describes it, and calls it `TREX.TOS` as it was then.
 

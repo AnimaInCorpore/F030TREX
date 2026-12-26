@@ -300,7 +300,7 @@ def see_through(self, prim):
 Exe.see_through = see_through
 
 
-def dsp(lod, binary, include, room=MASK):
+def dsp(lod, binary, include, room=MASK, high_end=None):
     mem = {"P": {}, "X": {}, "Y": {}}
     space = None
     for line in open(lod):
@@ -315,7 +315,9 @@ def dsp(lod, binary, include, room=MASK):
                 a += 1
     high = {a - HIGH: w for a, w in mem["P"].items() if a >= HIGH}  # P as X memory
     top = max(a for a in mem["P"] if a < HIGH)
-    assert not mem["Y"] and 0x200 <= top < int(str(room), 0)
+    assert not mem["Y"] and 0x200 <= top
+    if top >= int(str(room), 0):
+        raise SystemExit("%s: the program ends at P:$%x, the mask begins at $%x" % (lod, top, int(str(room), 0)))
     p = [mem["P"].get(i, 0) for i in range(max(top + 1, 0x200))]
     o = Blob()
     o.add("DI_BOOT", "B", [b for w in p[:0x200] for b in (w >> 16, w >> 8 & 255, w & 255)])
@@ -326,15 +328,16 @@ def dsp(lod, binary, include, room=MASK):
              ("DI_X_COUNT", x1 - x0 + 1)]
     if high:
         h0, h1 = min(high), max(high)
-        assert HIGH_FIRST <= h0 and h1 < XPROJ
+        end = int(high_end, 0) if high_end else XPROJ
+        assert HIGH_FIRST <= h0 and h1 < end
         o.add("DI_HIGH", "L", [high.get(i, 0) for i in range(h0, h1 + 1)])
         names += [("DI_HIGH_FIRST", h0), ("DI_HIGH_COUNT", h1 - h0 + 1)]
-        print("%s: and X:$%x to $%x of $%x" % (binary, h0, h1, XPROJ - 1))
+        print("%s: and X:$%x to $%x of $%x" % (binary, h0, h1, end - 1))
     o.write(binary, include, names)
     print("%s: program ends at P:$%x of $%x" % (binary, top, int(str(room), 0) - 1))
 
 
 if __name__ == "__main__":
-    if len(sys.argv) not in (5, 6) or sys.argv[1] not in ("data", "dsp"):
+    if len(sys.argv) not in (5, 6, 7) or sys.argv[1] not in ("data", "dsp"):
         raise SystemExit(__doc__)
     {"data": data, "dsp": dsp}[sys.argv[1]](*sys.argv[2:])

@@ -10,6 +10,7 @@ used for. Neither the executable nor a BIOS is part of this repository.
 | `gte.cpp`, `gte.h` | The geometry processor, from MAME (BSD-3-Clause) |
 | `spu.c` | Turns the logged sound register writes into 44.1 kHz stereo |
 | `make_music.py` | Turns that into `TREX/ps1/TREX.SND` |
+| `polygons.cpp` | From a run with `corners`: which triangles show at 256 columns, in how many pixels and runs (called by `tools/make_ridge_demo.py`) |
 
 ## Build
 
@@ -24,15 +25,24 @@ gcc -O2 -w spu.c -lm -o spu.exe
 ## Run
 
 ```sh
-psx.exe BIOS TREX.EXE OUTDIR FRAMES [pad=frame:hex,...] [prims] [spu] [nopad]
+psx.exe BIOS TREX.EXE OUTDIR FRAMES [pad=frame:hex,...] [prims] [corners] [spu] [nopad] [from=frame]
+        [cd=track01.bin tracks=lba,lba,...,end]
 ```
 
 - `pad=` sets the pad word from a frame on, `nopad` leaves the port empty.
 - `prims` also logs every drawing command. `spu` logs every sound register
   write instead of saving pictures.
+- `corners` writes `corners.bin`: the nodes of the GPU's lists, for each corner the vertex and the matrix the geometry processor got for it, and
+  every change of the video memory with the picture it belongs to; and `matrix.bin`, the matrices.
 - `OUTDIR` has to exist. It gets `frames.bin` (15-bit words, 640x240; the very
   first picture is still 256x240), `log.txt` with each picture's CPU cycle, and
   memory dumps.
+- `from=` saves pictures and commands only from that frame on.
+- `cd=` is the raw data track (2352-byte sectors) for programs that read files,
+  `tracks=` each track's first sector and the end of the disc. Reading works,
+  audio tracks play without sound; `cd.log` has all commands. `MANTA.EXE` of the
+  same disc needs neither, Ridge Racer on PlayStation Picks does
+  ([what was found there](../../docs/ridge-racer.md)).
 - The BIOS used was `SCPH-5501.BIN`, the executable's sha256 starts `267f3d39`.
 
 ## Music

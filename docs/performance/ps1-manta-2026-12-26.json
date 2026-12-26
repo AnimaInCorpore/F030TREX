@@ -1,0 +1,191 @@
+{
+ "date": "2026-12-26",
+ "program": "blender/films/manta (make FILM=manta film_bench)",
+ "machine": "Hatari a305097b, cycle-exact, stock Falcon030 16 MHz, 4 MiB, RGB, TOS 4.02, Videl contention; no physical Falcon",
+ "unpaced": {
+  "ts1": {
+   "what": "no keys, steps 0 to 899",
+   "pictures": 900,
+   "ms_per_picture": 42.79,
+   "pictures_per_second": 23.37,
+   "slowest_ms": 50.4,
+   "stages_ms": {
+    "motion": 1.53,
+    "upload": 0.3,
+    "clear": 5.0,
+    "sort": 0.03,
+    "draw": 35.87,
+    "rest": 0.06
+   },
+   "ms_by_100_pictures": [
+    30.9,
+    37.9,
+    46.3,
+    45.7,
+    44.2,
+    44.9,
+    47.6,
+    44.1,
+    43.6
+   ]
+  },
+  "tk1": {
+   "what": "key list K1 (all keys, 715 steps)",
+   "pictures": 715,
+   "ms_per_picture": 37.31,
+   "pictures_per_second": 26.8,
+   "slowest_ms": 49.4,
+   "stages_ms": {
+    "motion": 1.65,
+    "upload": 0.3,
+    "clear": 4.48,
+    "sort": 0.03,
+    "draw": 30.78,
+    "rest": 0.07
+   },
+   "ms_by_100_pictures": [
+    30.9,
+    34.6,
+    42.2,
+    31.0,
+    36.9,
+    42.3,
+    42.3,
+    44.4
+   ]
+  },
+  "tkn": {
+   "what": "nearer from step 400 to 699, 900 steps",
+   "pictures": 900,
+   "ms_per_picture": 52.64,
+   "pictures_per_second": 19.0,
+   "slowest_ms": 105.5,
+   "stages_ms": {
+    "motion": 1.56,
+    "upload": 0.32,
+    "clear": 7.22,
+    "sort": 0.03,
+    "draw": 43.44,
+    "rest": 0.07
+   },
+   "ms_by_100_pictures": [
+    30.9,
+    38.0,
+    46.3,
+    45.8,
+    44.8,
+    48.5,
+    62.7,
+    76.6,
+    80.2
+   ]
+  },
+  "tkf": {
+   "what": "fish scared at 300, farther and left from 310 to 419, 900 steps",
+   "pictures": 900,
+   "ms_per_picture": 39.02,
+   "pictures_per_second": 25.63,
+   "slowest_ms": 61.5,
+   "stages_ms": {
+    "motion": 1.57,
+    "upload": 0.32,
+    "clear": 5.14,
+    "sort": 0.02,
+    "draw": 31.9,
+    "rest": 0.07
+   },
+   "ms_by_100_pictures": [
+    30.9,
+    37.9,
+    46.3,
+    39.5,
+    41.7,
+    50.5,
+    43.8,
+    32.5,
+    27.9
+   ]
+  },
+  "ts1s": {
+   "what": "no keys, 600 steps, PS1_SERIAL: the 68030 draws only after the DSP has finished",
+   "pictures": 600,
+   "ms_per_picture": 41.45,
+   "pictures_per_second": 24.13,
+   "slowest_ms": 52.3,
+   "stages_ms": {
+    "motion": 1.26,
+    "upload": 0.3,
+    "clear": 4.76,
+    "sort": 18.8,
+    "draw": 16.24,
+    "rest": 0.08
+   },
+   "ms_by_100_pictures": [
+    31.0,
+    38.0,
+    46.1,
+    45.3,
+    43.8,
+    44.5
+   ]
+  }
+ },
+ "dsp_ms_per_picture": {
+  "no keys, 600 pictures": {
+   "waiting for the host": 0.0,
+   "vertices": 2.68,
+   "cull": 2.85,
+   "next": 0.96,
+   "small triangles": 13.1,
+   "rows of large ones": 3.46,
+   "find..walk_top": 0.87,
+   "end, cells": 2.85,
+   "fish: receive": 0.23,
+   "fish: behaviour": 3.97,
+   "morphs": 0.0,
+   "pictures of fish": 2.34,
+   "near fish": 0.2,
+   "near, link": 0.48,
+   "drawing pictures": 5.65,
+   "sum without waiting": 39.6
+  },
+  "nearer, 900 pictures": {
+   "waiting for the host": 0.0,
+   "vertices": 2.68,
+   "cull": 2.98,
+   "next": 0.97,
+   "small triangles": 15.59,
+   "rows of large ones": 5.92,
+   "find..walk_top": 0.99,
+   "end, cells": 9.31,
+   "fish: receive": 0.25,
+   "fish: behaviour": 3.97,
+   "morphs": 0.0,
+   "pictures of fish": 1.98,
+   "near fish": 0.2,
+   "near, link": 0.43,
+   "drawing pictures": 4.94,
+   "sum without waiting": 50.2
+  }
+ },
+ "paced": {
+  "what": "FILM.TOS with MANTA.SND and scripted keys, 122.7 s",
+  "pictures": 2685,
+  "pictures_per_second": 21.9,
+  "steps_per_second": 24.8,
+  "pictures_per_second_by_10_s": [
+   23.9,
+   20.9,
+   18.2,
+   21.5,
+   23.2,
+   19.1,
+   22.3,
+   24.8,
+   23.3,
+   17.7,
+   22.8,
+   24.9
+  ]
+ }
+}

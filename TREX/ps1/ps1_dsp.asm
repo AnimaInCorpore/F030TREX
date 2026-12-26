@@ -47,6 +47,8 @@
 ;                                   (LIVE: per four rows a word for each 192
 ;                                   columns and one for the rest, a bit per eight
 ;                                   pixels if any of the 8 x 4 was drawn)
+;                (the manta and the race have a FRAME of their own: manta_dsp.asm,
+;                 ridge_dsp.asm)
 ;   6 READX addr,count           -> count words
 ;
 ; A packed XYZ triple is two words: x<<8 | y>>8 & $ff, z<<8 | y & $ff.
@@ -77,6 +79,13 @@ HIRES		equ	WIDE-BIG		; 1: the T-Rex with 640 columns
 STEPS		equ	HIRES+SCENE		; 1: long runs go out as start and steps
 WINDOW		equ	@DEF(WINDOWS)		; 1: a film with cockpits, whose host says which
 						; pixels are free at the start of a picture
+SCHOOL		equ	@DEF(N_FISH)		; 1: the manta and its fish, manta_dsp.asm
+	IF	SCHOOL
+PICTURES	equ	N_FISH			; what the depth sort knows besides triangles
+	ELSE
+PICTURES	equ	0
+	ENDIF
+LIST		equ	@DEF(N_SLOT)		; 1: pictures are lists of quads, ridge_dsp.asm
 MASKW		equ	$11f9-$800		; words of its mask, and one behind it
 HIGH		equ	$4000			; X memory as program memory
 	IF	SCENE
@@ -181,7 +190,7 @@ xring		equ	$0600
 	ENDIF
 xnode		equ	xring+RING	; per triangle that is a survivor: address of
 					; the next one's
-xbands		equ	xnode+N_TRI	; BANDS * (xmin,xmax), pixels<<12
+xbands		equ	xnode+N_TRI+PICTURES	; BANDS * (xmin,xmax), pixels<<12
 xuv		equ	xbands+2*BANDS	; U0<<16|U1<<8|U2, V0<<16|V1<<8|V2
 	IF	SCENE
 xproj		equ	xuv+2*N_TRI	; x<<12, y<<12, H/(2z), z; bit 23 = reject
@@ -202,7 +211,7 @@ KEPT		equ	BANDS+4		; columns and rows of the model's outline
 	IF	HIRES
 mask		equ	$800			; MASKW-1 words and one behind them
 	ELSE
-mask		equ	$07aa		; COLS words per row, bit 23 = left pixel,
+mask		equ	$07aa+LIST*$80		; COLS words per row, bit 23 = left pixel,
 	ENDIF				; 1 = still free
 heads		equ	$0800		; last survivor per bucket, before mask is
 					; needed; modulo: a 2048-word boundary
@@ -239,6 +248,18 @@ hdrc		equ	6		; 0 : code of 12 pixels, and column 0
 k12		dc	$000800
 k16		dc	$000080
 k8		dc	$008000
+	IF	LIST
+entry		dc	0		; the quad at hand, less what is done
+matp		dc	0		; its matrix
+uvp		dc	0		; its corners' U and V
+kofx		dc	160
+kq32		dc	32
+kqmask		dc	$ffffc0
+kbyt		dc	$ffff00
+kfx		dc	1638		; .8 * 4096 / 2
+kfb		dc	3813		; first column with its middle at or right of an edge
+kcy		dc	CENTRE_Y
+	ELSE
 kytri		dc	ytri
 kxuv		dc	xuv
 knormk		dc	@cvi(0.65*8388608.0)	; normals per vertex, / 4
@@ -249,6 +270,7 @@ kfogc		dc	3123
 kfogmax		dc	12493
 ktintk		dc	@cvi(0.9635*8388608.0)
 ktinta		dc	@cvi(0.498047*8388608.0)	; 1.25 * 3 * 544/4096
+	ENDIF
 kff00		dc	$00ff00
 kbias		dc	$000080
 	IF	SCENE
@@ -256,7 +278,11 @@ kotz		dc	341*512*DEPTH	; a film's own buckets, tools/make_scene_demo.py
 	ELSE
 kotz		dc	341*512
 	ENDIF
+	IF	LIST
+k1k		dc	1024
+	ELSE
 kbank		dc	$00ff00-$8000*SCENE
+	ENDIF
 khdrn		dc	-PIXEL*32768
 kv		dc	$ff0000
 k24th		dc	349526		; 2^23/24, rounded up
@@ -381,6 +407,10 @@ passed		ds	1		; rows of this half without a visible pixel
 lta		ds	1		; the edges: long, short
 ltb2		ds	1
 
+	IF	LIST
+	include	'ridge.asm'
+	ENDIF
+
 	org	p:$0
 	jmp	<main
 	org	p:$10			; SSI transmitter empty
@@ -445,7 +475,20 @@ main_loop_y
 ; again to whole rows.  Rejected as there: z <= H/2 or > 65535, screen
 ; coordinates outside +-1024.
 cmd_frame
+	IF	LIST
+	RIDGE_FRAME
+	ELSE
 	move	#>over_frame,r0
+	IF	SCHOOL
+	jmp	>school_frame
+	; X0 vertices from X:(R0) on, all << 8, by Y:matrix to X:(R1) - 3 on
+vertices
+	move	#matrix,r4
+	move	#11,m4
+	move	#1,n0
+	move	#7,n1
+	do	x0,vertex_end
+	ELSE
 	jsr	<overlay
 	move	#matrix,r4
 	IF	SCENE			; per object: matrix, vertices, poses
@@ -518,6 +561,7 @@ frame_lights
 	add	x1,a	b1,x:(r0)+
 	ENDIF
 	move	a1,x:(r0)+n0
+	ENDIF
 	move	x:(r0)+,x0	y:(r4)+,a
 	move			y:(r4)+,y0
 	mac	x0,y0,a	x:(r0)+,x1	y:(r4)+,y0
@@ -548,6 +592,15 @@ frame_lights
 	mpy	x0,y1,a	x:<k320,y1
 	mpy	x0,x1,b	x:<k1024,y0
 	asl	b
+	IF	SCHOOL			; its limits count from the picture's middle
+	cmpm	y0,b
+	jge	<vertex_reject
+	add	y1,b	x:<k120,y1
+	asl	a	b1,x1
+	cmpm	y0,a	x:<k819,y0
+	jge	<vertex_reject
+	add	y1,a	x:<k12,y1
+	ELSE
 	add	y1,b	x:<k120,y1
 	cmpm	y0,b
 	jge	<vertex_reject
@@ -558,6 +611,7 @@ frame_lights
 	add	y1,a	x:<k12,y1
 	cmpm	y0,a	x:<k819,y0
 	jge	<vertex_reject
+	ENDIF
 	mpy	x1,y0,b	a1,x1
 	mpy	x1,y1,a	x:<kxbias,y0
 	move	b0,b
@@ -566,7 +620,7 @@ frame_lights
 vertex_last
 	move	b1,x:(r1)+n1
 vertex_end
-	IF	SCENE
+	IF	SCENE-SCHOOL
 	IF	LIVE
 	jmp	<object_next
 object_hidden				; reject all its vertices
@@ -583,7 +637,11 @@ object_next
 object_end
 	ENDIF
 	move	#-1,m4
+	IF	SCHOOL
+	rts
+	ELSE
 	jmp	<main_loop
+	ENDIF
 vertex_reject
 	move	#$80,x0
 	move	x0,x:(r1)-
@@ -595,6 +653,7 @@ vertex_reject
 	move	(r1)-
 	ENDIF
 	jmp	<vertex_last
+	ENDIF				; LIST
 
 ; =============================================================================
 ; PICTURE
@@ -602,9 +661,15 @@ vertex_reject
 cmd_picture
 	move	#>over_picture,r0
 	jsr	<overlay
+	IF	LIST
+	RIDGE_PICTURE
+	ELSE
 
 	; The nearest vertex bounds the buckets: a front face is no nearer, and
 	; the model is less than HEADS buckets deep.
+	IF	SCHOOL
+	jsr	>school_near
+	ELSE
 	move	#>xproj+3,r0
 	move	#4,n0
 	move	#>$7fffff,a
@@ -626,6 +691,7 @@ near_end
 	and	x0,a	#>heads,x0
 	or	x0,a
 	move	a1,y:<pk		; where the buckets begin
+	ENDIF
 
 	; ---- Front faces in TMD order, each behind the others of its bucket.
 	; heads has a bucket's last one, whose link leads to its first.  The
@@ -636,6 +702,9 @@ near_end
 	clr	a
 	rep	#HEADS
 	move	a,y:(r4)+
+	IF	SCHOOL
+	jsr	>school_link
+	ENDIF
 	move	#>ytri,r6
 	move	#>xnode-1,r5
 	move	y:(r6)+,r0
@@ -700,6 +769,7 @@ link_end
 	move	a,x:(r0)
 	move	#-1,m4
 	jmp	<build
+	ENDIF				; LIST
 
 ; -----------------------------------------------------------------------------
 ; Transmit ring.  The SSI interrupt sends one unit whenever the transmitter is
@@ -744,6 +814,9 @@ tri_low
 nothing
 	jset	#F_TALL,x:<flags,tall_more
 tri_next
+	IF	LIST
+	jsset	#F_SAVED,x:<flags,ridge_restore
+	ENDIF
 	move	r3,a			; the sender: on while MARGIN units or
 	move	r7,x0			; more are in the ring
 	sub	x0,a	x:<kqueue,x0
@@ -751,8 +824,16 @@ tri_next
 	jeq	<tri_low
 	bset	#14,x:<<m_crb
 tri_go
+	IF	LIST
+	RIDGE_NEXT
+	ELSE
 	tst	b	b1,r1
 	jeq	<build_done
+	IF	SCHOOL
+	move	#>xnode+N_TRI,x0
+	cmp	x0,b	x:(r1),x0
+	jge	>picture
+	ENDIF
 	tfr	b,a	x:(r1),x0
 	asl	a	x0,x:<node
 	add	b,a	x:<knode,x0
@@ -765,6 +846,7 @@ tri_go
 	move	y:(r6),b
 	tst	b	b1,r4
 	jmi	<tri_hole
+	ENDIF				; LIST
 
 	; X of the corners with its extent; leave what covers no column.
 tri_extent
@@ -1372,7 +1454,7 @@ newtri_solid
 steps_out
 	bset	#F_STEP,x:<flags
 	move	y:<dudx,b
-	IF	HIRES
+	IF	HIRES+LIST
 	jclr	#F_PAIR,x:<flags,steps_single
 	asl	b
 steps_single
@@ -1396,7 +1478,7 @@ steps_down
 	move	b1,x:(r3)+
 	move	x0,x:(r3)+
 	move	y:<dvdx8,b
-	IF	HIRES
+	IF	HIRES+LIST
 	jclr	#F_PAIR,x:<flags,steps_v
 	asl	b
 steps_v
@@ -1407,6 +1489,9 @@ steps_v
 ; U = R4 and V = B1 where the steps start: U's fraction << 8 | U, V in Q8.8;
 ; a film has V first
 long_uv
+	IF	LIST
+	RIDGE_START
+	ENDIF
 	move	r4,x0
 	move	x:<k8,y0
 	mpy	x0,y0,a	b1,x1
@@ -1429,6 +1514,9 @@ long_head
 	move	x:<khdrn,x0
 	mac	-x0,y1,a	#>(C_STEPS-LOOP)<<16,x0
 	move	a0,a
+	IF	LIST
+	RIDGE_LONG
+	ENDIF
 	add	x0,a	#>BLOCK,b
 	cmp	y1,b	#>STEP_BYTES*128,x0
 	jlt	<long_blocks
@@ -1584,6 +1672,10 @@ slice_open
 	rts
 	ENDIF
 
+	IF	LIST
+	quad_code
+	ENDIF
+
 tri_hole
 	bset	#F_HOLE,x:<flags
 	jmp	<tri_extent
@@ -1709,6 +1801,9 @@ run_out
 	; Y1 pixels from column X1 on, U = R4 and V = B1
 run_go
 	clr	a	x:<k16,y0
+	IF	LIST
+	jset	#F_HOLE,x:<flags,ridge_dark
+	ENDIF
 	move	x:<kloop,a0
 	mac	x1,y0,a	x:<khdrn,x0
 	mac	x0,y1,a	b1,x1		; X1 = V
@@ -2157,9 +2252,16 @@ shade
 	move	x:<kytri,x0
 	ELSE
 	move	x:<k16,y1
+	IF	LIST
+	mac	y0,y1,a
+	ELSE
 	mac	y0,y1,a	x:<kytri,x0
 	ENDIF
+	ENDIF
 	move	a0,y:<hdrc
+	IF	LIST
+	move	x:<ptri,r6
+	ELSE
 	move	x:<ptri,a
 	sub	x0,a	x:<kthird,y0
 	move	a1,x1
@@ -2178,11 +2280,16 @@ shade
 	move	#>$7fffff,x0
 	and	x0,a	#lv,r6
 	move	a1,y:(r4)
+	ENDIF
 shade_words
 	move	r6,x:<runk
 	move	y:(r6)+,r0
 	move	y:(r6)+,r2
+	IF	LIST
+	move	y:(r6)+,r4
+	ELSE
 	move	y:(r6),r4
+	ENDIF
 	move	(r0)+
 	move	(r2)+
 	move	(r4)+
@@ -2211,12 +2318,16 @@ fog_ok
 	; U and V per corner, half a texel added.
 	move	x:<kff00,y0
 	move	x:<kbias,y1
+	IF	LIST
+	RIDGE_UV
+	ELSE
 	move	x:(r1)+,x0
 	move	#c0+3,r0
 	jsr	<unpack
 	move	x:(r1),x0
 	move	#c0+4,r0
 	jsr	<unpack
+	ENDIF
 
 	IF	SCENE==0
 	; Three lights per corner: G/2 into the level, G/4 and the key light's
@@ -2345,6 +2456,9 @@ grad_uv
 	move	x:<k16,y0
 	mpy	x0,y0,b
 	move	b0,y:<dvdx8
+	IF	LIST
+	RIDGE_KIND
+	ENDIF
 
 	rts
 
@@ -2498,7 +2612,11 @@ large_base
 	move	a1,x:<xoff
 	ENDIF
 	jclr	#F_HOLE,x:<flags,large_solid
+	IF	LIST
+	jsr	<ridge_save
+	ELSE
 	jsr	<hole_bands
+	ENDIF
 large_solid
 	jsr	<shade
 	IF	HIRES
@@ -2591,6 +2709,7 @@ mr_lower
 	jsr	<walk_half
 	jmp	<tri_next
 
+	IF	LIST==0
 ; See-through triangles hide nothing, so the coverage mask does not know them:
 ; enter their whole extent in the band table.
 hole_bands
@@ -2648,6 +2767,7 @@ bands_first
 	move	a,x:(r0)+
 bands_end
 	rts
+	ENDIF				; LIST
 
 ; Next row: A = pixel after the last, Y0 = first pixel, B0 = fraction.
 ; The texture chains run one step ahead of their use.
@@ -3483,6 +3603,7 @@ overlay
 	move	x0,x:(r1)+
 overlay_end
 	rts
+	IF	LIST==0
 over_frame
 	dc	500,32,$ffffc0,320
 	IF	WIDE
@@ -3490,7 +3611,7 @@ over_frame
 	ELSE
 	dc	819			; .4 * 4096 / 2
 	ENDIF
-	IF	SCENE
+	IF	SCENE-SCHOOL
 	dc	4095-2048		; first column with its middle at or right of
 	ELSE				; an edge
 	IF	WIDE
@@ -3500,6 +3621,7 @@ over_frame
 	ENDIF
 	ENDIF
 	dc	CENTRE_Y,1024,64000,$ffff00
+	ENDIF				; LIST
 over_picture
 	dc	RING-MARGIN,RING-1,RING-24,64	; and 1/64 of a pixel
 	dc	ytri-3*xnode,SCREEN_W*4096,$fff000,12,24,tabs,tabe,COLS,mask,xinv
@@ -3956,6 +4078,10 @@ keep_end
 	tge	x0,a
 	move	a1,x:>xpage
 	rts
+	ENDIF
+
+	IF	SCHOOL
+	include	'manta.asm'
 	ENDIF
 
 	end
