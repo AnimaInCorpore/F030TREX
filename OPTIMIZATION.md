@@ -1297,6 +1297,23 @@ are computed by the tools; there is no backdrop. New against Gloamkeep:
   does not cover it: with whole slabs, up to 807 pixels of the hidden part were sorted before the upper one.
   Walls likewise end where a vault begins. At most 133 pixels of a picture are left in the wrong order; none is missing.
 
+- **Perspective** (worked out on the PC on 2026-12-26 from every eighth picture of the flight, `church_hires` from every 16th or 28th; nothing built).
+  How far a texel lies from its place, in screen pixels:
+
+  | | Triangles that show | Spans | Cost model | Over 1 pixel | Over 2 | Over 4 |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+  | `church` as it is, edges bend by 5 at most | 374 | 7,134 | 109.5 ms | 30 % | 11 % | 1.7 % |
+  | by 2.5 | 405 | 7,672 | 113.0 | 17 % | 3.5 % | 0.1 % |
+  | not cut for perspective | 345 | 6,507 | 105.6 | 42 % | 26 % | 12 % |
+  | the same, corrected every 32 pixels | 345 | 6,507 | see below | 2.5 % | 0.2 % | 0 |
+  | `church_hires` as it is, 8 | 391 | 12,385 | 260.4 | 52 % | 28 % | 9 % |
+  | not cut, corrected every 32 | 353 | 11,058 | see below | 1.3 % | 0 | 0 |
+
+  Correction would save only 4 to 5 ms of cutting: most surfaces are small because they have to be, for the near plane, the order and the
+  shapes. It would add about 4,350 units and 5,400 divisions a picture in the 74 triangles that need it (`church_hires`: 21,100, 14,300 and 110).
+  Estimated from F030DOS's stand-in test (`games/uw/analysis/falcon-3d.md`): 5 to 25 ms more for `church`, whose DSP already sets the pace,
+  and 10 to 45 for `church_hires`. In stills the difference is hard to see even where most pixels are off. Cutting finer is the cheaper way.
+
 **Checked:** all 412 pictures equal the simulator rig's in every pixel, and a lap runs at its planned 8.96 a second. In the recording of a lap with the lens before
 every one of 405 pictures came within five blanks of its planned time, 359 of them within three. 14.3 MB of tables did not start on 14 MiB,
 12.0 MB did.
