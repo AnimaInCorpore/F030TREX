@@ -105,6 +105,14 @@ PlayStation Picks shows without a pad: both drives through the course with the o
 (256x240, 14 MB, about 7 pictures a second in cycle-exact Hatari). It needs a recorded run of the original
 ([how to make one](docs/ridge-racer.md#recording-a-run)). [How it works](OPTIMIZATION.md#15c-ridge-racers-self-running-drive-2026-12-26).
 
+**Seventeen games of three demo discs.** `python tools/ps1port/demos.py DISC BIOS` turns the demos on your image of a disc into Falcon programs: the original code, translated from MIPS to 68030,
+with sound. Demo One (1995) has WipEout, Destruction Derby, Toshinden, Loaded, Total NBA '96 and Light; the Tomb Raider Trilogy demo disc Tomb Raider, II and III; Demo One, Version 7 (1998) Crash
+Bandicoot 3, Gran Turismo, Bust-a-Groove, Kula World, MediEvil, Spyro, Tekken 3 and Tombi. Fifteen can be played (NBA plays by itself on the disc, too, and Light is a light show), but all of them slowly and in slow motion: a picture takes
+0.7 to 7.7 seconds in cycle-exact Hatari ([what each does and how fast](docs/demo-one.md), 14 MB). All seventeen also exist as recorded shows that nobody plays, 2 to 8 pictures a second
+in the original's time (`FILM=wipeout` and so on). Nothing from the discs is in this repository. How they work: [the translator](docs/ps1port.md),
+[the shows](OPTIMIZATION.md#15d-the-games-of-demo-one-and-the-tomb-raider-trilogy-as-shows-2026-12-27), [the games](OPTIMIZATION.md#15e-the-games-themselves-translated-2026-12-27),
+[Version 7](OPTIMIZATION.md#15f-demo-one-version-7-eight-more-demos-as-shows-and-to-play-2026-12-28).
+
 **The release up to v1.3** is `make trex_release_old`. The rest of this file
 describes it, and calls it `TREX.TOS` as it was then.
 

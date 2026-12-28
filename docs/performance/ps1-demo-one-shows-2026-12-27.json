@@ -1,0 +1,264 @@
+{
+ "date": "2026-12-27",
+ "programs": "make FILM=wipeout|derby|nba|light|toshinden|loaded|tr1|tr2|tr3 film_bench and film",
+ "machine": "Hatari a305097b, cycle-exact, stock Falcon030 16 MHz, 14 MiB, RGB, TOS 4.02, Videl contention; no physical Falcon",
+ "method": "unpaced: every picture of the show once, 256x240, with its sound; real_time: PS1_TRACE with sound, one round and 40 pictures more, for tr1, tr2 and tr3 4000 pictures. pixels_off: pixels more than 4 of 31 from the original's surfaces drawn exactly at 256x240, mean of all pictures; pixels_off_one_pixel_of_offset_allowed (every fifth picture): the same, but a pixel may also match one of its eight neighbours in the reference",
+ "shows": {
+  "derby": {
+   "pictures": 460,
+   "seconds": 59.29,
+   "unpaced_ms_per_picture": 111.9,
+   "unpaced_pictures_per_second": 8.94,
+   "percentiles_5_50_95_ms": [
+    75.9,
+    78.0,
+    205.3
+   ],
+   "slowest_ms": 319.1,
+   "stages_ms": {
+    "motion": 0.14,
+    "upload": 0.91,
+    "clear": 0.04,
+    "music_or_wait": 7.92,
+    "draw": 102.83,
+    "rest": 0.08
+   },
+   "real_time_pictures_per_second": 7.65,
+   "left_out": 0,
+   "deviation_from_its_time_ms_1_99_percent": [
+    -78,
+    117
+   ],
+   "longest_between_two_pictures_ms": 339,
+   "pixels_off_percent": 3.26
+  },
+  "wipeout": {
+   "pictures": 379,
+   "seconds": 56.31,
+   "unpaced_ms_per_picture": 139.4,
+   "unpaced_pictures_per_second": 7.18,
+   "percentiles_5_50_95_ms": [
+    124.6,
+    138.5,
+    155.1
+   ],
+   "slowest_ms": 188.9,
+   "stages_ms": {
+    "motion": 0.13,
+    "upload": 3.69,
+    "clear": 0.04,
+    "music_or_wait": 9.79,
+    "draw": 125.65,
+    "rest": 0.08
+   },
+   "real_time_pictures_per_second": 6.76,
+   "left_out": 0,
+   "deviation_from_its_time_ms_1_99_percent": [
+    3,
+    78
+   ],
+   "longest_between_two_pictures_ms": 220,
+   "pixels_off_percent": 2.29
+  },
+  "light": {
+   "pictures": 249,
+   "seconds": 38.91,
+   "unpaced_ms_per_picture": 132.6,
+   "unpaced_pictures_per_second": 7.54,
+   "percentiles_5_50_95_ms": [
+    116.5,
+    128.6,
+    151.3
+   ],
+   "slowest_ms": 246.4,
+   "stages_ms": {
+    "motion": 0.12,
+    "upload": 2.29,
+    "clear": 0.05,
+    "music_or_wait": 9.38,
+    "draw": 120.64,
+    "rest": 0.08
+   },
+   "real_time_pictures_per_second": 6.33,
+   "left_out": 0,
+   "deviation_from_its_time_ms_1_99_percent": [
+    -45,
+    104
+   ],
+   "longest_between_two_pictures_ms": 280,
+   "pixels_off_percent": 1.29
+  },
+  "toshinden": {
+   "pictures": 253,
+   "seconds": 45.18,
+   "unpaced_ms_per_picture": 153.2,
+   "unpaced_pictures_per_second": 6.53,
+   "percentiles_5_50_95_ms": [
+    127.9,
+    147.6,
+    185.0
+   ],
+   "slowest_ms": 437.1,
+   "stages_ms": {
+    "motion": 0.12,
+    "upload": 1.5,
+    "clear": 0.03,
+    "music_or_wait": 10.68,
+    "draw": 140.74,
+    "rest": 0.09
+   },
+   "real_time_pictures_per_second": 5.59,
+   "left_out": 3,
+   "deviation_from_its_time_ms_1_99_percent": [
+    -11,
+    254
+   ],
+   "longest_between_two_pictures_ms": 519,
+   "pixels_off_percent": 2.98
+  },
+  "nba": {
+   "pictures": 254,
+   "seconds": 58.16,
+   "unpaced_ms_per_picture": 209.2,
+   "unpaced_pictures_per_second": 4.78,
+   "percentiles_5_50_95_ms": [
+    164.2,
+    208.1,
+    259.9
+   ],
+   "slowest_ms": 272.0,
+   "stages_ms": {
+    "motion": 0.12,
+    "upload": 1.5,
+    "clear": 0.04,
+    "music_or_wait": 14.73,
+    "draw": 192.76,
+    "rest": 0.08
+   },
+   "real_time_pictures_per_second": 4.33,
+   "left_out": 0,
+   "deviation_from_its_time_ms_1_99_percent": [
+    4,
+    267
+   ],
+   "longest_between_two_pictures_ms": 380,
+   "pixels_off_percent": 5.15
+  },
+  "loaded": {
+   "pictures": 217,
+   "seconds": 51.97,
+   "unpaced_ms_per_picture": 231.3,
+   "unpaced_pictures_per_second": 4.32,
+   "percentiles_5_50_95_ms": [
+    160.2,
+    218.6,
+    381.6
+   ],
+   "slowest_ms": 443.9,
+   "stages_ms": {
+    "motion": 0.13,
+    "upload": 2.13,
+    "clear": 0.04,
+    "music_or_wait": 16.25,
+    "draw": 212.62,
+    "rest": 0.09
+   },
+   "real_time_pictures_per_second": 4.18,
+   "left_out": 1,
+   "deviation_from_its_time_ms_1_99_percent": [
+    12,
+    232
+   ],
+   "longest_between_two_pictures_ms": 459,
+   "pixels_off_percent": 7.37,
+   "pixels_off_one_pixel_of_offset_allowed_percent": 1.71
+  },
+  "tr1": {
+   "pictures": 240,
+   "seconds": 40.9,
+   "unpaced_ms_per_picture": 153.6,
+   "unpaced_pictures_per_second": 6.51,
+   "percentiles_5_50_95_ms": [
+    128.4,
+    157.5,
+    175.3
+   ],
+   "slowest_ms": 187,
+   "stages_ms": {
+    "motion": 0.12,
+    "upload": 1.76,
+    "clear": 0.06,
+    "music_or_wait": 10.83,
+    "draw": 140.77,
+    "rest": 0.09
+   },
+   "real_time_pictures_per_second": 5.87,
+   "left_out": 0,
+   "deviation_from_its_time_ms_1_99_percent": [
+    79,
+    124
+   ],
+   "longest_between_two_pictures_ms": 220,
+   "pixels_off_percent": 5.86,
+   "pixels_off_one_pixel_of_offset_allowed_percent": 0.41
+  },
+  "tr2": {
+   "pictures": 190,
+   "seconds": 35.1,
+   "unpaced_ms_per_picture": 167.6,
+   "unpaced_pictures_per_second": 5.97,
+   "percentiles_5_50_95_ms": [
+    139.7,
+    157.8,
+    254.4
+   ],
+   "slowest_ms": 271,
+   "stages_ms": {
+    "motion": 0.12,
+    "upload": 1.59,
+    "clear": 0.04,
+    "music_or_wait": 11.74,
+    "draw": 154.03,
+    "rest": 0.09
+   },
+   "real_time_pictures_per_second": 5.42,
+   "left_out": 0,
+   "deviation_from_its_time_ms_1_99_percent": [
+    0,
+    139
+   ],
+   "longest_between_two_pictures_ms": 320,
+   "pixels_off_percent": 13.23,
+   "pixels_off_one_pixel_of_offset_allowed_percent": 0.76
+  },
+  "tr3": {
+   "pictures": 174,
+   "seconds": 52.7,
+   "unpaced_ms_per_picture": 262.5,
+   "unpaced_pictures_per_second": 3.81,
+   "percentiles_5_50_95_ms": [
+    158.5,
+    206.9,
+    455
+   ],
+   "slowest_ms": 508,
+   "stages_ms": {
+    "motion": 0.12,
+    "upload": 6.57,
+    "clear": 0.03,
+    "music_or_wait": 18.4,
+    "draw": 237.32,
+    "rest": 0.09
+   },
+   "real_time_pictures_per_second": 3.3,
+   "left_out": 0,
+   "deviation_from_its_time_ms_1_99_percent": [
+    13,
+    383
+   ],
+   "longest_between_two_pictures_ms": 599,
+   "pixels_off_percent": 2.72,
+   "pixels_off_one_pixel_of_offset_allowed_percent": 0.2
+  }
+ }
+}

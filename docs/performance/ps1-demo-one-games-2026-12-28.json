@@ -1,0 +1,292 @@
+{
+ "date": "2026-12-28",
+ "programs": "python tools/ps1port/demos.py; the figures from the same with -DTEST and prepared buttons",
+ "machine": "Hatari bb1c5b80 (68030, Videl, Blitter and DMA sound share the bus on a time line of whole clocks), cycle-exact, --mmu true, stock Falcon030 16 MHz, 14 MiB, RGB, TOS 4.02, Videl contention; no physical Falcon",
+ "method": "with sound; the mean of the last 20 pictures of a run with buttons, or of a stretch of the game (steps_from, steps_to); steps_per_picture as delivered (STEPS=n): the steps between are not drawn, without it the game itself skips; game_ms_per_step: from psx.exe; pixels_far_off_percent_mean_worst: our renderer (port_host.exe own=1) against the graphics unit of psx.exe, both with the lists of the translated program, every step drawn, every picture of one played run; tekken shows each picture twice, counted once here",
+ "games": {
+  "loaded": {
+   "run_seconds": 130.0,
+   "pictures": 147,
+   "ms_per_picture": 722,
+   "pictures_per_second": 1.39,
+   "game_ms_per_picture": 120,
+   "slower_than_playstation": 6.0,
+   "unknown_calls": 0,
+   "compared_pictures": 4703,
+   "pixels_far_off_percent_mean_worst": [
+    2.18,
+    18.13
+   ]
+  },
+  "tr1": {
+   "run_seconds": 150.0,
+   "pictures": 173,
+   "ms_per_picture": 1323,
+   "pictures_per_second": 0.76,
+   "game_ms_per_picture": 200,
+   "slower_than_playstation": 6.6,
+   "unknown_calls": 0,
+   "compared_pictures": 3008,
+   "pixels_far_off_percent_mean_worst": [
+    1.19,
+    5.35
+   ]
+  },
+  "tr2": {
+   "run_seconds": 120.0,
+   "pictures": 321,
+   "ms_per_picture": 1258,
+   "pictures_per_second": 0.79,
+   "game_ms_per_picture": 200,
+   "slower_than_playstation": 6.3,
+   "unknown_calls": 0,
+   "compared_pictures": 3602,
+   "pixels_far_off_percent_mean_worst": [
+    2.19,
+    10.93
+   ]
+  },
+  "tr3": {
+   "run_seconds": 120.0,
+   "pictures": 290,
+   "ms_per_picture": 2235,
+   "pictures_per_second": 0.45,
+   "game_ms_per_picture": 200,
+   "slower_than_playstation": 11.2,
+   "unknown_calls": 0,
+   "compared_pictures": 3602,
+   "pixels_far_off_percent_mean_worst": [
+    0.44,
+    4.81
+   ]
+  },
+  "wipeout": {
+   "run_seconds": 260.0,
+   "pictures": 52,
+   "steps_per_picture": 3,
+   "steps_per_second": 1.52,
+   "ms_per_picture": 1974,
+   "pictures_per_second": 0.51,
+   "game_ms_per_step": 40.2,
+   "game_ms_per_picture": 120.60000000000001,
+   "slower_than_playstation": 16.4,
+   "unknown_calls": 0,
+   "steps_from": 71,
+   "steps_to": 134,
+   "compared_pictures": 1504,
+   "pixels_far_off_percent_mean_worst": [
+    1.57,
+    5.47
+   ]
+  },
+  "derby": {
+   "run_seconds": 220.0,
+   "pictures": 57,
+   "steps_per_picture": 3,
+   "steps_per_second": 0.94,
+   "ms_per_picture": 3199,
+   "pictures_per_second": 0.31,
+   "game_ms_per_step": 40.2,
+   "game_ms_per_picture": 120.60000000000001,
+   "slower_than_playstation": 26.5,
+   "unknown_calls": 0,
+   "steps_from": 62,
+   "steps_to": 143,
+   "compared_pictures": 2007,
+   "pixels_far_off_percent_mean_worst": [
+    2.15,
+    6.63
+   ]
+  },
+  "nba": {
+   "run_seconds": 110.0,
+   "pictures": 27,
+   "steps_per_picture": 6,
+   "steps_per_second": 1.41,
+   "ms_per_picture": 4249,
+   "pictures_per_second": 0.24,
+   "game_ms_per_step": 40.2,
+   "game_ms_per_picture": 241.20000000000002,
+   "slower_than_playstation": 17.6,
+   "unknown_calls": 0,
+   "steps_from": 21,
+   "steps_to": 111,
+   "compared_pictures": 1504,
+   "pixels_far_off_percent_mean_worst": [
+    3.65,
+    14.49
+   ]
+  },
+  "light": {
+   "run_seconds": 90.0,
+   "pictures": 19,
+   "steps_per_picture": 3,
+   "steps_per_second": 0.62,
+   "ms_per_picture": 4830,
+   "pictures_per_second": 0.21,
+   "game_ms_per_step": 25,
+   "game_ms_per_picture": 75,
+   "slower_than_playstation": 64.4,
+   "unknown_calls": 0,
+   "steps_from": 11,
+   "steps_to": 44,
+   "compared_pictures": 2003,
+   "pixels_far_off_percent_mean_worst": [
+    0.75,
+    19.84
+   ]
+  },
+  "toshinden": {
+   "run_seconds": 270.0,
+   "pictures": 563,
+   "steps_per_picture": 4,
+   "steps_per_second": 1.05,
+   "ms_per_picture": 3799,
+   "pictures_per_second": 0.26,
+   "game_ms_per_step": 40.2,
+   "game_ms_per_picture": 160.8,
+   "slower_than_playstation": 23.6,
+   "unknown_calls": 0,
+   "steps_from": 560,
+   "steps_to": 600,
+   "compared_pictures": 2542,
+   "pixels_far_off_percent_mean_worst": [
+    1.18,
+    2.67
+   ]
+  },
+  "kula": {
+   "run_seconds": 400.0,
+   "pictures": 192,
+   "steps_per_picture": 4,
+   "steps_per_second": 1.98,
+   "ms_per_picture": 2020,
+   "pictures_per_second": 0.49,
+   "game_ms_per_step": 20.1,
+   "game_ms_per_picture": 80.4,
+   "slower_than_playstation": 25.1,
+   "unknown_calls": 0,
+   "compared_pictures": 1285,
+   "pixels_far_off_percent_mean_worst": [
+    0.56,
+    1.23
+   ]
+  },
+  "medievil": {
+   "run_seconds": 1100.0,
+   "pictures": 413,
+   "steps_per_picture": 4,
+   "steps_per_second": 1.55,
+   "ms_per_picture": 2581,
+   "pictures_per_second": 0.39,
+   "game_ms_per_step": 40.2,
+   "game_ms_per_picture": 160.8,
+   "slower_than_playstation": 16.0,
+   "unknown_calls": 0,
+   "compared_pictures": 2249,
+   "pixels_far_off_percent_mean_worst": [
+    0.97,
+    7.19
+   ]
+  },
+  "spyro": {
+   "run_seconds": 600.0,
+   "pictures": 163,
+   "steps_per_picture": 3,
+   "steps_per_second": 1.04,
+   "ms_per_picture": 2885,
+   "pictures_per_second": 0.35,
+   "game_ms_per_step": 80.4,
+   "game_ms_per_picture": 241.20000000000002,
+   "slower_than_playstation": 12.0,
+   "unknown_calls": 0,
+   "compared_pictures": 4505,
+   "pixels_far_off_percent_mean_worst": [
+    0.82,
+    2.48
+   ]
+  },
+  "groove": {
+   "run_seconds": 1000.0,
+   "pictures": 614,
+   "steps_per_picture": 4,
+   "steps_per_second": 0.77,
+   "ms_per_picture": 5195,
+   "pictures_per_second": 0.19,
+   "unknown_calls": 0,
+   "compared_pictures": 5035,
+   "pixels_far_off_percent_mean_worst": [
+    4.42,
+    33.37
+   ]
+  },
+  "tombi": {
+   "run_seconds": 2000.0,
+   "pictures": 1358,
+   "steps_per_picture": 4,
+   "steps_per_second": 0.78,
+   "ms_per_picture": 5128,
+   "pictures_per_second": 0.2,
+   "game_ms_per_step": 20.1,
+   "game_ms_per_picture": 80.4,
+   "slower_than_playstation": 63.8,
+   "unknown_calls": 0,
+   "compared_pictures": 4201,
+   "pixels_far_off_percent_mean_worst": [
+    2.74,
+    6.11
+   ]
+  },
+  "tekken": {
+   "run_seconds": 700.0,
+   "pictures": 654,
+   "steps_per_picture": 3,
+   "steps_per_second": 0.58,
+   "ms_per_picture": 5172,
+   "pictures_per_second": 0.19,
+   "game_ms_per_step": 40.2,
+   "game_ms_per_picture": 120.60000000000001,
+   "slower_than_playstation": 42.9,
+   "unknown_calls": 0,
+   "compared_pictures": 5769,
+   "pixels_far_off_percent_mean_worst": [
+    2.36,
+    4.88
+   ]
+  },
+  "gt": {
+   "run_seconds": 1500.0,
+   "pictures": 444,
+   "steps_per_picture": 4,
+   "steps_per_second": 0.55,
+   "ms_per_picture": 7273,
+   "pictures_per_second": 0.14,
+   "game_ms_per_step": 40.2,
+   "game_ms_per_picture": 160.8,
+   "slower_than_playstation": 45.2,
+   "unknown_calls": 0,
+   "compared_pictures": 3408,
+   "pixels_far_off_percent_mean_worst": [
+    1.46,
+    8.94
+   ]
+  },
+  "crash": {
+   "run_seconds": 600.0,
+   "pictures": 83,
+   "steps_per_picture": 3,
+   "steps_per_second": 0.39,
+   "ms_per_picture": 7692,
+   "pictures_per_second": 0.13,
+   "game_ms_per_step": 40.2,
+   "game_ms_per_picture": 120.60000000000001,
+   "slower_than_playstation": 63.8,
+   "unknown_calls": 0,
+   "compared_pictures": 1303,
+   "pixels_far_off_percent_mean_worst": [
+    2.22,
+    6.87
+   ]
+  }
+ }
+}

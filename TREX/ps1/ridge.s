@@ -9,6 +9,8 @@
 ;   long   n, then n matrices of 12 longs
 ;   long   n, then the n words of the list
 ; There is at least one of these: the DSP would take 0 for 65536.
+; It plays the shows of tools/make_show_demo.py as well (LV_SHOW, section 1.5d).  These have
+; no pictures to show instead: their first long is where the single pixels are, show.s.
 ; -----------------------------------------------------------------------------
 	ifnd	FILM_FIRST
 FILM_FIRST	equ	0			; tests may begin with a later picture
@@ -21,7 +23,9 @@ make_triangle_table
 	lea	data+PD_TABLE,a0
 	lea	triangle_table,a1
 	move.w	#TRIANGLES-1,d7
-.next	clr.l	(a1)+
+.next	ifnd	LV_SHOW				; here only the texels' addresses
+	clr.l	(a1)+
+	endc
 	move.l	(a0)+,d0
 	add.l	#data+PD_TEXELS,d0
 	move.l	d0,(a1)+
@@ -129,6 +133,7 @@ send_list
 
 ; Every picture is everywhere on the page; one that stands still gets copied.
 clear_page
+	ifnd	LV_SHOW
 	move.w	drawn_step,d0
 	bsr	frame_record
 	move.l	(a6),d0
@@ -141,8 +146,13 @@ clear_page
 	move.l	(a0)+,(a1)+
 	endr
 	dbra	d0,.copy
-.drawn	rts
+.drawn
+	endc
+	rts
 
+	ifd	LV_SHOW
+	include	"show.s"
+	else
 ; The shadows, once what lies behind them is drawn: DARKS has the address and the
 ; length of each run, A4 is behind the last one.  Half of each colour, rounded down.
 darken
@@ -173,3 +183,4 @@ darken
 darks		ds.b	DARKS*6
 sent		ds.w	1			; the DSP has the quads up to this picture's
 	text
+	endc

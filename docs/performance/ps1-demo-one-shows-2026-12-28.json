@@ -1,0 +1,552 @@
+{
+ "date": "2026-12-28",
+ "programs": "make FILM=NAME film_bench and film",
+ "machine": "Hatari bb1c5b80 (68030, Videl, Blitter and DMA sound share the bus on a time line of whole clocks), cycle-exact, stock Falcon030 16 MHz, 14 MiB, RGB, TOS 4.02, Videl contention; no physical Falcon",
+ "method": "unpaced: every picture of the show once, 256x240, with its sound; real time: PS1_TRACE with sound, one round and 40 pictures more; deviation: against the first picture's; pixels_off: more than 4 of 31 from the original's surfaces drawn exactly at 256x240, mean of the pictures of the same run that the old timetable had (2026-12-27 and 28, Hatari a305097b; the renderer is the same)",
+ "shows": {
+  "wipeout": {
+   "pictures": 342,
+   "seconds": 56.3,
+   "unpaced_ms_per_picture": 151.5,
+   "unpaced_pictures_per_second": 6.6,
+   "percentiles_5_50_95_ms": [
+    136.1,
+    151.3,
+    168.4
+   ],
+   "slowest_ms": 198.6,
+   "stages_ms": {
+    "motion": 0.12,
+    "upload": 4.95,
+    "clear": 0.06,
+    "music_or_wait": 10.19,
+    "draw": 136.11,
+    "rest": 0.09
+   },
+   "real_time_pictures_per_second": 6.07,
+   "left_out": 0,
+   "deviation_from_its_time_ms_1_99_percent": [
+    -9,
+    66
+   ],
+   "longest_between_two_pictures_ms": 240,
+   "pixels_off_percent_of_the_pictures_chosen_before": 2.29,
+   "with_the_old_emulator": {
+    "unpaced_ms_per_picture": 139.4,
+    "real_time_pictures_per_second": 6.76
+   }
+  },
+  "derby": {
+   "pictures": 461,
+   "seconds": 59.3,
+   "unpaced_ms_per_picture": 114.2,
+   "unpaced_pictures_per_second": 8.76,
+   "percentiles_5_50_95_ms": [
+    74.9,
+    77.8,
+    208.0
+   ],
+   "slowest_ms": 300.1,
+   "stages_ms": {
+    "motion": 0.12,
+    "upload": 1.11,
+    "clear": 0.04,
+    "music_or_wait": 7.58,
+    "draw": 105.27,
+    "rest": 0.09
+   },
+   "real_time_pictures_per_second": 7.78,
+   "left_out": 0,
+   "deviation_from_its_time_ms_1_99_percent": [
+    -53,
+    125
+   ],
+   "longest_between_two_pictures_ms": 319,
+   "pixels_off_percent_of_the_pictures_chosen_before": 3.26,
+   "with_the_old_emulator": {
+    "unpaced_ms_per_picture": 111.9,
+    "real_time_pictures_per_second": 7.65
+   }
+  },
+  "toshinden": {
+   "pictures": 249,
+   "seconds": 45.2,
+   "unpaced_ms_per_picture": 166.0,
+   "unpaced_pictures_per_second": 6.02,
+   "percentiles_5_50_95_ms": [
+    138.2,
+    158.7,
+    193.9
+   ],
+   "slowest_ms": 423.2,
+   "stages_ms": {
+    "motion": 0.13,
+    "upload": 1.81,
+    "clear": 0.04,
+    "music_or_wait": 10.94,
+    "draw": 152.99,
+    "rest": 0.09
+   },
+   "real_time_pictures_per_second": 5.51,
+   "left_out": 2,
+   "deviation_from_its_time_ms_1_99_percent": [
+    -37,
+    239
+   ],
+   "longest_between_two_pictures_ms": 519,
+   "pixels_off_percent_of_the_pictures_chosen_before": 2.98,
+   "with_the_old_emulator": {
+    "unpaced_ms_per_picture": 153.2,
+    "real_time_pictures_per_second": 5.59
+   }
+  },
+  "loaded": {
+   "pictures": 209,
+   "seconds": 52.0,
+   "unpaced_ms_per_picture": 235.9,
+   "unpaced_pictures_per_second": 4.24,
+   "percentiles_5_50_95_ms": [
+    169.1,
+    223.9,
+    380.3
+   ],
+   "slowest_ms": 434.1,
+   "stages_ms": {
+    "motion": 0.13,
+    "upload": 2.76,
+    "clear": 0.07,
+    "music_or_wait": 15.86,
+    "draw": 216.98,
+    "rest": 0.09
+   },
+   "real_time_pictures_per_second": 4.02,
+   "left_out": 1,
+   "deviation_from_its_time_ms_1_99_percent": [
+    10,
+    231
+   ],
+   "longest_between_two_pictures_ms": 480,
+   "pixels_off_percent_of_the_pictures_chosen_before": 7.37,
+   "with_the_old_emulator": {
+    "unpaced_ms_per_picture": 231.3,
+    "real_time_pictures_per_second": 4.18
+   }
+  },
+  "nba": {
+   "pictures": 241,
+   "seconds": 58.2,
+   "unpaced_ms_per_picture": 213.2,
+   "unpaced_pictures_per_second": 4.69,
+   "percentiles_5_50_95_ms": [
+    166.7,
+    218.4,
+    265.8
+   ],
+   "slowest_ms": 274.7,
+   "stages_ms": {
+    "motion": 0.13,
+    "upload": 1.71,
+    "clear": 0.04,
+    "music_or_wait": 14.18,
+    "draw": 197.12,
+    "rest": 0.07
+   },
+   "real_time_pictures_per_second": 4.14,
+   "left_out": 0,
+   "deviation_from_its_time_ms_1_99_percent": [
+    -58,
+    108
+   ],
+   "longest_between_two_pictures_ms": 379,
+   "pixels_off_percent_of_the_pictures_chosen_before": 5.15,
+   "with_the_old_emulator": {
+    "unpaced_ms_per_picture": 209.2,
+    "real_time_pictures_per_second": 4.33
+   }
+  },
+  "light": {
+   "pictures": 246,
+   "seconds": 38.9,
+   "unpaced_ms_per_picture": 145.4,
+   "unpaced_pictures_per_second": 6.88,
+   "percentiles_5_50_95_ms": [
+    128.3,
+    140.4,
+    167.6
+   ],
+   "slowest_ms": 259.4,
+   "stages_ms": {
+    "motion": 0.12,
+    "upload": 2.57,
+    "clear": 0.04,
+    "music_or_wait": 9.79,
+    "draw": 132.75,
+    "rest": 0.09
+   },
+   "real_time_pictures_per_second": 6.32,
+   "left_out": 0,
+   "deviation_from_its_time_ms_1_99_percent": [
+    -48,
+    123
+   ],
+   "longest_between_two_pictures_ms": 299,
+   "pixels_off_percent_of_the_pictures_chosen_before": 1.29,
+   "with_the_old_emulator": {
+    "unpaced_ms_per_picture": 132.6,
+    "real_time_pictures_per_second": 6.33
+   }
+  },
+  "tr1": {
+   "pictures": 219,
+   "seconds": 40.9,
+   "unpaced_ms_per_picture": 173.0,
+   "unpaced_pictures_per_second": 5.78,
+   "percentiles_5_50_95_ms": [
+    156.0,
+    174.7,
+    192.9
+   ],
+   "slowest_ms": 246.8,
+   "stages_ms": {
+    "motion": 0.13,
+    "upload": 2.36,
+    "clear": 0.04,
+    "music_or_wait": 11.61,
+    "draw": 158.8,
+    "rest": 0.09
+   },
+   "real_time_pictures_per_second": 5.35,
+   "left_out": 0,
+   "deviation_from_its_time_ms_1_99_percent": [
+    -26,
+    103
+   ],
+   "longest_between_two_pictures_ms": 299,
+   "pixels_off_percent_of_the_pictures_chosen_before": 5.86,
+   "with_the_old_emulator": {
+    "unpaced_ms_per_picture": 153.6,
+    "real_time_pictures_per_second": 5.87
+   }
+  },
+  "tr2": {
+   "pictures": 178,
+   "seconds": 35.1,
+   "unpaced_ms_per_picture": 183.9,
+   "unpaced_pictures_per_second": 5.44,
+   "percentiles_5_50_95_ms": [
+    154.4,
+    173.8,
+    266.2
+   ],
+   "slowest_ms": 288.8,
+   "stages_ms": {
+    "motion": 0.16,
+    "upload": 2.02,
+    "clear": 0.04,
+    "music_or_wait": 12.31,
+    "draw": 169.27,
+    "rest": 0.09
+   },
+   "real_time_pictures_per_second": 5.07,
+   "left_out": 0,
+   "deviation_from_its_time_ms_1_99_percent": [
+    -35,
+    104
+   ],
+   "longest_between_two_pictures_ms": 319,
+   "pixels_off_percent_of_the_pictures_chosen_before": 13.23,
+   "with_the_old_emulator": {
+    "unpaced_ms_per_picture": 167.6,
+    "real_time_pictures_per_second": 5.42
+   }
+  },
+  "tr3": {
+   "pictures": 178,
+   "seconds": 52.7,
+   "unpaced_ms_per_picture": 283.1,
+   "unpaced_pictures_per_second": 3.53,
+   "percentiles_5_50_95_ms": [
+    175.7,
+    228.8,
+    476.4
+   ],
+   "slowest_ms": 510.6,
+   "stages_ms": {
+    "motion": 0.12,
+    "upload": 8.95,
+    "clear": 0.04,
+    "music_or_wait": 19.03,
+    "draw": 254.84,
+    "rest": 0.09
+   },
+   "real_time_pictures_per_second": 3.38,
+   "left_out": 0,
+   "deviation_from_its_time_ms_1_99_percent": [
+    27,
+    334
+   ],
+   "longest_between_two_pictures_ms": 539,
+   "pixels_off_percent_of_the_pictures_chosen_before": 2.72,
+   "with_the_old_emulator": {
+    "unpaced_ms_per_picture": 262.5,
+    "real_time_pictures_per_second": 3.3
+   }
+  },
+  "crash": {
+   "pictures": 196,
+   "seconds": 49.4,
+   "unpaced_ms_per_picture": 238.6,
+   "unpaced_pictures_per_second": 4.19,
+   "percentiles_5_50_95_ms": [
+    216.8,
+    226.6,
+    293.2
+   ],
+   "slowest_ms": 344.4,
+   "stages_ms": {
+    "motion": 0.12,
+    "upload": 4.55,
+    "clear": 0.05,
+    "music_or_wait": 15.86,
+    "draw": 217.96,
+    "rest": 0.09
+   },
+   "real_time_pictures_per_second": 3.97,
+   "left_out": 0,
+   "deviation_from_its_time_ms_1_99_percent": [
+    -86,
+    47
+   ],
+   "longest_between_two_pictures_ms": 400,
+   "pixels_off_percent_of_the_pictures_chosen_before": 5.04,
+   "with_the_old_emulator": {
+    "unpaced_ms_per_picture": 226.4,
+    "real_time_pictures_per_second": 3.92
+   }
+  },
+  "gt": {
+   "pictures": 237,
+   "seconds": 57.5,
+   "unpaced_ms_per_picture": 230.5,
+   "unpaced_pictures_per_second": 4.34,
+   "percentiles_5_50_95_ms": [
+    190.3,
+    218.2,
+    297.2
+   ],
+   "slowest_ms": 328.1,
+   "stages_ms": {
+    "motion": 0.12,
+    "upload": 8.11,
+    "clear": 0.05,
+    "music_or_wait": 15.45,
+    "draw": 206.62,
+    "rest": 0.11
+   },
+   "real_time_pictures_per_second": 4.12,
+   "left_out": 0,
+   "deviation_from_its_time_ms_1_99_percent": [
+    -29,
+    109
+   ],
+   "longest_between_two_pictures_ms": 339,
+   "pixels_off_percent_of_the_pictures_chosen_before": 2.25,
+   "with_the_old_emulator": {
+    "unpaced_ms_per_picture": 216.1,
+    "real_time_pictures_per_second": 4.44
+   }
+  },
+  "groove": {
+   "pictures": 228,
+   "seconds": 56.3,
+   "unpaced_ms_per_picture": 233.8,
+   "unpaced_pictures_per_second": 4.28,
+   "percentiles_5_50_95_ms": [
+    217.8,
+    234.3,
+    259.0
+   ],
+   "slowest_ms": 281.7,
+   "stages_ms": {
+    "motion": 0.12,
+    "upload": 5.16,
+    "clear": 0.04,
+    "music_or_wait": 15.63,
+    "draw": 212.77,
+    "rest": 0.09
+   },
+   "real_time_pictures_per_second": 4.05,
+   "left_out": 0,
+   "deviation_from_its_time_ms_1_99_percent": [
+    48,
+    152
+   ],
+   "longest_between_two_pictures_ms": 300,
+   "pixels_off_percent_of_the_pictures_chosen_before": 7.64,
+   "with_the_old_emulator": {
+    "unpaced_ms_per_picture": 226.4,
+    "real_time_pictures_per_second": 4.14
+   }
+  },
+  "kula": {
+   "pictures": 223,
+   "seconds": 52.9,
+   "unpaced_ms_per_picture": 224.1,
+   "unpaced_pictures_per_second": 4.46,
+   "percentiles_5_50_95_ms": [
+    184.2,
+    210.9,
+    301.2
+   ],
+   "slowest_ms": 338.5,
+   "stages_ms": {
+    "motion": 0.12,
+    "upload": 2.05,
+    "clear": 0.04,
+    "music_or_wait": 15.15,
+    "draw": 206.65,
+    "rest": 0.09
+   },
+   "real_time_pictures_per_second": 4.22,
+   "left_out": 0,
+   "deviation_from_its_time_ms_1_99_percent": [
+    -85,
+    74
+   ],
+   "longest_between_two_pictures_ms": 380,
+   "pixels_off_percent_of_the_pictures_chosen_before": 2.22,
+   "with_the_old_emulator": {
+    "unpaced_ms_per_picture": 210.2,
+    "real_time_pictures_per_second": 4.44
+   }
+  },
+  "medievil": {
+   "pictures": 323,
+   "seconds": 58.6,
+   "unpaced_ms_per_picture": 168.8,
+   "unpaced_pictures_per_second": 5.92,
+   "percentiles_5_50_95_ms": [
+    100.4,
+    168.6,
+    216.1
+   ],
+   "slowest_ms": 526.1,
+   "stages_ms": {
+    "motion": 0.13,
+    "upload": 2.94,
+    "clear": 0.04,
+    "music_or_wait": 11.28,
+    "draw": 154.34,
+    "rest": 0.11
+   },
+   "real_time_pictures_per_second": 5.52,
+   "left_out": 0,
+   "deviation_from_its_time_ms_1_99_percent": [
+    -391,
+    -182
+   ],
+   "longest_between_two_pictures_ms": 559,
+   "pixels_off_percent_of_the_pictures_chosen_before": 1.22,
+   "with_the_old_emulator": {
+    "unpaced_ms_per_picture": 156.5,
+    "real_time_pictures_per_second": 5.87
+   }
+  },
+  "spyro": {
+   "pictures": 279,
+   "seconds": 49.0,
+   "unpaced_ms_per_picture": 162.3,
+   "unpaced_pictures_per_second": 6.16,
+   "percentiles_5_50_95_ms": [
+    119.4,
+    162.7,
+    206.9
+   ],
+   "slowest_ms": 498.7,
+   "stages_ms": {
+    "motion": 0.12,
+    "upload": 8.71,
+    "clear": 0.04,
+    "music_or_wait": 10.83,
+    "draw": 142.48,
+    "rest": 0.09
+   },
+   "real_time_pictures_per_second": 5.69,
+   "left_out": 0,
+   "deviation_from_its_time_ms_1_99_percent": [
+    -140,
+    161
+   ],
+   "longest_between_two_pictures_ms": 499,
+   "pixels_off_percent_of_the_pictures_chosen_before": 1.44,
+   "with_the_old_emulator": {
+    "unpaced_ms_per_picture": 148.7,
+    "real_time_pictures_per_second": 6.05
+   }
+  },
+  "tekken": {
+   "pictures": 224,
+   "seconds": 43.7,
+   "unpaced_ms_per_picture": 181.5,
+   "unpaced_pictures_per_second": 5.51,
+   "percentiles_5_50_95_ms": [
+    155.1,
+    180.4,
+    211.6
+   ],
+   "slowest_ms": 234.3,
+   "stages_ms": {
+    "motion": 0.13,
+    "upload": 5.08,
+    "clear": 0.05,
+    "music_or_wait": 12.13,
+    "draw": 164.04,
+    "rest": 0.09
+   },
+   "real_time_pictures_per_second": 5.13,
+   "left_out": 0,
+   "deviation_from_its_time_ms_1_99_percent": [
+    6,
+    100
+   ],
+   "longest_between_two_pictures_ms": 280,
+   "pixels_off_percent_of_the_pictures_chosen_before": 4.1,
+   "with_the_old_emulator": {
+    "unpaced_ms_per_picture": 168.9,
+    "real_time_pictures_per_second": 5.42
+   }
+  },
+  "tombi": {
+   "pictures": 79,
+   "seconds": 33.5,
+   "unpaced_ms_per_picture": 412.6,
+   "unpaced_pictures_per_second": 2.42,
+   "percentiles_5_50_95_ms": [
+    311.9,
+    410.8,
+    564.5
+   ],
+   "slowest_ms": 584.8,
+   "stages_ms": {
+    "motion": 0.13,
+    "upload": 2.9,
+    "clear": 0.04,
+    "music_or_wait": 27.18,
+    "draw": 382.28,
+    "rest": 0.09
+   },
+   "real_time_pictures_per_second": 2.36,
+   "left_out": 0,
+   "deviation_from_its_time_ms_1_99_percent": [
+    -131,
+    297
+   ],
+   "longest_between_two_pictures_ms": 699,
+   "pixels_off_percent_of_the_pictures_chosen_before": 9.71,
+   "with_the_old_emulator": {
+    "unpaced_ms_per_picture": 417.6,
+    "real_time_pictures_per_second": 2.07
+   }
+  }
+ }
+}

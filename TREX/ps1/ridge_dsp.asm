@@ -20,6 +20,21 @@
 ; Only the lower 16 bits of a quad's and of the list's words count: the host writes
 ; just these.
 ;
+; MIX (the games of Demo One, OPTIMIZATION.md section 1.5d): bit 11 says that the quad mixes with
+; what is behind it.  A word follows, after that for the texture, with what the 68030 is to do,
+; show.s.  Such a triangle leaves the mask alone, and each of its runs goes out as C_SPEC.  X counts
+; in 640ths of the picture instead of 320ths, matrices go up to 255 and textures to 32767.
+;
+; PORT (games that run, docs/ps1port.md): their own code has transformed the corners, so there are no
+; places and no matrices, and each picture brings all of its quads.
+; FRAME (3): n, then n records of 14 words, the farthest quad last:
+;            x in 1/16 of a pixel, + 15/16, and y in 1/16 of a row, of four corners
+;            bits as in the list above, and what to do with it for bit 11; or
+;                 bit 14: no quad, but only what is from X0, Y0 up to X1, Y1 (in place of the first
+;                         two corners, in pixels) can be drawn by those that follow
+;            texture; U << 8 | V of four corners
+; What lies outside of such edges is still free for those behind: Y:yheld keeps it meanwhile.
+;
 ; The original draws a quad as the triangles 0 1 2 and 1 2 3, so front to back the
 ; second one comes first.
 ;
@@ -28,13 +43,26 @@
 ; texture; X:qxy the corners of the quad at hand: x << 12, y << 12.
 ; -----------------------------------------------------------------------------
 qxy		equ	xring+RING+2		; behind the two words for the host
+	IF	PORT
+xcol		equ	qxy+8			; the columns between the edges, a row of them,
+xnone		equ	xcol+COLS		; and one of none
+xat		equ	xnone+COLS		; per quad its corners' places,
+yquad		equ	mask+SCREEN_H*COLS	; and its other six words
+yheld		equ	yquad+6*N_SLOT+1	; free pixels outside the edges
+	IF	xat+8*N_SLOT>$3EA9
+	FAIL	'X memory'
+	ENDIF
+	IF	yheld+SCREEN_H*COLS>$4000
+	FAIL	'Y memory'
+	ENDIF
+	ELSE
 xquv		equ	qxy+8
 xqid		equ	xquv+4*N_SLOT
 xlist		equ	xqid+N_SLOT
 xsave		equ	xlist+N_LIST		; the mask's rows behind a shadow
 ymat		equ	$1280			; matrices are read modulo 12
 yslot		equ	ymat+N_MATRIX*16
-	IF	xsave+SCREEN_H*COLS>$3EA9
+	IF	xsave+SCREEN_H*COLS*(1-MIX)>$3EA9
 	FAIL	'X memory'
 	ENDIF
 	IF	mask+SCREEN_H*COLS>ymat
@@ -42,6 +70,7 @@ yslot		equ	ymat+N_MATRIX*16
 	ENDIF
 	IF	yslot+8*N_SLOT>$4000
 	FAIL	'Y memory'
+	ENDIF
 	ENDIF
 F_SAVED		equ	21			; those rows have to go back
 F_COPY		equ	8			; one texel per pixel along a row
@@ -53,12 +82,55 @@ C_DARK		equ	C_TRI+32
 	ENDIF
 C_COPY		equ	C_DARK+10		; copy a run
 C_PAIR		equ	C_COPY+2		; pixels in pairs, from an even column on
-C_ODD		equ	C_PAIR+2		; or an odd one
+C_ODD		equ	C_PAIR+2+4*MIX		; or an odd one
+C_SPEC		equ	C_PAIR+2		; MIX: a run that has to wait
+C_KIND		equ	C_PAIR+4		; its triangle's: what the 68030 is to do then
 
 svat		equ	lights			; the rows' place and size, where the T-Rex has
 svn		equ	lights+1		; its lights
 
 ; ---- Commands ---------------------------------------------------------------
+	IF	PORT
+RIDGE_FRAME	macro
+	GETW	a
+	move	#>xat,r1
+	move	#>yquad,r2
+	tst	a
+	jeq	<port_quads
+	do	a1,port_quads
+	do	#8,port_corners
+	jclr	#m_hrdf,x:<<m_hsr,*
+	movep	x:<<m_hrx,x:(r1)+
+port_corners
+	do	#6,port_others
+	jclr	#m_hrdf,x:<<m_hsr,*
+	movep	x:<<m_hrx,y:(r2)+
+port_others
+	nop
+port_quads
+	move	#>$8000,x0
+	move	x0,y:(r2)
+	jmp	<main_loop
+	endm
+
+RIDGE_PICTURE	macro
+	move	#>yheld,r0
+	move	#>SCREEN_H*COLS,x0
+	clr	a
+	rep	x0
+	move	a,y:(r0)+
+	move	#>xnone,r0
+	rep	#COLS
+	move	a,x:(r0)+
+	move	a,x:<entry
+	move	a,x:<flags
+	move	#>yquad,x0
+	move	x0,x:<node
+	move	#>xat,x0
+	move	x0,x:<matp
+	jmp	<build
+	endm
+	ELSE
 RIDGE_FRAME	macro
 	GETW	a
 	tst	a	x:<k16,y1
@@ -132,6 +204,7 @@ RIDGE_PICTURE	macro
 	move	a,x:<flags
 	jmp	<build
 	endm
+	ENDIF
 
 ; ---- The next triangle ------------------------------------------------------
 RIDGE_NEXT	macro
@@ -179,6 +252,120 @@ quad_front
 
 ; Near the viewer the GTE's quotient stops just below 2.
 quad_code	macro
+	IF	PORT
+quad_next
+	move	x:<node,r5
+	move	x:<matp,r4
+	move	y:(r5)+,x0
+	move	x0,x:<entry
+	jset	#15,x:<entry,build_done
+	jset	#14,x:<entry,port_edges
+	move	y:(r5)+,x0
+	move	x0,x:<tri
+	move	r5,x:<uvp
+	move	#4,n5
+	move	#>qxy,r1
+	move	(r5)+n5
+	move	r5,x:<node
+	move	x:<k16,y0
+	move	x:(r4)+,x0
+	do	#4,quad_corners
+	mpy	x0,y0,a	x:(r4)+,x0
+	mpy	x0,y0,b	x:(r4)+,x0
+	move	a0,x:(r1)+			; x << 12
+	move	b0,x:(r1)+			; y << 12
+quad_corners
+	move	(r4)-
+	move	r4,x:<matp
+	jclr	#11,x:<entry,quad_plain
+	move	x:<entry,a
+	move	#>7,x0
+	and	x0,a
+	move	a1,x0
+	mpy	x0,y0,a
+	move	a0,y:<kr
+quad_plain
+	jmp	<tri_go
+
+; Other edges.  Each word of the mask gets back what the last ones have held, and only
+; what lies between the new ones stays in it.
+port_edges
+	bclr	#14,x:<<m_crb			; it takes longer than the ring lasts
+	move	#>qxy,r1
+	move	#>$1ff,x0
+	do	#4,port_place
+	move	x:(r4)+,a
+	and	x0,a
+	move	a1,x:(r1)+
+port_place
+	move	#5,n5
+	move	#4,n4
+	nop
+	move	(r5)+n5
+	move	(r4)+n4
+	move	r5,x:<node
+	move	r4,x:<matp
+	move	x:>qxy,a
+	move	x:>qxy+2,b
+	move	#>xcol,r1
+	do	#COLS,port_columns		; A and B: the edges, seen from this word on
+	move	a1,x1
+	move	b1,y1
+	tst	a	#>0,x0
+	tlt	x0,a
+	tst	b	#>47,y0
+	tlt	x0,b
+	cmp	y0,a	#>48,x0
+	tgt	y0,a
+	cmp	x0,b	#>tabs,y0
+	tgt	x0,b
+	add	y0,a	#>tabe,x0
+	add	x0,b	a1,r0
+	move	b1,r2
+	move	#>24,y0
+	move	x:(r0),a
+	move	y:(r2),x0
+	and	x0,a
+	tfr	x1,a	a1,x:(r1)+
+	sub	y0,a
+	tfr	y1,b
+	sub	y0,b
+port_columns
+	move	#>mask,r0
+	move	#>yheld,r2
+	move	#>xnone,r6
+	move	x:>qxy+1,b
+	jsr	<port_rows
+	move	x:>qxy+3,b
+	move	x:>qxy+1,x0
+	sub	x0,b	#>xcol,r6
+	jsr	<port_rows
+	move	#>SCREEN_H,b
+	move	x:>qxy+3,x0
+	sub	x0,b	#>xnone,r6
+	jsr	<port_rows
+	jmp	<quad_next
+port_rows					; B1 rows, X:(R6) = the columns between the edges
+	tst	b
+	jle	<port_rows_end
+	do	b1,port_rows_end
+	move	r6,r4
+	nop
+	do	#COLS,port_words
+	move	y:(r0),a
+	move	y:(r2),x0
+	or	x0,a	x:(r4)+,x0
+	tfr	a,b
+	and	x0,a
+	move	a1,y:(r0)+
+	move	a1,x1
+	eor	x1,b
+	move	b1,y:(r2)+
+port_words
+	nop
+port_rows_end
+	rts
+	ELSE
 quad_near
 	move	#>$7fffc0,x0
 	jmp	<quad_q
@@ -194,7 +381,7 @@ quad_y
 	jmp	<quad_y_ok
 quad_state
 	jset	#14,x:<entry,build_done
-	move	#>63,a
+	move	#>63+192*MIX,a
 	and	x0,a	#>8,y0
 	move	a1,x0
 	mpy	x0,y0,a	#>ymat,x0
@@ -226,6 +413,15 @@ quad_next
 	move	(r0)+
 	move	r0,x:<node
 quad_own
+	IF	MIX
+	jclr	#11,x:<entry,quad_plain
+	move	x:<node,r0
+	move	x:<k16,y0
+	move	x:(r0)+,x0
+	mpy	x0,y0,a	r0,x:<node
+	move	a0,y:<kr
+quad_plain
+	ENDIF
 	move	#11,m4
 	move	x:(r2),x0
 	move	x0,x:<tri
@@ -295,6 +491,7 @@ quad_y_ok
 quad_corners
 	move	#-1,m4
 	jmp	<tri_go
+	ENDIF
 
 ; Per triangle its corners in X:qxy and their numbers, then both for the other way
 ; round.  Read as Y memory, so this has to lie above P:$200.
@@ -305,6 +502,51 @@ quad_b
 	dc	qxy+2,qxy+6,qxy+4,1,3,2
 	dc	qxy+2,qxy+4,qxy+6,1,2,3
 
+	IF	MIX
+; What mixes with the things behind it hides nothing: meanwhile the row walk does not write to the mask.
+ridge_save
+	bset	#F_SAVED,x:<flags
+	move	#>mix_off,r2
+	jmp	<mix_set
+ridge_restore
+	bclr	#F_SAVED,x:<flags
+	move	#>mix_on,r2
+mix_set
+	nop
+	movem	p:(r2)+,x0
+	movem	x0,p:>hide_1
+	movem	p:(r2)+,x0
+	movem	x0,p:>hide_2
+	movem	x0,p:>hide_4
+	movem	p:(r2)+,x0
+	movem	x0,p:>hide_3
+	rts
+mix_off	nop
+	move	(r0)+
+	move	(r0)+
+mix_on	move	b1,y:(r0)
+	move	b1,y:(r0)+
+	move	y0,y:(r0)+
+
+; Its runs: Y1 pixels from column X1 on, U = R4 and V = B1
+ridge_dark
+	move	#>C_SPEC<<16,a0
+	mac	x1,y0,a	b1,x1
+	jsclr	#F_STEP,x:<flags,mix_kind
+	move	x:<k16,y0
+	move	a0,x:(r3)+
+	mpy	y0,y1,a
+	move	a0,x:(r3)+
+	tfr	x1,b
+	jmp	<long_uv
+mix_kind
+	jsr	<steps_out
+	move	#>C_KIND<<16,x0
+	move	x0,x:(r3)+
+	move	y:<kr,x0
+	move	x0,x:(r3)+
+	rts
+	ELSE
 ; A shadow hides nothing: the mask's rows it reaches are kept, and go back after it.
 ; Both can take longer than the ring lasts, so the sender has to stop for that.
 ridge_save
@@ -346,6 +588,7 @@ ridge_restore
 	move	x0,y:(r0)+
 ridge_restored
 	rts
+	ENDIF
 
 ; The start of a long run in pairs, or to be copied: code | column, pixels
 pair_head
@@ -368,6 +611,7 @@ copy_head
 	add	x0,a	y1,b
 	jmp	<head_out
 
+	IF	MIX==0
 ; A shadow's run: Y1 pixels from column X1 on
 ridge_dark
 	move	#>C_DARK<<16,a0
@@ -376,6 +620,7 @@ ridge_dark
 	mpy	y0,y1,a
 	move	a0,x:(r3)+
 	rts
+	ENDIF
 	endm
 
 ; ---- Long runs --------------------------------------------------------------
@@ -385,6 +630,9 @@ ridge_dark
 
 ; After the gradients, X0 = V's: which way do the triangle's long runs go out?
 RIDGE_KIND	macro
+	IF	MIX
+	jset	#F_HOLE,x:<flags,kind_known
+	ENDIF
 	jset	#15,x:<tri,kind_copy
 	tfr	x0,a	#>$80,x0
 	abs	a	y:<dudx,b
@@ -419,6 +667,32 @@ RIDGE_START	macro
 start_here
 	endm
 
+	IF	PORT
+; Bits 3 to 10 of the quad's code: the triangle's texels are those this many 1/256 pixels to the left,
+; because the original had more columns than the page and the pixel shows one of them.  Keeps x0
+RIDGE_SKEW	macro
+	move	x:<entry,a
+	move	#>$7f8,x1
+	and	x1,a	#>$800,y0
+	jeq	>skew_none
+	move	a1,x1
+	mpy	x1,y0,a	y:<dudx,y0
+	move	a0,x1
+	mpyr	x1,y0,a	#c0+3,r0
+	mpyr	x1,x0,b	a1,y0
+	move	b1,y1
+	move	#4,n0
+	do	#3,skew_none
+	move	y:(r0),a
+	sub	y0,a
+	move	a1,y:(r0)+
+	move	y:(r0),a
+	sub	y1,a
+	move	a1,y:(r0)+n0
+skew_none
+	endm
+	ENDIF
+
 ; U and V of the triangle's corners, half a texel added: Y:(R6) has their numbers
 RIDGE_UV	macro
 	move	x:<uvp,r1
@@ -428,7 +702,11 @@ RIDGE_UV	macro
 	do	#3,ridge_uv
 	move	y:(r6)+,n1
 	nop
+	IF	PORT
+	move	y:(r1+n1),x0
+	ELSE
 	move	x:(r1+n1),x0
+	ENDIF
 	tfr	x0,a
 	and	y0,a
 	or	y1,a

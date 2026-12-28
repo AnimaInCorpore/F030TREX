@@ -33,7 +33,7 @@ static int vol(int v){return v&0x8000?0x3fff*2:(s16)(v<<1);}
 int main(int c,char**a){ FILE*f=fopen(a[1],"rb"); fseek(f,0,2); long n=ftell(f)/12; rewind(f); u32*L=malloc(n*12); fread(L,12,n,f); fclose(f); f=fopen(a[2],"rb"); fread(ram,1,sizeof ram,f); fclose(f); gauss(); rb=1<<17;
  double t0=atof(a[4]),se=atof(a[5]); FILE*o=fopen(a[3],"wb"); long i=0; long N=(long)((t0+se)*44100); int rl=0,rr=0,pl=0,pr=0,al=0,ar=0; long peak=0;
  for(long s=0;s<N;s++){ double tc=s*768./256.; // cpu cycles >> 8
-  while(i<n&&L[i*3]<=tc){ u32 ad=(L[i*3+1]&0xfff)-0xc00,v=L[i*3+2]&0xffff; i++; if(ad>=0x400)continue; rg[ad/2]=v; if(ad==0x1a2){rb=v*4;if(rb>=1u<<18)rb=(1<<18)-1;rc=0;}
+  while(i<n&&L[i*3]<=tc){ u32 ad=(L[i*3+1]&0xfff)-0xc00,v=L[i*3+2]&0xffff; if(L[i*3+1]&0x80000){((u32*)ram)[L[i*3+1]&0x1ffff]=L[i*3+2];i++;continue;} i++; if(ad>=0x400)continue; rg[ad/2]=v; if(ad==0x1a2){rb=v*4;if(rb>=1u<<18)rb=(1<<18)-1;rc=0;}
    if(ad==0x188||ad==0x18a)for(int b=0;b<16;b++)if(v>>b&1){int q=b+(ad==0x18a)*16;if(q<24){V*x=&vo[q];x->addr=rg[q*8+3]*8u;x->rep=x->addr;x->cnt=0;x->h1=x->h2=0;memset(x->d,0,sizeof x->d);x->ph=1;x->env=0;x->ec=0;x->on=1;block(x);x->cnt=0;}}
    if(ad==0x18c||ad==0x18e)for(int b=0;b<16;b++)if(v>>b&1){int q=b+(ad==0x18e)*16;if(q<24&&vo[q].ph){vo[q].ph=4;vo[q].ec=0;}} }
   int l=0,r=0,el=0,er=0; for(int q=0;q<24;q++){V*x=&vo[q]; if(!x->ph)continue; u32 k=x->cnt>>12,g=x->cnt>>4&255; s16*d=x->d+k; int y=(G[0][g]*d[0]+G[1][g]*d[1]+G[2][g]*d[2]+G[3][g]*d[3])>>15; y=(y*x->env)>>15; int p=(y*vol(rg[q*8]))>>15,z=(y*vol(rg[q*8+1]))>>15; l+=p;r+=z; if((q<16?rg[0x198/2]>>q:rg[0x19a/2]>>(q-16))&1){el+=p;er+=z;} envstep(x,q*8); u32 st=rg[q*8+2]; if(st>0x4000)st=0x4000; x->cnt+=st; while(x->cnt>>12>=28){x->cnt-=28<<12; block(x);} }
