@@ -38,7 +38,7 @@ KEYS
   1         open the mouth
   3         bare the teeth
   Q, E      head to you, away
-  Q+S, E+W  nearer, farther
+  R, F      zoom in, out
   Space     every step / keep time
   M         music off / on
   Esc       quit

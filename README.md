@@ -20,7 +20,7 @@ it yet.
 | 1 | Open the mouth | L2 |
 | 3 | Bare the teeth | R2 |
 | Q, E | Turn the head to the viewer, away | L1, R1 |
-| Q+S, E+W | Nearer, farther (the head turns and the body tilts as well) | L1 + cross, R1 + triangle |
+| R, F | Zoom in, out: nearer or farther, without turning or tilting it | none of its own (the original moves with L1 + cross, R1 + triangle) |
 | Esc | Quit | Select |
 | Space | Show every step instead of keeping time | |
 | M | Music off and on | |

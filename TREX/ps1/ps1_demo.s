@@ -156,6 +156,8 @@ P_CIRCLE	equ	5
 P_CROSS		equ	6
 P_SQUARE	equ	7
 P_SELECT	equ	8
+P_NEAR		equ	9			; not the original's: the port's own
+P_FAR		equ	10			; zoom keys, in bits it leaves free
 P_UP		equ	12
 P_RIGHT		equ	13
 P_DOWN		equ	14
@@ -953,7 +955,6 @@ read_pad
 pad_controls
 	lea	controls,a0
 	moveq	#$20,d1
-	moveq	#0,d2
 	btst	#P_SQUARE,d0
 	bne.s	.turn
 	neg.w	d1
@@ -985,16 +986,12 @@ pad_controls
 	bne.s	.lift
 	moveq	#0,d1
 .lift	move.w	d1,7*2(a0)
-	move.w	#-200,d1
-	move.w	d0,d2
-	andi.w	#(1<<P_R1)|(1<<P_TRIANGLE),d2
-	cmpi.w	#(1<<P_R1)|(1<<P_TRIANGLE),d2
-	beq.s	.depth
+	move.w	#-200,d1			; distance: its own keys, not the
+	btst	#P_FAR,d0			; original's L1+cross and R1+triangle
+	bne.s	.depth
 	neg.w	d1
-	move.w	d0,d2
-	andi.w	#(1<<P_L1)|(1<<P_CROSS),d2
-	cmpi.w	#(1<<P_L1)|(1<<P_CROSS),d2
-	beq.s	.depth
+	btst	#P_NEAR,d0
+	bne.s	.depth
 	moveq	#0,d1
 .depth	move.w	d1,8*2(a0)
 	moveq	#0,d1
@@ -2303,7 +2300,8 @@ tim30		incbin	"trex_texture_page_30.tim"
 ; scan code, pad bit
 key_map		dc.b	$48,P_UP,$50,P_DOWN,$4b,P_LEFT,$4d,P_RIGHT
 		dc.b	$11,P_TRIANGLE,$1f,P_CROSS,$1e,P_SQUARE,$20,P_CIRCLE
-		dc.b	$10,P_L1,$12,P_R1,$02,P_L2,$04,P_R2,$01,P_SELECT,-1
+		dc.b	$10,P_L1,$12,P_R1,$02,P_L2,$04,P_R2,$01,P_SELECT
+		dc.b	$13,P_NEAR,$21,P_FAR,-1	; R, F
 zero_texel	dc.b	0
 full_texel	dc.b	-1
 	endc

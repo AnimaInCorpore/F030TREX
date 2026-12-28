@@ -176,6 +176,10 @@ two emulators are not a strict A/B. The older release draws 354.3 ms a picture
   mouth (target 4), R2 bares the teeth (5), R1 turns the head away from the
   viewer (6), L1 towards the viewer (8). L1 with cross brings it nearer, R1 with triangle takes it
   farther away; both still do what each button does alone.
+  **The port differs here since 2026-12-28:** distance has keys of its own, R
+  (nearer) and F (farther), which drive only control channel 8, and the two
+  button pairs no longer do. Recordings of the original that hold those pairs
+  no longer give the same pictures.
 
 **Division of work.** The 68030 runs the motion, copies music, clears the page by
 8-row bands and copies texels. The DSP morphs, transforms, culls, sorts by
