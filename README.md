@@ -5,8 +5,9 @@ Demo One (SCES-00048): the DSP56001 does the geometry, the light and the spans,
 the M68030 draws them.
 
 **`make trex_release` builds the original demo itself:** its camera, motion, light,
-fog, controls, pacing and music at 256x240. In cycle-exact Hatari it draws 10.7
-pictures a second, with or without music; no Falcon has run it yet.
+fog, controls, pacing and music at 256x240. In cycle-exact Hatari (`bb1c5b80`)
+it draws 10.3 pictures a second with music and 10.7 without; no Falcon has run
+it yet.
 [How it works and how it was checked](OPTIMIZATION.md#15-the-ps1-demo-itself-the-release-since-2026-12-23).
 
 ![Original above, Falcon below](docs/previews/trex-ps1-vs-falcon.png)
@@ -70,7 +71,7 @@ the music, to put beside it. Without that file the demo is silent. It needs
 `make trex_ps1_bench` builds the measuring version.
 
 **The same demo with all of the original's 640 columns:** `make trex_release_hires`
-builds `TREXHI.TOS` (640x240, about 7 pictures a second in cycle-exact Hatari, 6.3 with music, for an
+builds `TREXHI.TOS` (640x240, about 6.7 pictures a second in cycle-exact Hatari, 5.4 with music, for an
 RGB monitor or a TV; 14 MB recommended, a 4 MB machine must have nothing else
 resident) and `TREXTOUR.TOS`, where the show goes on as a camera tour around the
 animal, two minutes in all. `TREX.SND` belongs beside them, too.
@@ -93,6 +94,8 @@ textured polygons (256x200, 6.9 a second, 4 MB; `keep_lit` has smooth light and 
 9.3 a second, and needs 14 MB). `FILM=church` is a slow flight through a church with coloured windows, its
 light computed by radiosity (256x176, 8.8 a second, 14 MB); `church_hires` shows it at 640x216
 in five minutes, also from behind the pillars (3.76 a second, 14 MB). Esc ends a film.
+The speeds of the films, the manta and Ridge Racer are from an older Hatari and
+have not been measured again.
 [How they work](OPTIMIZATION.md#16-films-on-the-same-renderer-2026-12-24).
 
 **The manta of the same disc.** `make DOSBOX=/path/to/dosbox PS1_DISC=/path/to/disc.img FILM=manta film` builds Demo One's
@@ -439,9 +442,9 @@ in [OPTIMIZATION.md 1.5](OPTIMIZATION.md#15-the-ps1-demo-itself-the-release-sinc
 | Animation | Gait poses, five morph targets, response curves, choreography | The same data and arithmetic. Every picture shows one of the original's own steps; the ones there is no time for are skipped |
 | Transform and culling | GTE | DSP56001 with the GTE's arithmetic |
 | Depth order | Buckets of the average depth, far to near | The same order, walked from near to far by the DSP, which leaves out covered pixels; the picture is the same |
-| Lighting and fog | Three lights and fog per corner, blended across the triangle in free colour | The same per corner; 32 levels in 4 tints, one per row of a triangle |
+| Lighting and fog | Three lights and fog per corner, blended across the triangle in free colour | The same per corner; 44 levels in 4 tints, one per row of a triangle |
 | Textures | TIM pages and CLUTs | The same, copied by the M68030 |
-| Display | 640x240, 25 to 50 pictures a second | 256x240 without dithering, 10.7 pictures a second in Hatari |
+| Display | 640x240, 25 to 50 pictures a second | 256x240 without dithering, 10.3 pictures a second with music in Hatari |
 | Music | Sequenced on the sound chip, stereo | A mono recording of it |
 
 ## Credits

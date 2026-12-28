@@ -113,25 +113,32 @@ sound register write and a log.
 
 ![Original above, Falcon below](docs/previews/trex-ps1-vs-falcon.png)
 
-**Speed.** Hatari `862b3eb6…`, cycle-exact, 16 MHz, Videl contention, RGB, TOS
-4.02, 4 MiB; steps 0 to 329, each shown ([raw figures](docs/performance/ps1-demo-front-to-back-2026-12-23.json)).
+**Speed.** Hatari `bb1c5b80` (the fork's whole-clock bus model), cycle-exact,
+16 MHz, Videl contention, RGB, TOS 4.02, 4 MiB; steps 0 to 329, each shown
+([raw figures](docs/performance/ps1-demo-hatari-bb1c5b80-2026-12-28.json)).
 Emulator only, no physical Falcon.
 
 | | ms/picture | FPS | Slowest | Motion | Upload | Clear | Music | Draw |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| With music | 93.9 | 10.65 | 149 | 0.6 | 9.6 | 6.5 | 7.5 | 69.6 |
-| Without `TREX.SND` | 93.2 | 10.73 | 145 | 0.6 | 9.6 | 5.6 | - | 77.2 |
-| First version, with music | 150.8 | 6.63 | 262 | 11.8 | 7.2 | 6.2 | in Motion | 109.7 |
-| First version, without | 134.9 | 7.41 | 228 | 0.6 | 6.5 | 5.6 | - | 106.4 |
+| With music | 97.4 | 10.27 | 169 | 0.6 | 9.8 | 7.1 | 6.0 | 73.7 |
+| Without `TREX.SND` | 93.5 | 10.70 | 145 | 0.6 | 9.8 | 5.8 | - | 77.3 |
 
-`Draw` includes waiting for the DSP; the 68030's own drawing takes 50.5 ms
-(`PS1_SERIAL`, which draws only after the DSP has finished). The first version
-also sorted on the 68030, 15.8 ms ([its figures](docs/performance/ps1-demo-2026-12-23.json)).
-TOS 4.04 and 14 MiB give the same figure within 0.1 ms. In real time, with
-music, the demo averages 10.9 pictures a second over its first 100 s (7.8
-before). The original shows 25 to 50. The older release draws 354.3 ms a picture
-(2.8f), but at another size, camera and emulator build, so the two are not an
-A/B.
+`Draw` includes waiting for the DSP; the 68030's own drawing takes 55.6 ms
+without music and 62.9 ms with it (`PS1_SERIAL`, which draws only after the DSP
+has finished). TOS 4.04 and 14 MiB give the same figure within 0.1 ms. In real
+time, with music, the demo averages 10.8 pictures a second over its first 100 s.
+The original shows 25 to 50. The pictures are bit for bit those of the older
+emulator (`ed255b20…`).
+
+The other timings in this section (pacing, what brought it here) are from the
+older Hatari `862b3eb6…`. There the same runs took 93.9 ms with music and 93.2
+without ([raw figures](docs/performance/ps1-demo-front-to-back-2026-12-23.json)),
+drew for 50.5 ms and averaged 10.9 a second in real time. The first version,
+which also sorted on the 68030 (15.8 ms,
+[its figures](docs/performance/ps1-demo-2026-12-23.json)), took 150.8 and
+134.9 ms. The program has changed a little since (light levels, tilt), so the
+two emulators are not a strict A/B. The older release draws 354.3 ms a picture
+(2.8f), but at another size, camera and emulator build.
 
 **What decides the picture** (from the executable, checked against its capture):
 
@@ -303,8 +310,12 @@ recording of that (`TREX.SND`, 4.45 MB, 12,292 Hz mono, 6 s intro and a
   picture. So the ring has 16-byte frames with music in the first track only,
   which costs 787 KB/s of DMA reads. Read in Hatari's `crossbar.c` and measured
   there; not checked on a Falcon.
-- **Cost:** 7.5 ms of the 68030's time a picture, but only 0.7 ms on the picture
-  rate, because it falls where the DSP is busy. Before that it cost 15.9 ms.
+- **Cost** (Hatari `bb1c5b80`): copying takes 6.0 ms of the 68030's time a
+  picture, and the picture rate loses 3.9 ms (97.4 against 93.5), because the
+  DMA's reads now slow the 68030's drawing too. At 640 columns it loses 38 ms
+  (1.5a). Hatari's model of more than one DMA track has not been measured on a
+  Falcon, so this is the least certain figure. On `862b3eb6…` music cost 7.5 ms
+  of copying but 0.7 ms on the picture rate.
 - **Checked:** a recording of the emulated Falcon correlates with the reference
   at 0.999 or better from the third second on. M stops and restarts it.
 
@@ -327,7 +338,9 @@ scattered texels rarely hit.
 
 **What limits it now.** The DSP: 9.5 ms for the pose and 82.5 ms for the picture in
 the test rig (cycle counts of an emulated 32 MHz DSP, mean of 330 steps, an
-estimate for the Falcon). The 68030 needs about 66 ms, 74 with music. The DSP's
+estimate for the Falcon). The 68030 needs about 72 ms, 86 with music (Hatari
+`bb1c5b80`, serial runs, with the copying of the music taken from the normal
+run; 66 and 74 on `862b3eb6…`). The DSP's
 time goes to light and gradients 13 %, span rows 13 %, vertices 9 %, wide
 triangles 8 %, coverage and visibility tests 11 %, culling and sorting 6 %, the
 wait for the ring 4 % and its interrupts 4 %. Two ideas are left, neither built:
@@ -413,38 +426,43 @@ sources: `HIRES` in `ps1_dsp.asm` means `SCREEN_W` 640 without `SCENE`
 
 The drawing loop is in a file of its own, [`draw640.s`](TREX/ps1/draw640.s).
 
-**Speed.** Hatari `a305097b`, cycle-exact, 16 MHz, Videl contention, RGB, TOS 4.02;
-steps 0 to 329, each shown ([raw figures](docs/performance/ps1-demo-hires-steps-2026-12-24.json),
+**Speed.** Hatari `bb1c5b80`, cycle-exact, 16 MHz, Videl contention, RGB, TOS 4.02;
+steps 0 to 329, each shown ([raw figures](docs/performance/ps1-demo-hatari-bb1c5b80-2026-12-28.json)).
+Emulator only, no physical Falcon. The `a305097b` rows are kept for comparison
+([their figures](docs/performance/ps1-demo-hires-steps-2026-12-24.json),
 [of the version before](docs/performance/ps1-demo-hires-2026-12-24.json)).
-Emulator only, no physical Falcon.
 
 | | ms/picture | FPS | Slowest | Clear | Music | Draw |
 |---|---:|---:|---:|---:|---:|---:|
-| 640x240 | 142.4 | 7.02 | 259 | 0.1 | - | 132.0 |
-| With music | 159.2 | 6.28 | 306 | 0.1 | 13.7 | 135.0 |
-| Version before | 166.3 | 6.01 | 288 | 0.1 | - | 155.7 |
-| Version before, with music | 182.6 | 5.48 | 348 | 0.1 | 17.2 | 154.7 |
-| First version, without music | 174.4 | 5.73 | 345 | 16.9 | - | 147 |
-| 256x240, with music | 93.8 | 10.66 | 148 | 6.5 | 6.7 | 70.3 |
+| 640x240 | 148.5 | 6.74 | 273 | 0.1 | - | 137.7 |
+| With music | 186.6 | 5.36 | 347 | 0.1 | 16.1 | 158.4 |
+| 256x240, with music | 97.4 | 10.27 | 169 | 7.1 | 6.0 | 73.7 |
+| 640x240, on `a305097b` | 142.4 | 7.02 | 259 | 0.1 | - | 132.0 |
+| With music, on `a305097b` | 159.2 | 6.28 | 306 | 0.1 | 13.7 | 135.0 |
+| Version before, on `a305097b` | 166.3 | 6.01 | 288 | 0.1 | - | 155.7 |
+| Version before, with music, on `a305097b` | 182.6 | 5.48 | 348 | 0.1 | 17.2 | 154.7 |
+| First version, without music, on `a305097b` | 174.4 | 5.73 | 345 | 16.9 | - | 147 |
 
 4 and 14 MiB give the same figures. The program needs 3,624,202 bytes (3,885,826
 before), so on a 4 MB Falcon there is little room for resident programs.
 
-| Steps | Picture before | Now | DSP alone now | With music now |
-|---|---:|---:|---:|---:|
-| 0-59 | 68 | 60 | 58 | 60 |
-| 60-109 | 106 | 89 | 87 | 89 |
-| 110-144 | 172 | 137 | 131 | 154 |
-| 145-169 | 262 | 231 | 190 | 266 |
-| 170-209 | 267 | 241 | 193 | 278 |
-| 210-244 | 237 | 191 | 188 | 214 |
-| 245-329 | 163 | 142 | 133 | 162 |
+| Steps | Picture | With music | DSP alone |
+|---|---:|---:|---:|
+| 0-59 | 60 | 62 | 58 |
+| 60-109 | 90 | 98 | 87 |
+| 110-144 | 145 | 188 | 131 |
+| 145-169 | 240 | 311 | 190 |
+| 170-209 | 249 | 322 | 193 |
+| 210-244 | 198 | 256 | 188 |
+| 245-329 | 152 | 197 | 133 |
 
-(ms; "DSP alone" is the simulator rig at 68 clocks a unit, all 330 pictures.) From far away the
-DSP sets the pace and music costs nothing. In the close-ups (145 to 209) it is the
-68030, so music costs more than its average there: 35 to 37 ms a picture.
-In real time, with music, a recording of `TREXTOUR.TOS` shows 656 pictures in 121 s, 5.42 a second
-(563, 4.65 a second, before): its camera stays closer than the show's.
+(ms; "DSP alone" is the simulator rig at 68 clocks a unit, all 330 pictures, not
+Hatari.) Music costs 2 to 8 ms a picture up to step 109 and 70 to 73 ms in the
+close-ups (145 to 209): the bus model charges the 68030 for every long word of
+the four-track DMA playback, which has not been measured on a Falcon.
+In real time, with music, `TREXTOUR.TOS` shows 560 pictures in 121 s, 4.63 a
+second (`-DPS1_TRACE`; 656 in a recording on `a305097b`): its camera stays
+closer than the show's.
 
 **What made it faster:**
 

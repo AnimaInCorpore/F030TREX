@@ -84,11 +84,12 @@ DSP56001
 SPEED
 -----
 Hatari, set to a stock 16 MHz Falcon
-with exact timing: 10.7 pictures a
-second, with music or without.  It has
-not run on a real Falcon yet, so expect
-a different number there.  The show
-keeps its pace by skipping pictures.
+with exact timing: 10.3 pictures a
+second with music, 10.7 without.  It
+has not run on a real Falcon yet, so
+expect a different number there.  The
+show keeps its pace by skipping
+pictures.
 
 
 CREDITS
