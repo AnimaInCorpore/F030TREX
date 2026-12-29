@@ -1,0 +1,600 @@
+{
+ "date": "2026-12-29",
+ "baseline": "e704d00 with the uncommitted Ridge changes of 2026-12-29 (three tracks, page base in D4)",
+ "machine": "Hatari bb1c5b80, cycle-exact Falcon030, 16 MHz, Videl contention, TOS 4.02, RGB, DSP emulated, no TT RAM. No physical Falcon.",
+ "method": "Unpaced, startup row omitted. serial = PS1_SERIAL: the 68030 draws only when the DSP has finished. dsp_only = PS1_SERIAL and PS1_DSP: nothing drawn.",
+ "programs": {
+  "ridge": {
+   "normal": {
+    "pictures": 658,
+    "ms": 140.65,
+    "max_ms": 228.6,
+    "stages_ms": {
+     "motion": 0.11,
+     "upload": 7.43,
+     "clear": 0.15,
+     "music_or_wait": 8.86,
+     "draw": 124.01,
+     "rest": 0.09
+    }
+   },
+   "serial": {
+    "pictures": 658,
+    "ms": 140.61,
+    "max_ms": 228.6,
+    "stages_ms": {
+     "motion": 0.11,
+     "upload": 7.44,
+     "clear": 0.14,
+     "music_or_wait": 10.53,
+     "draw": 122.3,
+     "rest": 0.08
+    }
+   },
+   "dsp_only": {
+    "pictures": 658,
+    "ms": 121.49,
+    "max_ms": 228.2,
+    "stages_ms": {
+     "motion": 0.08,
+     "upload": 7.44,
+     "clear": 0.15,
+     "music_or_wait": 113.67,
+     "draw": 0.04,
+     "rest": 0.1
+    }
+   }
+  },
+  "trex": {
+   "normal": {
+    "pictures": 329,
+    "ms": 97.57,
+    "max_ms": 169.3,
+    "stages_ms": {
+     "motion": 0.65,
+     "upload": 9.79,
+     "clear": 7.1,
+     "music_or_wait": 6.08,
+     "draw": 73.84,
+     "rest": 0.1
+    }
+   },
+   "serial": {
+    "pictures": 329,
+    "ms": 97.74,
+    "max_ms": 169.2,
+    "stages_ms": {
+     "motion": 0.64,
+     "upload": 9.8,
+     "clear": 6.96,
+     "music_or_wait": 17.16,
+     "draw": 63.09,
+     "rest": 0.1
+    }
+   }
+  },
+  "trexhi": {
+   "normal": {
+    "pictures": 329,
+    "ms": 187.11,
+    "max_ms": 349.0,
+    "stages_ms": {
+     "motion": 0.61,
+     "upload": 11.25,
+     "clear": 0.07,
+     "music_or_wait": 16.23,
+     "draw": 158.81,
+     "rest": 0.14
+    }
+   },
+   "serial": {
+    "pictures": 329,
+    "ms": 187.11,
+    "max_ms": 348.4,
+    "stages_ms": {
+     "motion": 0.6,
+     "upload": 11.25,
+     "clear": 0.06,
+     "music_or_wait": 19.18,
+     "draw": 155.9,
+     "rest": 0.12
+    }
+   }
+  },
+  "manta": {
+   "normal": {
+    "pictures": 299,
+    "ms": 39.01,
+    "max_ms": 51.1,
+    "stages_ms": {
+     "motion": 1.8,
+     "upload": 0.35,
+     "clear": 4.15,
+     "music_or_wait": 2.45,
+     "draw": 30.18,
+     "rest": 0.09
+    }
+   },
+   "serial": {
+    "pictures": 299,
+    "ms": 38.64,
+    "max_ms": 50.7,
+    "stages_ms": {
+     "motion": 1.47,
+     "upload": 0.35,
+     "clear": 4.43,
+     "music_or_wait": 19.17,
+     "draw": 13.11,
+     "rest": 0.11
+    }
+   }
+  },
+  "hoth": {
+   "normal": {
+    "pictures": 199,
+    "ms": 63.64,
+    "max_ms": 84.3,
+    "stages_ms": {
+     "motion": 0.09,
+     "upload": 11.55,
+     "clear": 9.46,
+     "music_or_wait": 0.03,
+     "draw": 42.46,
+     "rest": 0.06
+    }
+   },
+   "serial": {
+    "pictures": 199,
+    "ms": 63.72,
+    "max_ms": 84.5,
+    "stages_ms": {
+     "motion": 0.08,
+     "upload": 11.54,
+     "clear": 9.62,
+     "music_or_wait": 18.79,
+     "draw": 23.63,
+     "rest": 0.07
+    }
+   }
+  },
+  "hoth_hires": {
+   "normal": {
+    "pictures": 132,
+    "ms": 121.17,
+    "max_ms": 244.1,
+    "stages_ms": {
+     "motion": 0.1,
+     "upload": 7.66,
+     "clear": 33.14,
+     "music_or_wait": 0.04,
+     "draw": 80.16,
+     "rest": 0.08
+    }
+   },
+   "serial": {
+    "pictures": 132,
+    "ms": 121.18,
+    "max_ms": 244.2,
+    "stages_ms": {
+     "motion": 0.1,
+     "upload": 7.66,
+     "clear": 33.12,
+     "music_or_wait": 0.08,
+     "draw": 80.13,
+     "rest": 0.08
+    }
+   }
+  },
+  "destroyer": {
+   "normal": {
+    "pictures": 209,
+    "ms": 95.24,
+    "max_ms": 232.7,
+    "stages_ms": {
+     "motion": 0.1,
+     "upload": 4.92,
+     "clear": 11.13,
+     "music_or_wait": 0.03,
+     "draw": 78.99,
+     "rest": 0.07
+    }
+   },
+   "serial": {
+    "pictures": 209,
+    "ms": 94.43,
+    "max_ms": 224.1,
+    "stages_ms": {
+     "motion": 0.07,
+     "upload": 4.95,
+     "clear": 11.01,
+     "music_or_wait": 0.25,
+     "draw": 78.07,
+     "rest": 0.07
+    }
+   }
+  },
+  "chase": {
+   "normal": {
+    "pictures": 299,
+    "ms": 54.85,
+    "max_ms": 96.7,
+    "stages_ms": {
+     "motion": 0.36,
+     "upload": 7.81,
+     "clear": 8.84,
+     "music_or_wait": 12.99,
+     "draw": 24.74,
+     "rest": 0.11
+    }
+   },
+   "serial": {
+    "pictures": 299,
+    "ms": 54.83,
+    "max_ms": 97.4,
+    "stages_ms": {
+     "motion": 0.34,
+     "upload": 7.88,
+     "clear": 8.95,
+     "music_or_wait": 13.05,
+     "draw": 24.51,
+     "rest": 0.1
+    }
+   }
+  },
+  "chase_hires": {
+   "normal": {
+    "pictures": 199,
+    "ms": 101.7,
+    "max_ms": 221.8,
+    "stages_ms": {
+     "motion": 0.84,
+     "upload": 6.82,
+     "clear": 29.24,
+     "music_or_wait": 10.57,
+     "draw": 54.17,
+     "rest": 0.07
+    }
+   },
+   "serial": {
+    "pictures": 199,
+    "ms": 101.79,
+    "max_ms": 221.9,
+    "stages_ms": {
+     "motion": 0.81,
+     "upload": 6.83,
+     "clear": 29.2,
+     "music_or_wait": 10.79,
+     "draw": 54.08,
+     "rest": 0.07
+    }
+   }
+  },
+  "frost": {
+   "normal": {
+    "pictures": 299,
+    "ms": 54.21,
+    "max_ms": 83.3,
+    "stages_ms": {
+     "motion": 0.25,
+     "upload": 9.58,
+     "clear": 6.49,
+     "music_or_wait": 18.05,
+     "draw": 19.79,
+     "rest": 0.06
+    }
+   },
+   "serial": {
+    "pictures": 299,
+    "ms": 54.09,
+    "max_ms": 83.0,
+    "stages_ms": {
+     "motion": 0.25,
+     "upload": 9.6,
+     "clear": 6.54,
+     "music_or_wait": 18.3,
+     "draw": 19.35,
+     "rest": 0.04
+    }
+   }
+  },
+  "keep": {
+   "normal": {
+    "pictures": 161,
+    "ms": 146.61,
+    "max_ms": 183.7,
+    "stages_ms": {
+     "motion": 0.1,
+     "upload": 8.21,
+     "clear": 1.17,
+     "music_or_wait": 0.03,
+     "draw": 137.04,
+     "rest": 0.06
+    }
+   },
+   "serial": {
+    "pictures": 161,
+    "ms": 146.67,
+    "max_ms": 183.9,
+    "stages_ms": {
+     "motion": 0.1,
+     "upload": 8.21,
+     "clear": 1.23,
+     "music_or_wait": 0.04,
+     "draw": 137.03,
+     "rest": 0.06
+    }
+   }
+  },
+  "keep_lit": {
+   "normal": {
+    "pictures": 220,
+    "ms": 106.25,
+    "max_ms": 143.1,
+    "stages_ms": {
+     "motion": 0.1,
+     "upload": 7.98,
+     "clear": 1.09,
+     "music_or_wait": 0.03,
+     "draw": 96.96,
+     "rest": 0.09
+    }
+   },
+   "serial": {
+    "pictures": 220,
+    "ms": 106.24,
+    "max_ms": 142.5,
+    "stages_ms": {
+     "motion": 0.1,
+     "upload": 8.01,
+     "clear": 1.1,
+     "music_or_wait": 0.07,
+     "draw": 96.91,
+     "rest": 0.06
+    }
+   }
+  },
+  "church": {
+   "normal": {
+    "pictures": 199,
+    "ms": 101.92,
+    "max_ms": 151.5,
+    "stages_ms": {
+     "motion": 0.12,
+     "upload": 6.58,
+     "clear": 2.74,
+     "music_or_wait": 0.03,
+     "draw": 92.35,
+     "rest": 0.1
+    }
+   },
+   "serial": {
+    "pictures": 199,
+    "ms": 101.62,
+    "max_ms": 149.1,
+    "stages_ms": {
+     "motion": 0.1,
+     "upload": 6.6,
+     "clear": 2.62,
+     "music_or_wait": 0.26,
+     "draw": 91.98,
+     "rest": 0.07
+    }
+   }
+  },
+  "church_hires": {
+   "normal": {
+    "pictures": 49,
+    "ms": 308.07,
+    "max_ms": 420.6,
+    "stages_ms": {
+     "motion": 0.09,
+     "upload": 9.19,
+     "clear": 6.23,
+     "music_or_wait": 0.03,
+     "draw": 292.45,
+     "rest": 0.08
+    }
+   },
+   "serial": {
+    "pictures": 49,
+    "ms": 307.79,
+    "max_ms": 409.9,
+    "stages_ms": {
+     "motion": 0.11,
+     "upload": 9.24,
+     "clear": 6.12,
+     "music_or_wait": -0.02,
+     "draw": 292.27,
+     "rest": 0.07
+    }
+   }
+  }
+ },
+ "ridge_unroll": {
+  "block_10": {
+   "pictures": 658,
+   "ms": 140.71,
+   "max_ms": 228.4,
+   "stages_ms": {
+    "motion": 0.12,
+    "upload": 7.42,
+    "clear": 0.15,
+    "music_or_wait": 8.88,
+    "draw": 124.06,
+    "rest": 0.09
+   }
+  },
+  "block_9": {
+   "pictures": 658,
+   "ms": 139.7,
+   "max_ms": 227.9,
+   "stages_ms": {
+    "motion": 0.12,
+    "upload": 7.44,
+    "clear": 0.14,
+    "music_or_wait": 8.76,
+    "draw": 123.14,
+    "rest": 0.1
+   }
+  },
+  "block_8": {
+   "pictures": 658,
+   "ms": 139.48,
+   "max_ms": 227.9,
+   "stages_ms": {
+    "motion": 0.12,
+    "upload": 7.43,
+    "clear": 0.15,
+    "music_or_wait": 8.75,
+    "draw": 122.95,
+    "rest": 0.09
+   }
+  }
+ },
+ "other_unroll": {
+  "church 10, 200 pictures": {
+   "pictures": 199,
+   "ms": 101.87,
+   "max_ms": 151.4,
+   "stages_ms": {
+    "motion": 0.09,
+    "upload": 6.53,
+    "clear": 2.71,
+    "music_or_wait": 0.06,
+    "draw": 92.41,
+    "rest": 0.07
+   }
+  },
+  "church 8, 200 pictures": {
+   "pictures": 199,
+   "ms": 101.68,
+   "max_ms": 150.1,
+   "stages_ms": {
+    "motion": 0.09,
+    "upload": 6.56,
+    "clear": 2.7,
+    "music_or_wait": 0.03,
+    "draw": 92.23,
+    "rest": 0.07
+   }
+  },
+  "keep_lit 10, 100 pictures": {
+   "pictures": 99,
+   "ms": 109.6,
+   "max_ms": 143.1,
+   "stages_ms": {
+    "motion": 0.1,
+    "upload": 7.86,
+    "clear": 1.59,
+    "music_or_wait": 0.03,
+    "draw": 99.96,
+    "rest": 0.07
+   }
+  },
+  "keep_lit 8, 100 pictures": {
+   "pictures": 99,
+   "ms": 109.48,
+   "max_ms": 143.2,
+   "stages_ms": {
+    "motion": 0.09,
+    "upload": 7.85,
+    "clear": 1.67,
+    "music_or_wait": 0.03,
+    "draw": 99.77,
+    "rest": 0.07
+   }
+  },
+  "destroyer 7, 140 pictures": {
+   "pictures": 139,
+   "ms": 93.74,
+   "max_ms": 230.7,
+   "stages_ms": {
+    "motion": 0.1,
+    "upload": 4.89,
+    "clear": 10.67,
+    "music_or_wait": 0.03,
+    "draw": 77.96,
+    "rest": 0.08
+   }
+  },
+  "destroyer 8, 140 pictures": {
+   "pictures": 139,
+   "ms": 92.96,
+   "max_ms": 231.1,
+   "stages_ms": {
+    "motion": 0.09,
+    "upload": 4.87,
+    "clear": 10.89,
+    "music_or_wait": 0.03,
+    "draw": 77.0,
+    "rest": 0.08
+   }
+  },
+  "church_hires 10, 50 pictures": {
+   "pictures": 49,
+   "ms": 308.07,
+   "max_ms": 420.6,
+   "stages_ms": {
+    "motion": 0.09,
+    "upload": 9.19,
+    "clear": 6.23,
+    "music_or_wait": 0.03,
+    "draw": 292.45,
+    "rest": 0.08
+   }
+  },
+  "church_hires 8, 50 pictures": {
+   "pictures": 49,
+   "ms": 305.96,
+   "max_ms": 417.8,
+   "stages_ms": {
+    "motion": 0.1,
+    "upload": 9.19,
+    "clear": 6.22,
+    "music_or_wait": 0.03,
+    "draw": 290.33,
+    "rest": 0.08
+   }
+  },
+  "keep 7, 162 pictures": {
+   "pictures": 161,
+   "ms": 146.61,
+   "max_ms": 183.7,
+   "stages_ms": {
+    "motion": 0.1,
+    "upload": 8.21,
+    "clear": 1.17,
+    "music_or_wait": 0.03,
+    "draw": 137.04,
+    "rest": 0.06
+   }
+  },
+  "keep 6, 162 pictures": {
+   "pictures": 161,
+   "ms": 146.77,
+   "max_ms": 184.1,
+   "stages_ms": {
+    "motion": 0.1,
+    "upload": 8.21,
+    "clear": 1.18,
+    "music_or_wait": 0.03,
+    "draw": 137.19,
+    "rest": 0.07
+   }
+  }
+ },
+ "loop_clocks_per_pixel": {
+  "step pixel, as in .block": 20.3,
+  "the same, V constant: 2 fewer moves": 16.3,
+  "the same, U constant: 1 op fewer": 18.2,
+  "two steps, one long write": 22.1,
+  "short pixel (address in stream)": 22.0,
+  "pair, as is": 13.7,
+  "pair, one long write": 15.3,
+  "pair, V constant": 11.6,
+  "linear copy, longs": 9.8,
+  "linear copy, words": 11.0,
+  "reversed copy, words": 9.9,
+  "solid fill, longs": 4.9
+ }
+}

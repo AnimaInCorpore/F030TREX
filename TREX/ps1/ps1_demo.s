@@ -9,6 +9,8 @@
 ; Both work at the same time, the DSP one picture ahead.
 ;
 ; Build switches:  HIRES         the original's 640x240 instead (RGB or TV only)
+;                  WINDOWED      with HIRES: show only what the model reaches, for
+;                                tests (window640.s); WINDOW_MODE=n at the start
 ;                  PS1_BENCH=n   show every step, stop after n, write a report
 ;                  PS1_DUMP      with PS1_BENCH: also write every picture
 ;                  PS1_SERIAL, PS1_STREAM=n, PS1_DSP (with PS1_SERIAL)  see draw
@@ -1274,6 +1276,9 @@ read_bands
 	ifd	HIRES
 	READABLE				; one word: the picture is complete
 	tst.l	HOST_DATA(a5)
+	ifd	WINDOWED
+	bsr	window_read
+	endc
 	else
 	move.l	bands_of+PAGES*4,a0
 	moveq	#BANDS*2-1,d1
@@ -1299,8 +1304,13 @@ show_page
 	dbra	d7,.paint
 	endc
 	endc
+	ifd	WINDOWED
+	bsr	window
+	bsr	window_set
+	else
 	move.l	draw_base,d0
 	bsr	video_base
+	endc
 	move.l	$466.w,last_blank
 	rts
 	else
@@ -1359,14 +1369,22 @@ show_page
 	move.w	#DELAY_PICTURES-1,delay_count
 .now	add.l	d1,d0
 	move.l	d0,flip_time
+	ifd	WINDOWED
+	bsr	window
+	else
 	move.l	draw_base,flip_base
+	endc
 	ifd	PS1_TRACE
 	move.l	trace_ptr,trace_flip
 	endc
 	st	flip_waits
 	tst.l	flip_slot
-	beq.s	flip_now
+	beq	flip_now
 	rts
+	endc
+
+	ifd	WINDOWED
+	include	"window640.s"
 	endc
 
 ; Called by TOS in every vertical blank
@@ -1378,8 +1396,12 @@ flip
 	cmp.l	flip_time,d0
 	bmi.s	flip_not
 flip_now
+	ifd	WINDOWED
+	bsr	window_set
+	else
 	move.l	flip_base,d0
 	bsr	video_base
+	endc
 	move.l	$466.w,last_blank
 	ifd	PS1_TRACE
 	move.l	trace_flip,a0
@@ -1830,15 +1852,20 @@ video_base				; d0 = address; the low byte goes last
 ;
 ; Playback shares the DMA's 16-bit stereo mode and 49.17 kHz with the DSP's
 ; record route: every 12.3 kHz sample makes four frames, two of them
-; interpolated.  It also has to keep four tracks, as the crossbar clocks the
+; interpolated.  Keep several tracks, as the crossbar clocks the
 ; DSP's transmitter by their number: the music is in the first one, the only
-; one the DAC gets, and the other three stay silent.  The player is topped up
+; one the DAC gets, and the others stay silent.  The player is topped up
 ; once per picture, while the record channel is idle: both share the address
 ; registers at $FF8903..$FF8913.
 ; -----------------------------------------------------------------------------
-MUSIC_RING	equ	512*1024		; 0.67 s
+	ifd	HIRES				; how many is measured: fewer save bus
+MUSIC_TRACKS	equ	2			; time but slow the DSP's link (1.7)
+	else
+MUSIC_TRACKS	equ	4			; ssi_dma_claim's
+	endc
+MUSIC_FRAME	equ	4*MUSIC_TRACKS
+MUSIC_RING	equ	8192*4*MUSIC_FRAME	; 0.67 s
 MUSIC_BLOCK	equ	16*1024			; 0.67 s of the file
-MUSIC_FRAME	equ	16			; four stereo tracks
 MUSIC_CHUNK	equ	32*4*MUSIC_FRAME	; 32 samples
 
 music_open
@@ -1850,7 +1877,7 @@ music_open
 	trap	#1
 	addq.l	#8,sp
 	tst.l	d0
-	bmi.s	.none
+	bmi	.none
 	move.w	d0,music_handle
 	moveq	#16,d0
 	bsr	music_read
@@ -1859,6 +1886,11 @@ music_open
 	cmpi.l	#"PS1M",music_file
 	bne.s	.no_music
 	move.l	music_file+4,music_loop
+	if	MUSIC_TRACKS<4
+	Settracks #MUSIC_TRACKS-1,#MUSIC_TRACKS-1 ; playback and record still stopped
+	tst.l	d0
+	bmi.s	.no_music			; cannot play these frames at another stride
+	endc
 	Devconnect #0,#8,#0,#1,#1		; DMA playback to the DAC, 25.175 MHz / 512
 	clr.l	music_write
 	clr.l	music_left
@@ -2037,7 +2069,17 @@ key_event				; d0.b = scan code, bit 7 = released
 	cmpi.b	#$32,d0				; M: music
 	bne.s	.not_m
 	st	music_key
-.not_m	cmpi.b	#$39,d0				; space: every step or real time
+.not_m
+	ifd	WINDOWED
+	cmpi.b	#$2f,d0				; V: what the display shows
+	bne.s	.not_v
+	addq.b	#1,window_mode
+	cmpi.b	#WINDOW_MODES,window_mode
+	blo.s	.not_v
+	sf	window_mode
+.not_v
+	endc
+	cmpi.b	#$39,d0				; space: every step or real time
 	bne.s	.held
 	not.b	every_step
 .held	movem.l	(sp)+,d0/a0

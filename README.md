@@ -71,11 +71,16 @@ the music, to put beside it. Without that file the demo is silent. It needs
 `make trex_ps1_bench` builds the measuring version.
 
 **The same demo with all of the original's 640 columns:** `make trex_release_hires`
-builds `TREXHI.TOS` (640x240, about 6.7 pictures a second in cycle-exact Hatari, 5.4 with music, for an
+builds `TREXHI.TOS` (640x240, about 6.7 pictures a second in cycle-exact Hatari, 5.8 with music, for an
 RGB monitor or a TV; 14 MB recommended, a 4 MB machine must have nothing else
 resident) and `TREXTOUR.TOS`, where the show goes on as a camera tour around the
 animal, two minutes in all. `TREX.SND` belongs beside them, too.
 [How it differs](OPTIMIZATION.md#15a-the-ps1-demo-with-all-its-640-columns-2026-12-24).
+
+`make trex_hires_window` builds `TREXHIW.TOS`, a test program for a real Falcon: the
+display shows only what the model reaches, which gives 5.63 instead of 4.92 pictures a second in
+Hatari's real-time tour. V switches between rows and columns, rows only and the whole page.
+Not tried on a Falcon yet ([section 1.7](OPTIMIZATION.md#17-which-processor-sets-the-pace-and-what-an-optimization-can-bring-2026-12-29)).
 
 **Films on the same renderer.** `make DOSBOX=/path/to/dosbox FILM=chase film` builds a
 TIE fighter hunting an X-wing through an asteroid field. It is computed while it

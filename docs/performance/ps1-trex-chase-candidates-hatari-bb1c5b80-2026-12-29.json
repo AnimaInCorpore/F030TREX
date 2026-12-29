@@ -1,0 +1,1023 @@
+{
+ "date": "2026-12-29",
+ "baseline": "e704d00 with the uncommitted changes of 2026-12-29; variants built from copies",
+ "machine": "Hatari bb1c5b80, cycle-exact Falcon030, 16 MHz, Videl contention, TOS 4.02, RGB, DSP emulated. No physical Falcon.",
+ "method": "Unpaced, startup row omitted. The halved displays only measure the load, their picture is cut.",
+ "variants": {
+  "trex 640, 4 tracks": {
+   "pictures": 329,
+   "ms": 187.11,
+   "max_ms": 346.1,
+   "stages_ms": {
+    "motion": 0.61,
+    "upload": 11.22,
+    "clear": 0.07,
+    "music_or_wait": 16.27,
+    "draw": 158.82,
+    "rest": 0.12
+   }
+  },
+  "trex 640, 3 tracks": {
+   "pictures": 329,
+   "ms": 178.71,
+   "max_ms": 333.4,
+   "stages_ms": {
+    "motion": 0.57,
+    "upload": 10.36,
+    "clear": 0.07,
+    "music_or_wait": 14.5,
+    "draw": 153.08,
+    "rest": 0.13
+   }
+  },
+  "trex 640, 2 tracks": {
+   "pictures": 329,
+   "ms": 171.22,
+   "max_ms": 315.6,
+   "stages_ms": {
+    "motion": 0.52,
+    "upload": 10.56,
+    "clear": 0.07,
+    "music_or_wait": 12.81,
+    "draw": 147.15,
+    "rest": 0.11
+   }
+  },
+  "trex 640, 1 track": {
+   "pictures": 329,
+   "ms": 216.0,
+   "max_ms": 322.1,
+   "stages_ms": {
+    "motion": 0.53,
+    "upload": 10.25,
+    "clear": 0.06,
+    "music_or_wait": 15.02,
+    "draw": 190.03,
+    "rest": 0.11
+   }
+  },
+  "trex 640, half the rows shown": {
+   "pictures": 329,
+   "ms": 153.65,
+   "max_ms": 279.0,
+   "stages_ms": {
+    "motion": 0.5,
+    "upload": 10.23,
+    "clear": 0.07,
+    "music_or_wait": 10.2,
+    "draw": 132.55,
+    "rest": 0.1
+   }
+  },
+  "trex 640, half the columns shown": {
+   "pictures": 329,
+   "ms": 153.39,
+   "max_ms": 279.3,
+   "stages_ms": {
+    "motion": 0.49,
+    "upload": 10.12,
+    "clear": 0.06,
+    "music_or_wait": 10.09,
+    "draw": 132.52,
+    "rest": 0.1
+   }
+  },
+  "trex 640, half the rows shown, 2 tracks": {
+   "pictures": 329,
+   "ms": 148.0,
+   "max_ms": 261.6,
+   "stages_ms": {
+    "motion": 0.47,
+    "upload": 9.91,
+    "clear": 0.06,
+    "music_or_wait": 8.86,
+    "draw": 128.61,
+    "rest": 0.09
+   }
+  },
+  "trex 640, no Videl load": {
+   "pictures": 329,
+   "ms": 135.35,
+   "max_ms": 231.9,
+   "stages_ms": {
+    "motion": 0.43,
+    "upload": 9.46,
+    "clear": 0.05,
+    "music_or_wait": 7.14,
+    "draw": 118.21,
+    "rest": 0.06
+   }
+  },
+  "trex 640, 2 tracks, safe place on the stack": {
+   "pictures": 329,
+   "ms": 170.87,
+   "max_ms": 315.9,
+   "stages_ms": {
+    "motion": 0.55,
+    "upload": 10.54,
+    "clear": 0.06,
+    "music_or_wait": 12.89,
+    "draw": 146.71,
+    "rest": 0.11
+   }
+  },
+  "trex 640, DSP only": {
+   "pictures": 329,
+   "ms": 132.19,
+   "max_ms": 209.8,
+   "stages_ms": {
+    "motion": 0.56,
+    "upload": 11.33,
+    "clear": 0.09,
+    "music_or_wait": 120.02,
+    "draw": 0.05,
+    "rest": 0.14
+   }
+  },
+  "trex 256, 4 tracks": {
+   "pictures": 329,
+   "ms": 97.57,
+   "max_ms": 169.3,
+   "stages_ms": {
+    "motion": 0.65,
+    "upload": 9.79,
+    "clear": 7.1,
+    "music_or_wait": 6.08,
+    "draw": 73.84,
+    "rest": 0.1
+   }
+  },
+  "trex 256, 3 tracks": {
+   "pictures": 329,
+   "ms": 98.0,
+   "max_ms": 163.9,
+   "stages_ms": {
+    "motion": 0.62,
+    "upload": 9.77,
+    "clear": 6.74,
+    "music_or_wait": 5.8,
+    "draw": 74.97,
+    "rest": 0.1
+   }
+  },
+  "trex 256, 2 tracks": {
+   "pictures": 329,
+   "ms": 111.33,
+   "max_ms": 202.0,
+   "stages_ms": {
+    "motion": 0.61,
+    "upload": 9.74,
+    "clear": 6.22,
+    "music_or_wait": 6.39,
+    "draw": 88.28,
+    "rest": 0.09
+   }
+  },
+  "trex 256, no Videl load": {
+   "pictures": 329,
+   "ms": 93.81,
+   "max_ms": 147.1,
+   "stages_ms": {
+    "motion": 0.58,
+    "upload": 9.61,
+    "clear": 6.06,
+    "music_or_wait": 4.92,
+    "draw": 72.57,
+    "rest": 0.09
+   }
+  },
+  "trex 256, DSP only": {
+   "pictures": 329,
+   "ms": 93.66,
+   "max_ms": 146.0,
+   "stages_ms": {
+    "motion": 0.63,
+    "upload": 9.79,
+    "clear": 7.27,
+    "music_or_wait": 75.84,
+    "draw": 0.04,
+    "rest": 0.09
+   }
+  },
+  "chase, 4 tracks": {
+   "pictures": 299,
+   "ms": 54.85,
+   "max_ms": 96.7,
+   "stages_ms": {
+    "motion": 0.36,
+    "upload": 7.81,
+    "clear": 8.84,
+    "music_or_wait": 12.99,
+    "draw": 24.74,
+    "rest": 0.11
+   }
+  },
+  "chase, 2 tracks": {
+   "pictures": 299,
+   "ms": 51.9,
+   "max_ms": 92.3,
+   "stages_ms": {
+    "motion": 0.32,
+    "upload": 7.69,
+    "clear": 7.98,
+    "music_or_wait": 12.17,
+    "draw": 23.64,
+    "rest": 0.1
+   }
+  },
+  "chase, Blitter for the sky": {
+   "pictures": 299,
+   "ms": 55.53,
+   "max_ms": 97.5,
+   "stages_ms": {
+    "motion": 0.38,
+    "upload": 7.87,
+    "clear": 9.59,
+    "music_or_wait": 12.94,
+    "draw": 24.64,
+    "rest": 0.11
+   }
+  },
+  "chase, BLOCK 6": {
+   "pictures": 299,
+   "ms": 54.69,
+   "max_ms": 96.0,
+   "stages_ms": {
+    "motion": 0.35,
+    "upload": 7.95,
+    "clear": 8.84,
+    "music_or_wait": 12.84,
+    "draw": 24.62,
+    "rest": 0.09
+   }
+  },
+  "chase, DSP only": {
+   "pictures": 299,
+   "ms": 41.2,
+   "max_ms": 75.8,
+   "stages_ms": {
+    "motion": 0.29,
+    "upload": 7.77,
+    "clear": 9.03,
+    "music_or_wait": 23.93,
+    "draw": 0.08,
+    "rest": 0.1
+   }
+  },
+  "chase_hires": {
+   "pictures": 199,
+   "ms": 101.7,
+   "max_ms": 221.8,
+   "stages_ms": {
+    "motion": 0.84,
+    "upload": 6.82,
+    "clear": 29.24,
+    "music_or_wait": 10.57,
+    "draw": 54.17,
+    "rest": 0.07
+   }
+  },
+  "chase_hires, Blitter for the sky": {
+   "pictures": 199,
+   "ms": 103.73,
+   "max_ms": 229.9,
+   "stages_ms": {
+    "motion": 0.85,
+    "upload": 6.82,
+    "clear": 31.51,
+    "music_or_wait": 10.56,
+    "draw": 53.92,
+    "rest": 0.07
+   }
+  },
+  "chase_hires, BLOCK 8": {
+   "pictures": 199,
+   "ms": 101.28,
+   "max_ms": 221.1,
+   "stages_ms": {
+    "motion": 0.84,
+    "upload": 6.81,
+    "clear": 29.29,
+    "music_or_wait": 10.64,
+    "draw": 53.62,
+    "rest": 0.07
+   }
+  },
+  "chase_hires, DSP only": {
+   "pictures": 199,
+   "ms": 76.54,
+   "max_ms": 145.5,
+   "stages_ms": {
+    "motion": 0.83,
+    "upload": 6.82,
+    "clear": 29.41,
+    "music_or_wait": 39.28,
+    "draw": 0.15,
+    "rest": 0.05
+   }
+  }
+ },
+ "variants_note": "Measured on copies before the change; two tracks in trex 640 and chase were adopted afterwards.",
+ "adopted": {
+  "what": "Two playback tracks in TREXHI.TOS, TREXTOUR.TOS and the film chase; measured with the sources that have them",
+  "unpaced": {
+   "trex 640, four tracks": {
+    "pictures": 329,
+    "ms": 187.22,
+    "max_ms": 346.1,
+    "stages_ms": {
+     "motion": 0.57,
+     "upload": 11.24,
+     "clear": 0.07,
+     "music_or_wait": 16.21,
+     "draw": 159.0,
+     "rest": 0.13
+    }
+   },
+   "trex 640, two tracks": {
+    "pictures": 329,
+    "ms": 171.09,
+    "max_ms": 314.3,
+    "stages_ms": {
+     "motion": 0.54,
+     "upload": 10.54,
+     "clear": 0.08,
+     "music_or_wait": 12.79,
+     "draw": 147.01,
+     "rest": 0.13
+    }
+   },
+   "trex 640, four tracks, music off": {
+    "pictures": 329,
+    "ms": 148.75,
+    "max_ms": 272.2,
+    "stages_ms": {
+     "motion": 0.49,
+     "upload": 9.95,
+     "clear": 0.07,
+     "music_or_wait": 0.05,
+     "draw": 138.1,
+     "rest": 0.1
+    }
+   },
+   "trex 640, two tracks, music off": {
+    "pictures": 329,
+    "ms": 150.73,
+    "max_ms": 272.6,
+    "stages_ms": {
+     "motion": 0.5,
+     "upload": 10.04,
+     "clear": 0.07,
+     "music_or_wait": 0.04,
+     "draw": 139.98,
+     "rest": 0.1
+    }
+   },
+   "tour, four tracks": {
+    "pictures": 519,
+    "ms": 169.68,
+    "max_ms": 346.1,
+    "stages_ms": {
+     "motion": 0.68,
+     "upload": 11.14,
+     "clear": 0.06,
+     "music_or_wait": 14.55,
+     "draw": 143.11,
+     "rest": 0.13
+    }
+   },
+   "tour, two tracks": {
+    "pictures": 519,
+    "ms": 154.78,
+    "max_ms": 315.9,
+    "stages_ms": {
+     "motion": 0.63,
+     "upload": 10.47,
+     "clear": 0.06,
+     "music_or_wait": 11.51,
+     "draw": 132.0,
+     "rest": 0.11
+    }
+   },
+   "chase, four tracks": {
+    "pictures": 299,
+    "ms": 54.82,
+    "max_ms": 98.1,
+    "stages_ms": {
+     "motion": 0.35,
+     "upload": 7.86,
+     "clear": 8.92,
+     "music_or_wait": 12.85,
+     "draw": 24.73,
+     "rest": 0.1
+    }
+   },
+   "chase, two tracks": {
+    "pictures": 299,
+    "ms": 51.85,
+    "max_ms": 91.9,
+    "stages_ms": {
+     "motion": 0.32,
+     "upload": 7.65,
+     "clear": 8.03,
+     "music_or_wait": 12.1,
+     "draw": 23.66,
+     "rest": 0.1
+    }
+   }
+  },
+  "paced": {
+   "chase flight 350, four tracks": {
+    "pictures": 988,
+    "blanks": {
+     "2": 20,
+     "3": 897,
+     "4": 64,
+     "5": 6
+    },
+    "a_second": 16.36
+   },
+   "chase flight 350, two tracks": {
+    "pictures": 988,
+    "blanks": {
+     "2": 19,
+     "3": 929,
+     "4": 36,
+     "5": 3
+    },
+    "a_second": 16.54
+   },
+   "chase flight 2, four tracks": {
+    "pictures": 988,
+    "blanks": {
+     "2": 23,
+     "3": 849,
+     "4": 66,
+     "5": 47,
+     "6": 2
+    },
+    "a_second": 15.9
+   },
+   "chase flight 2, two tracks": {
+    "pictures": 988,
+    "blanks": {
+     "2": 18,
+     "3": 876,
+     "4": 69,
+     "5": 23,
+     "6": 1
+    },
+    "a_second": 16.12
+   },
+   "chase flight 7, four tracks": {
+    "pictures": 988,
+    "blanks": {
+     "2": 19,
+     "3": 843,
+     "4": 92,
+     "5": 31,
+     "6": 2
+    },
+    "a_second": 15.91
+   },
+   "chase flight 7, two tracks": {
+    "pictures": 988,
+    "blanks": {
+     "2": 22,
+     "3": 881,
+     "4": 67,
+     "5": 11,
+     "6": 6
+    },
+    "a_second": 16.2
+   },
+   "chase flight 5, four tracks": {
+    "pictures": 988,
+    "blanks": {
+     "2": 17,
+     "3": 929,
+     "4": 35,
+     "5": 4,
+     "6": 2
+    },
+    "a_second": 16.49
+   },
+   "chase flight 5, two tracks": {
+    "pictures": 988,
+    "blanks": {
+     "2": 14,
+     "3": 943,
+     "4": 25,
+     "5": 4,
+     "6": 1
+    },
+    "a_second": 16.54
+   },
+   "chase flight 11, four tracks": {
+    "pictures": 988,
+    "blanks": {
+     "2": 19,
+     "3": 786,
+     "4": 136,
+     "5": 39,
+     "6": 7
+    },
+    "a_second": 15.53
+   },
+   "chase flight 11, two tracks": {
+    "pictures": 988,
+    "blanks": {
+     "2": 19,
+     "3": 857,
+     "4": 77,
+     "5": 24,
+     "6": 10
+    },
+    "a_second": 15.93
+   },
+   "TREXTOUR, four tracks": {
+    "pictures": 520,
+    "seconds": 115.9,
+    "a_second": 4.48
+   },
+   "TREXTOUR, two tracks": {
+    "pictures": 580,
+    "seconds": 117.3,
+    "a_second": 4.94
+   }
+  },
+  "identical_pictures": {
+   "trex 640": 330,
+   "tour": 520,
+   "chase": 300
+  }
+ },
+ "trex_256_ideas": {
+  "what": "Copies, not adopted. 330 pictures of each equal the release's.",
+  "variants": {
+   "release": {
+    "normal": {
+     "pictures": 329,
+     "ms": 97.54,
+     "max_ms": 169.4,
+     "stages_ms": {
+      "motion": 0.65,
+      "upload": 9.77,
+      "clear": 7.12,
+      "music_or_wait": 6.08,
+      "draw": 73.81,
+      "rest": 0.1
+     }
+    },
+    "dsp_only": {
+     "pictures": 329,
+     "ms": 93.65,
+     "max_ms": 146.2,
+     "stages_ms": {
+      "motion": 0.63,
+      "upload": 9.77,
+      "clear": 7.25,
+      "music_or_wait": 75.87,
+      "draw": 0.04,
+      "rest": 0.09
+     }
+    },
+    "68030_draws_after_the_dsp": {
+     "pictures": 329,
+     "ms": 97.73,
+     "max_ms": 169.0,
+     "stages_ms": {
+      "motion": 0.62,
+      "upload": 9.81,
+      "clear": 6.99,
+      "music_or_wait": 17.16,
+      "draw": 63.05,
+      "rest": 0.1
+     }
+    }
+   },
+   "span header as one word": {
+    "normal": {
+     "pictures": 329,
+     "ms": 97.0,
+     "max_ms": 166.4,
+     "stages_ms": {
+      "motion": 0.63,
+      "upload": 9.8,
+      "clear": 7.13,
+      "music_or_wait": 6.03,
+      "draw": 73.31,
+      "rest": 0.1
+     }
+    },
+    "dsp_only": {
+     "pictures": 329,
+     "ms": 93.64,
+     "max_ms": 146.1,
+     "stages_ms": {
+      "motion": 0.62,
+      "upload": 9.79,
+      "clear": 7.25,
+      "music_or_wait": 75.85,
+      "draw": 0.04,
+      "rest": 0.09
+     }
+    },
+    "68030_draws_after_the_dsp": {
+     "pictures": 329,
+     "ms": 97.19,
+     "max_ms": 166.7,
+     "stages_ms": {
+      "motion": 0.63,
+      "upload": 9.8,
+      "clear": 6.95,
+      "music_or_wait": 18.26,
+      "draw": 61.45,
+      "rest": 0.1
+     }
+    }
+   },
+   "light of a corner kept": {
+    "normal": {
+     "pictures": 329,
+     "ms": 98.04,
+     "max_ms": 168.5,
+     "stages_ms": {
+      "motion": 0.64,
+      "upload": 9.78,
+      "clear": 7.17,
+      "music_or_wait": 6.05,
+      "draw": 74.31,
+      "rest": 0.1
+     }
+    },
+    "dsp_only": {
+     "pictures": 329,
+     "ms": 94.25,
+     "max_ms": 147.0,
+     "stages_ms": {
+      "motion": 0.62,
+      "upload": 9.79,
+      "clear": 7.26,
+      "music_or_wait": 76.41,
+      "draw": 0.07,
+      "rest": 0.09
+     }
+    },
+    "68030_draws_after_the_dsp": {
+     "pictures": 329,
+     "ms": 98.21,
+     "max_ms": 169.3,
+     "stages_ms": {
+      "motion": 0.64,
+      "upload": 9.79,
+      "clear": 6.97,
+      "music_or_wait": 17.62,
+      "draw": 63.1,
+      "rest": 0.09
+     }
+    }
+   },
+   "light loop tightened": {
+    "normal": {
+     "pictures": 329,
+     "ms": 97.15,
+     "max_ms": 168.5,
+     "stages_ms": {
+      "motion": 0.63,
+      "upload": 9.79,
+      "clear": 7.13,
+      "music_or_wait": 6.0,
+      "draw": 73.5,
+      "rest": 0.1
+     }
+    },
+    "dsp_only": {
+     "pictures": 329,
+     "ms": 93.14,
+     "max_ms": 145.8,
+     "stages_ms": {
+      "motion": 0.63,
+      "upload": 9.79,
+      "clear": 7.24,
+      "music_or_wait": 75.34,
+      "draw": 0.04,
+      "rest": 0.1
+     }
+    },
+    "68030_draws_after_the_dsp": {
+     "pictures": 329,
+     "ms": 97.37,
+     "max_ms": 169.2,
+     "stages_ms": {
+      "motion": 0.64,
+      "upload": 9.79,
+      "clear": 6.99,
+      "music_or_wait": 16.75,
+      "draw": 63.1,
+      "rest": 0.1
+     }
+    }
+   },
+   "header and tightened loop": {
+    "normal": {
+     "pictures": 329,
+     "ms": 96.56,
+     "max_ms": 167.1,
+     "stages_ms": {
+      "motion": 0.63,
+      "upload": 9.79,
+      "clear": 7.11,
+      "music_or_wait": 6.0,
+      "draw": 72.91,
+      "rest": 0.12
+     }
+    },
+    "dsp_only": {
+     "pictures": 329,
+     "ms": 93.12,
+     "max_ms": 145.8,
+     "stages_ms": {
+      "motion": 0.63,
+      "upload": 9.78,
+      "clear": 7.24,
+      "music_or_wait": 75.35,
+      "draw": 0.04,
+      "rest": 0.08
+     }
+    },
+    "68030_draws_after_the_dsp": {
+     "pictures": 329,
+     "ms": 96.75,
+     "max_ms": 166.9,
+     "stages_ms": {
+      "motion": 0.63,
+      "upload": 9.8,
+      "clear": 6.97,
+      "music_or_wait": 17.79,
+      "draw": 61.46,
+      "rest": 0.1
+     }
+    }
+   },
+   "the same, lsr before lea": {
+    "normal": {
+     "pictures": 329,
+     "ms": 96.56,
+     "max_ms": 166.5,
+     "stages_ms": {
+      "motion": 0.64,
+      "upload": 9.78,
+      "clear": 7.11,
+      "music_or_wait": 6.01,
+      "draw": 72.93,
+      "rest": 0.1
+     }
+    },
+    "68030_draws_after_the_dsp": {
+     "pictures": 329,
+     "ms": 96.76,
+     "max_ms": 166.6,
+     "stages_ms": {
+      "motion": 0.66,
+      "upload": 9.79,
+      "clear": 6.97,
+      "music_or_wait": 17.79,
+      "draw": 61.45,
+      "rest": 0.1
+     }
+    }
+   },
+   "the same, movea/add/lea": {
+    "normal": {
+     "pictures": 329,
+     "ms": 96.88,
+     "max_ms": 168.0,
+     "stages_ms": {
+      "motion": 0.62,
+      "upload": 9.8,
+      "clear": 7.22,
+      "music_or_wait": 6.01,
+      "draw": 73.13,
+      "rest": 0.1
+     }
+    },
+    "68030_draws_after_the_dsp": {
+     "pictures": 329,
+     "ms": 97.04,
+     "max_ms": 168.6,
+     "stages_ms": {
+      "motion": 0.63,
+      "upload": 9.8,
+      "clear": 6.99,
+      "music_or_wait": 17.33,
+      "draw": 62.19,
+      "rest": 0.1
+     }
+    }
+   }
+  }
+ },
+ "trex_640_display_window": {
+  "what": "First version on a copy, where the DSP sends the outline itself. T-Rex 640 with two tracks; the display shows only the rows, or rows and columns, that the model's vertices reach. Every page equals the release's.",
+  "show_329_pictures": {
+   "release": {
+    "ms": 171.09,
+    "max_ms": 314,
+    "stages_ms": {
+     "motion": 0.5,
+     "upload": 10.5,
+     "clear": 0.1,
+     "music_or_wait": 12.8,
+     "draw": 147.0,
+     "rest": 0.1
+    }
+   },
+   "rows": {
+    "ms": 163.06,
+    "max_ms": 308,
+    "stages_ms": {
+     "motion": 0.5,
+     "upload": 10.4,
+     "clear": 0.1,
+     "music_or_wait": 11.2,
+     "draw": 140.7,
+     "rest": 0.2
+    }
+   },
+   "rows and columns": {
+    "ms": 151.23,
+    "max_ms": 294,
+    "stages_ms": {
+     "motion": 0.5,
+     "upload": 10.0,
+     "clear": 0.0,
+     "music_or_wait": 9.0,
+     "draw": 131.5,
+     "rest": 0.2
+    }
+   },
+   "release, no Videl load": {
+    "ms": 138.83,
+    "max_ms": 222,
+    "stages_ms": {
+     "motion": 0.4,
+     "upload": 9.5,
+     "clear": 0.1,
+     "music_or_wait": 6.8,
+     "draw": 122.0,
+     "rest": 0.1
+    }
+   },
+   "rows and columns, no Videl load": {
+    "ms": 139.01,
+    "max_ms": 222,
+    "stages_ms": {
+     "motion": 0.4,
+     "upload": 9.6,
+     "clear": 0.1,
+     "music_or_wait": 6.8,
+     "draw": 122.0,
+     "rest": 0.1
+    }
+   }
+  },
+  "tour_519_pictures": {
+   "release": {
+    "ms": 154.78,
+    "max_ms": 316,
+    "stages_ms": {
+     "motion": 0.6,
+     "upload": 10.5,
+     "clear": 0.1,
+     "music_or_wait": 11.5,
+     "draw": 132.0,
+     "rest": 0.1
+    }
+   },
+   "rows": {
+    "ms": 147.14,
+    "max_ms": 306,
+    "stages_ms": {
+     "motion": 0.6,
+     "upload": 10.3,
+     "clear": 0.1,
+     "music_or_wait": 10.2,
+     "draw": 125.8,
+     "rest": 0.2
+    }
+   },
+   "rows and columns": {
+    "ms": 135.03,
+    "max_ms": 295,
+    "stages_ms": {
+     "motion": 0.6,
+     "upload": 9.8,
+     "clear": 0.1,
+     "music_or_wait": 7.9,
+     "draw": 116.5,
+     "rest": 0.2
+    }
+   }
+  },
+  "pictures_slower_than_the_release": {
+   "show": {
+    "rows": 39,
+    "rows and columns": 8,
+    "worst_ms": [
+     2.5,
+     0.8
+    ]
+   },
+   "tour": {
+    "rows": 53,
+    "rows and columns": 8,
+    "worst_ms": [
+     3.2,
+     1.4
+    ]
+   }
+  },
+  "real_time_tour_first_117_s_fps": {
+   "release": 4.92,
+   "rows and columns": 5.64
+  },
+  "display_grabs": {
+   "show": "30 of 30 identical, window 40 % of the page on average (6 to 80)",
+   "tour": "30 of 30 identical, window 37 % (6 to 67)"
+  },
+  "page_changes": {
+   "count": 696,
+   "least_half_lines_before_the_first_row": 81
+  },
+  "video_registers_after_exit": "as before, two runs in a row",
+  "not_tested": "a physical Falcon030 and its monitors",
+  "test_program": {
+   "what": "TREXHIW.TOS, make trex_hires_window: -DWINDOWED, window640.s; the 68030 reads the outline with READX, the DSP program is the release's",
+   "show_329_pictures": {
+    "rows and columns": {
+     "ms": 151.39,
+     "max_ms": 292,
+     "stages_ms": {
+      "motion": 0.8,
+      "upload": 9.8,
+      "clear": 0.1,
+      "music_or_wait": 9.1,
+      "draw": 131.5,
+      "rest": 0.2
+     }
+    },
+    "rows": {
+     "ms": 163.16,
+     "max_ms": 309,
+     "stages_ms": {
+      "motion": 0.7,
+      "upload": 10.2,
+      "clear": 0.0,
+      "music_or_wait": 11.3,
+      "draw": 140.6,
+      "rest": 0.2
+     }
+    },
+    "whole page": {
+     "ms": 171.42,
+     "max_ms": 317,
+     "stages_ms": {
+      "motion": 0.7,
+      "upload": 10.5,
+      "clear": 0.1,
+      "music_or_wait": 12.8,
+      "draw": 147.1,
+      "rest": 0.2
+     }
+    }
+   },
+   "tour_519_pictures": {
+    "rows and columns": {
+     "ms": 135.24,
+     "max_ms": 292,
+     "stages_ms": {
+      "motion": 0.8,
+      "upload": 9.7,
+      "clear": 0.1,
+      "music_or_wait": 7.9,
+      "draw": 116.5,
+      "rest": 0.2
+     }
+    }
+   },
+   "real_time_tour_first_117_s_fps": 5.63,
+   "displayed_picture_equals_the_whole_page": {
+    "rows and columns, show": "330 of 330, window 39.0 % of the page",
+    "rows, show": "330 of 330, window 72.7 %",
+    "rows and columns, tour": "520 of 520, window 38.4 %"
+   },
+   "page_changes": {
+    "count": 693,
+    "least_half_lines_before_the_first_row": 80
+   },
+   "key_V_and_exit": "all three displays; video registers as before after Esc",
+   "release_programs": "15 of 15 byte for byte as before"
+  }
+ }
+}
