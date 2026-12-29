@@ -316,8 +316,8 @@ recording of that (`TREX.SND`, 4.45 MB, 12,292 Hz mono, 6 s intro and a
   there; not checked on a Falcon.
 - **Cost** (Hatari `bb1c5b80`): copying takes 6.0 ms of the 68030's time a
   picture, and the picture rate loses 3.9 ms (97.4 against 93.5), because the
-  DMA's reads now slow the 68030's drawing too. At 640 columns it loses 38 ms
-  (1.5a). Hatari's model of more than one DMA track has not been measured on a
+  DMA's reads now slow the 68030's drawing too. At 640 columns it lost 38 ms,
+  23 with two tracks (1.5a). Hatari's model of more than one DMA track has not been measured on a
   Falcon, so this is the least certain figure. On `862b3eb6…` music cost 7.5 ms
   of copying but 0.7 ms on the picture rate.
 - **Checked:** a recording of the emulated Falcon correlates with the reference
@@ -439,7 +439,8 @@ Emulator only, no physical Falcon. The `a305097b` rows are kept for comparison
 | | ms/picture | FPS | Slowest | Clear | Music | Draw |
 |---|---:|---:|---:|---:|---:|---:|
 | 640x240 | 148.5 | 6.74 | 273 | 0.1 | - | 137.7 |
-| With music | 186.6 | 5.36 | 347 | 0.1 | 16.1 | 158.4 |
+| **With music, two tracks (2026-12-29)** | **171.1** | **5.84** | 314 | 0.1 | 12.8 | 147.0 |
+| With music, four tracks (before) | 186.6 | 5.36 | 347 | 0.1 | 16.1 | 158.4 |
 | 256x240, with music | 97.4 | 10.27 | 169 | 7.1 | 6.0 | 73.7 |
 | 640x240, on `a305097b` | 142.4 | 7.02 | 259 | 0.1 | - | 132.0 |
 | With music, on `a305097b` | 159.2 | 6.28 | 306 | 0.1 | 13.7 | 135.0 |
@@ -447,26 +448,31 @@ Emulator only, no physical Falcon. The `a305097b` rows are kept for comparison
 | Version before, with music, on `a305097b` | 182.6 | 5.48 | 348 | 0.1 | 17.2 | 154.7 |
 | First version, without music, on `a305097b` | 174.4 | 5.73 | 345 | 16.9 | - | 147 |
 
-4 and 14 MiB give the same figures. The program needs 3,624,202 bytes (3,885,826
-before), so on a 4 MB Falcon there is little room for resident programs.
+4 and 14 MiB give the same figures. The program needs 3,362,678 bytes (3,624,802
+with the ring of four tracks), so on a 4 MB Falcon there is little room for resident programs.
 
-| Steps | Picture | With music | DSP alone |
-|---|---:|---:|---:|
-| 0-59 | 60 | 62 | 58 |
-| 60-109 | 90 | 98 | 87 |
-| 110-144 | 145 | 188 | 131 |
-| 145-169 | 240 | 311 | 190 |
-| 170-209 | 249 | 322 | 193 |
-| 210-244 | 198 | 256 | 188 |
-| 245-329 | 152 | 197 | 133 |
+| Steps | Picture | With music, two tracks | Four tracks (before) | DSP alone |
+|---|---:|---:|---:|---:|
+| 0-59 | 60 | 62 | 62 | 58 |
+| 60-109 | 90 | 95 | 98 | 87 |
+| 110-144 | 145 | 173 | 188 | 131 |
+| 145-169 | 240 | 285 | 311 | 190 |
+| 170-209 | 249 | 291 | 322 | 193 |
+| 210-244 | 198 | 231 | 256 | 188 |
+| 245-329 | 152 | 178 | 197 | 133 |
 
 (ms; "DSP alone" is the simulator rig at 68 clocks a unit, all 330 pictures, not
-Hatari.) Music costs 2 to 8 ms a picture up to step 109 and 70 to 73 ms in the
-close-ups (145 to 209): the bus model charges the 68030 for every long word of
-the four-track DMA playback, which has not been measured on a Falcon.
-In real time, with music, `TREXTOUR.TOS` shows 560 pictures in 121 s, 4.63 a
-second (`-DPS1_TRACE`; 656 in a recording on `a305097b`): its camera stays
-closer than the show's.
+Hatari.) Music costs 2 to 5 ms a picture up to step 109 and 42 to 45 ms in the
+close-ups (145 to 209), 70 to 73 with four tracks: the bus model charges the 68030 for every long word of
+the DMA playback, which has not been measured on a Falcon with more than one track.
+In real time, with music, `TREXTOUR.TOS` shows 4.94 pictures a second, 4.48 with four tracks (`-DPS1_TRACE`, the
+first 580 and 520 pictures, 117 and 116 s): its camera stays closer than the show's.
+
+**Two playback tracks instead of four (2026-12-29).** `MUSIC_TRACKS` in `ps1_demo.s`: 2 with `HIRES`, 4 for the
+256-column T-Rex, the manta and Ridge. `music_open` calls `Settracks(1,1)` once the file is known to be good, with both channels stopped; $FF8920's low bits and $FF8936 are then 1, a frame has 8 bytes and the ring
+256 KB instead of 512. Without `TREX.SND` the claim's four tracks stay. Why two: 1.7. Checked with the sources as they are now: the 330 pictures of the show (`9104dd04…`) and the first 520 of
+the tour equal those with four tracks; in three rings all 256 chunks of the first track equal the samples worked out from `TREX.SND`, the second track is silent. T-Rex 640, `chase`, T-Rex 256 and T-Rex 640 again in one session
+leave $FF8900/01, $FF8920 and $FF8930 to $FF8937 as they found them. Price: with the music switched off (M) a picture takes 150.7 instead of 148.8 ms, as the DSP's link stays at two tracks.
 
 **What made it faster:**
 
@@ -490,7 +496,7 @@ closer than the show's.
   68030 turns into an address with one `lea`. See-through triangles have a code of their
   own, so the table needs no flag, and only triangles, rows and fills look how far the DMA is.
 - **Music:** two samples a turn and both channels in one register, 15.1 to 13.7 ms. The rest is
-  the bus: each sample is written to eight words, as the ring has four tracks.
+  the bus: each sample was written to eight words, as the ring had four tracks. (Two since 2026-12-29, see above.)
 
 Measured on the way, without music: mask and stream 166.3 to 144.6 ms, the short way to
 142.6. The 68030's loop alone, with the whole stream in memory, went from 155.0 to 144.6 ms
@@ -689,7 +695,7 @@ shows 30 a second.
 **Both processors are equally long at it**, so a gain needs both. The DSP: 15 ms for the corners and the next entry, then the rows of wide
 triangles and the texture gradients (simulator, 16 pictures: 104 ms in all). Copying the sky and the pairs took the first 100 pictures from 139.1 to
 134.3 ms, less than the 68030 saved, as the DSP then set the pace. The code layout for small triangles (`SMALL`) gave 0.9 ms. The music takes 9.5 ms a
-picture: each sample becomes 64 bytes for the DMA. Not done: corners shared between neighbours (973 of 1,880 are different ones).
+picture: each sample becomes 64 bytes for the DMA. Not done: corners shared between neighbours (973 of 1,880 are different ones; in the lists of 2026-12-29 1,061 of 2,128, see 1.7).
 
 The programs of the T-Rex (three) and of the other films (ten) and their DSP programs are the same to the byte as before.
 
@@ -1161,13 +1167,13 @@ has sound. **M** switches it off and on.
 - **The mixer** has four voices, two of them the engines', at 12,292 Hz. A sample is a byte, the number of its value in a table with one long (left, right) per
   value: 24 levels, 1.25 dB apart, by five sides, 120 KB, made at the start. Adding two channels is one `add.l`. The levels are limited so that four voices never overflow. The engines
   hold next to nothing above 3 kHz and have half the rate.
-- **Four frames per sample.** Playback shares clock and format with the DSP's record link, 49.17 kHz and four tracks, of which the DAC gets the first. So a second
-  of sound is 787 KB in the ring (128 KB, 32 pieces of 5.2 ms); two of a sample's four frames are the mean of it and the one before.
+- **Four frames per sample.** Playback shares clock and format with the DSP's record link, 49.17 kHz and two tracks (`SOUND_TRACKS`, four until 2026-12-29), of which the DAC gets the first. So a second
+  of sound is 393 KB in the ring (64 KB, 32 pieces of 5.2 ms); two of a sample's four frames are the mean of it and the one before.
 - **When.** TOS's vertical-blank list calls the mixer after the page flip and it fills up to eight pieces ahead, so no late picture can stop the sound. Where the program waits
   anyway (`show_page`, `prepare_now`) it goes up to 18 ahead. A picture's sounds are mixed as soon as the one before it is on the screen, and so are heard with it. The blank must not read the DMA's
   address: its registers may be switched to the record channel. It reckons the place from the last one read before `record_start` and the 200 Hz clock.
 
-**Cost**, 300 pictures of flight 350, unpaced, in Hatari: silent 37.3 ms a picture; playback alone, nothing mixed, 38.3; all of it 41.9. So the playback's own
+**Cost** with four tracks, 300 pictures of flight 350, unpaced, in Hatari: silent 37.3 ms a picture; playback alone, nothing mixed, 38.3; all of it 41.9. So the playback's own
 bus share is 1.0 ms and the mixing 3.6 of 42. Not faster: the data cache on during the mixing (44.0 against 43.8 ms).
 
 **Would the DSP mix it for less?** Not built; an estimate. It has the time (alone it needs 31 to 45 ms of the 60 in the first 130 pictures of four flights) and about 1,600 free Y words. But the arithmetic is
@@ -1183,6 +1189,16 @@ pictures, which needed no more than 53 ms each. With `LIVE` the most is now two 
 |---|---:|---:|---:|
 | Silent, flights 350, 2, 7, 5, 11 | 97.9, 98.4, 98.7, 98.7, 97.2 % | 16.64 to 16.66 | 4, once 5 |
 | With sound, flights 350, 2, 7, 5, 11 | 95.5, 97.7, 97.0, 94.8, 94.6 % | 16.60, 16.65, 16.66, 16.55, 16.53 | 5 |
+
+**Two tracks instead of four (2026-12-29)**, Hatari `bb1c5b80`, cycle-exact, flight 1 unpaced and the table's flights paced with sound, 988 pictures each. The table above is of an older Hatari and older code, so both were run again:
+
+| | Unpaced, ms | Exactly three blanks, flights 350, 2, 7, 5, 11 | A second | Five blanks | Six |
+|---|---:|---:|---:|---:|---:|
+| Four tracks | 54.8 | 90.9, 86.0, 85.4, 94.1, 79.6 % | 16.36, 15.90, 15.91, 16.49, 15.53 | 127 | 13 |
+| Two | **51.9** | 94.1, 88.8, 89.3, 95.5, 86.8 % | 16.54, 16.12, 16.20, 16.54, 15.93 | 65 | 18 |
+
+Of all pictures 7.2 instead of 10.8 % come late. Single gaps of six blanks are a little more frequent (flights 7 and 11), most of them between two pictures of three; the cause was not looked into. `music_open` calls
+`Settracks(1,1)`; if that fails the film is silent. 300 pictures equal those with four tracks, the sample chain in the ring has no gap at two positions and the second track is silent.
 
 `frost` keeps exactly four blanks in 99.7 % with either limit; `chase_hires` stays exactly five in 88.8 and 87.3 % (flights 350 and 5; 88.8 and 85.6 before).
 
@@ -1529,6 +1545,123 @@ pictures after each cut, which take ten to twelve.
 to 1,302, 1,495 and 1,750 triangles (`WHITEOUT_DETAIL`), takes the DSP 124 to 143 ms
 instead of 107. Side by side the difference is small, and gaps show at the leg
 joints. The larger leg texture shows more and costs nothing.
+
+### 1.7 Which processor sets the pace, and what an optimization can bring (2026-12-29)
+
+An investigation of a proposed list of optimizations, for every program on the PS1 renderer. **No program was changed.** Measured on cycle-exact
+Hatari `bb1c5b80`, stock 16 MHz, Videl contention, TOS 4.02, RGB, unpaced, startup row omitted; no physical Falcon. This emulator charges the
+68030's internal instruction times, which those of 3.17 to 3.19 did not.
+[Raw figures](docs/performance/ps1-pace-hatari-bb1c5b80-2026-12-29.json).
+
+**Wait for the DSP**: with `PS1_SERIAL` the 68030 draws only when the DSP has finished, so what its fourth stage grows by is the wait. That is the most any
+speed-up of the DSP alone can bring:
+
+(T-Rex 640 and `chase` still with four playback tracks; with two they take 171.1 and 51.9 ms. Ridge Racer here and below with three tracks and the
+page's address kept in D4, which is not in the repository yet; as committed it takes 146.4 ms.)
+
+| Program | Pictures | ms/picture | Wait for the DSP, ms | Limited by |
+|---|---:|---:|---:|---|
+| Ridge Racer | 658 | 140.6 | 1.7 | 68030 |
+| T-Rex 256 | 329 | 97.6 | 11.1 | DSP, in 232 of 329 pictures |
+| T-Rex 640 | 329 | 187.1 | 2.9 | mostly 68030 |
+| manta | 299 | 39.0 | 16.7 | DSP |
+| `hoth` | 199 | 63.6 | 18.8 | DSP |
+| `hoth_hires` | 132 | 121.2 | 0.0 | 68030 |
+| `destroyer` | 209 | 95.2 | 0.2 | 68030 |
+| `chase`, `chase_hires` | 299, 199 | 54.9, 101.7 | 0.1, 0.2 | 68030 (stage 4 is mostly the battle's model) |
+| `frost` | 299 | 54.2 | 0.3 | 68030 (the same) |
+| `keep`, `keep_lit` | 161, 220 | 146.6, 106.3 | 0.0 | 68030 |
+| `church` (first 200) | 199 | 101.9 | 0.2 | 68030 |
+| `church_hires` (first 50) | 49 | 308.1 | 0.0 | 68030 |
+
+**Ridge Racer.** The 68030 needs 138.9 ms (upload 7.4, music 8.9, drawing 122.3), the DSP's path 121.5. *Model*, the longer path of each
+picture taken from the serial and the DSP-only run (it gives 140.1 for the measured 140.6):
+
+| 68030 saves | DSP saves 0 | 10 ms | 20 ms |
+|---:|---:|---:|---:|
+| 0 | 140.1 | 139.5 | 139.1 |
+| 10 ms | 131.7 | 130.1 | 129.5 |
+| 20 ms | 125.4 | 121.7 | 120.1 |
+| 30 ms | 122.7 | 115.4 | 111.7 |
+| 40 ms | 121.9 | 112.7 | 105.4 |
+
+So 8 pictures a second need about 20 ms from the 68030, 9 about 30 and 20 from the DSP. More than 7.38 a second would also need a new film: the present
+one holds 658 driving pictures in 89.1 s.
+
+- **Drawing, by cause** (*fit* over 54 pictures, rms error 3.1 ms): 78 clocks a triangle (4.2 ms a picture), 101 a span (35.8), 28 a pixel in steps
+  (36.0), 21 in pairs (29.8), 16 in short spans (11.2) and copies (7.2). 5,644 spans a picture: ten clocks less for each is 3.5 ms.
+- **DSP, by part** (`HATARI_DSP_PCPROF`, 320 pictures from four places): rows of wide triangles 33.6 ms, corners 13.8, rows of narrow ones 11.3,
+  light and gradients 8.1, run headers 8.0, waiting for room in the ring 5.6, runs of wide rows 5.6, shadow masks 0.8.
+- **Shared corners**: 50 % of the 2,128 corners a picture repeat, so at most 6.9 ms of the DSP's 13.8, before the look-up. A direct-mapped
+  cache of 16 finds 37 % of all corners, of 64 46 %. With numbered corners the upload would fall from 4,152 to 3,296 words a picture, *estimated*
+  1.5 ms of the 68030's time. All other programs already send and transform each corner once.
+- **Shorter blocks**: `BLOCK` 8 instead of 10, in `draw_film.s` and `ps1_dsp.asm`, takes 139.48 instead of 140.71 ms, 9 takes 139.70, 14 about 4.5 ms more
+  (300 pictures). `destroyer` with 8 instead of 7: 92.96 instead of 93.74 (140 pictures); `church_hires` with 8 instead of 10: 306.0 instead of 308.1 (50);
+  `church` and `keep_lit` within 0.2, `keep` with 6 no better. Only samples compared, all equal: 60 pictures of Ridge, 10 `church`, 5 `keep_lit`,
+  7 `destroyer`. **Not adopted**; before that compare all pictures. Not tried in the other programs.
+
+**Special spans.** Clocks a pixel, unrolled and in the instruction cache:
+
+| Loop | Clocks | | Clocks |
+|---|---:|---|---:|
+| step | 20.3 | pair | 13.7 |
+| step, V constant | 16.3 | pair, V constant | 11.6 |
+| step, U constant | 18.2 | pair, one long write | **15.3** |
+| two steps, one long write | **22.1** | copy, longs | 9.8 |
+| short, address in the stream | 22.0 | one colour, longs | 4.9 |
+
+Gathering two pixels for one long write is slower: the bus is 16 bits wide, so the long saves no access and the gathering comes on top.
+Share of the drawn pixels, from the span streams:
+
+| | one colour | one texel repeated | linear | reversed | U constant | V constant (runs of 8 up) |
+|---|---:|---:|---:|---:|---:|---:|
+| Ridge | 11.4 % | 0.8 | 1.5 | 0.5 | 2.2 | 26.1 (20.3) |
+| T-Rex 256 | 3.4 | 0.9 | 1.0 | 2.8 | 3.1 | 24.4 (6.8) |
+| T-Rex 640 | 3.6 | 1.5 | 0.5 | 1.1 | 4.1 | 25.7 (16.5) |
+| `hoth` | 6.1 | 1.3 | 1.8 | 2.3 | 12.7 | 25.1 (2.1) |
+| `destroyer` | 1.6 | | 24.2 | | 0.2 | 67.2 (46.7) |
+| `keep_lit` | 0.3 | | 1.8 | 0.3 | 1.8 | 23.1 (17.4) |
+| `church` | 0.3 | 0 | 1.1 | 0 | 3.0 | 19.6 (12.1) |
+
+Only V constant is common enough, *at most* about 3 ms in Ridge before the DSP's test and the longer code. The DSP does not know the texels, so one colour must be
+known beforehand: textures of a single colour have 1.3 % of Ridge's pixels.
+
+**Candidates for the T-Rex and the chase** (2026-12-29, same machine, variants of copies; **adopted since: two tracks in T-Rex 640 (1.5a) and `chase` (1.6)**, all else is not built;
+[raw figures](docs/performance/ps1-trex-chase-candidates-hatari-bb1c5b80-2026-12-29.json)). Only what leaves picture and sound as they are counts here.
+
+| | 68030's path, ms | DSP's path, ms | DSP longer in |
+|---|---:|---:|---:|
+| T-Rex 256 | 86.7 | 93.7 | 244 of 329 pictures |
+| T-Rex 640 | 183.6 | 132.2 | 81 of 329 |
+| `chase` | 54.2 | 41.2 | 15 of 299 |
+| `chase_hires` | 101.5 | 76.5 | 6 of 199 |
+
+- **T-Rex 640: the display itself.** With four tracks and without the Videl's load a picture takes 135.4 instead of 187.1 ms, with half of the rows or half of the columns shown 153.7 and 153.4. All around the model is
+  black, as the border is, so a display window that follows the model shows the same and fetches less.
+- **T-Rex 640: silent tracks (adopted).** The DAC gets only the first of four playback tracks. Three take 178.7 ms, two **171.2**, one 216.0, as the DSP's link gets too slow. All 330 pictures are the same with two, and the
+  first track in the ring equals the samples worked out from `TREX.SND`. With two tracks and half of the rows 148.0. Analogue output is untested.
+- **T-Rex 256** is limited by the DSP: three tracks 98.0 instead of 97.6, two 111.3, so it keeps four. 42 % of the 1,980 corners lit a picture repeat, but the whole light loop takes 5.3 ms, so at most 2.2 ms, with 15 program
+  words free. The 68030 spends 46 clocks between two spans (16 ms); one word read instead of two bytes would save about 10 of them, at most 1 ms a picture as long as the DSP sets the pace.
+- **T-Rex 256: both ideas tried** on copies (2026-12-29, not adopted, 330 pictures each, all equal to the release's `ed255b20…`):
+
+  | | ms/picture | FPS | DSP's path | 68030's drawing |
+  |---|---:|---:|---:|---:|
+  | Release | 97.54 | 10.25 | 93.65 | 63.1 |
+  | A span's header read as one word | 97.00 | 10.31 | 93.64 | 61.5 |
+  | Light of a corner kept and used again | **98.04** | 10.20 | 94.25 | 63.1 |
+  | Light loop tightened instead | 97.15 | 10.29 | 93.14 | 63.1 |
+  | Header and tightened loop | **96.56** | 10.36 | 93.12 | 61.5 |
+
+  *Header:* `move.w (a1)+,d0`, `move.b d0,d1`, `lsr.w #8,d0` instead of two `move.b (a1)+`; two bytes longer, so `C_BANK`, `C_ROW`, `C_TRI` and `C_LONG` are 2 higher on both sides. It saves 4.5 clocks a header, not the
+  10 estimated above; `lsr` before `lea` is the same, `movea`/`add`/`lea` slower (96.88). *Kept light:* 256 entries in the vertices' z words (X:$2C03 and every fourth one from there), which nobody needs after the cull: tag, level, light 0's share. The slot is
+  (corner word * `ktintk`) & $3FC, which hits 37 % of the 41.6 % that repeat (10 pictures). But a corner is worked out in about 43 instruction cycles; by count a hit saves about 12 and a miss costs about 16, so it cannot pay. It ends at
+  P:$7A8 of $7A9. *Tightened loop:* about 4 cycles a corner less. The normal's address comes from one `mpy` by $80 (A0 = the vertex address << 8) and 0.65/256 = 21299, the sum for the tint stays in B for a turn, the fog is loaded in
+  parallel. 4 words shorter. The distances in `PD_TRI` have to be worked out with the new constant (`triangle` in `make_ps1_demo.py`; still at most 79), and T-Rex 640 reads the same table, so both DSP programs would have to change together. Not measured there.
+- **`chase`: two tracks (adopted)** instead of four: 51.9 instead of 54.8 ms, 24.7 instead of 33.1 % of the unpaced pictures over the 60 ms of a step. 300 pictures the same, no gap in the ring's sample chain (two positions).
+- **Both chases: sky put back for nothing.** 37 and 38 % of the 8x4 cells that `clear_page` restores are covered wholly by the new picture (157 and 67 pictures, from the span streams). *Estimated* 2 ms in `chase` and 7 to 8 in `chase_hires`. The DSP would
+  have to send a second mask, of cells without a free pixel; it is through in time in nearly all pictures. `chase_hires` has one program word free, `chase` 47.
+- **Upload**: the 68030 polls for the DSP about 3 of the 7 to 10 ms, as the vertices are transformed while they come in. Storing them first would free that where the 68030 sets the pace. Not built.
+- **No gain**: the Blitter in HOG mode for the sky (55.5 instead of 54.8 ms, 103.7 instead of 101.7), `BLOCK` 6 in `chase` (54.7), 8 in `chase_hires` (101.3), `stream_safe` on the stack in `draw640.s` (0.4 ms).
 
 ## 2. Current measured baseline
 

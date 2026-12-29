@@ -3,8 +3,10 @@
 ; OPTIMIZATION.md 1.6): up to four voices, mixed by the 68030.
 ;
 ; Playback shares the DMA's mode with the DSP's record route, as the T-Rex's
-; music does: 49.17 kHz and four tracks, of which the DAC gets the first.  A
+; music does: 49.17 kHz and two tracks, of which the DAC gets the first.  A
 ; sample makes four frames, two of them the mean of it and the one before.
+; The second track is silent but clocks the DSP's link twice as fast; four
+; tracks take more of the bus than they save (1.7).
 ;
 ; The mixing is done in the vertical blank, SOUND_AHEAD pieces ahead of the
 ; playback, so that no picture that takes its time can make the sound stop.  Where
@@ -20,12 +22,18 @@
 ; -----------------------------------------------------------------------------
 	include	"sound.i"
 
-SOUND_PIECE	equ	SND_CHUNK*4*16		; 5.2 ms
+SOUND_TRACKS	equ	2
+SOUND_FRAME	equ	4*SOUND_TRACKS
+SOUND_PIECE	equ	SND_CHUNK*4*SOUND_FRAME	; 5.2 ms
+SOUND_SHIFT	equ	11			; 1<<SOUND_SHIFT = SOUND_PIECE
+	if	SOUND_PIECE-(1<<SOUND_SHIFT)
+	fail	SOUND_SHIFT does not fit SOUND_PIECE
+	endc
 SOUND_PIECES	equ	32
 SOUND_RING	equ	SOUND_PIECES*SOUND_PIECE
 SOUND_AHEAD	equ	8			; a blank and what the clock is out by
 SOUND_SPARE	equ	18
-SOUND_TICK	equ	3934			; bytes in 5 ms
+SOUND_TICK	equ	(49170*SOUND_FRAME+100)/200	; bytes in 5 ms
 
 SR_FRESH	equ	0			; a picture's record, a byte: after a cut
 SR_PILOT	equ	1			; a byte: 1 or 2 is heard from its seat
@@ -80,13 +88,16 @@ music_open
 	dbra	d6,.side
 	addq.l	#2,a3
 	dbra	d7,.level
+	Settracks #SOUND_TRACKS-1,#SOUND_TRACKS-1 ; playback and record still stopped
+	tst.l	d0
+	bmi.s	.none				; cannot play these frames at another stride
 	Devconnect #0,#8,#0,#1,#1		; DMA playback to the DAC, 25.175 MHz / 512
 	ifd	SOUND_TRACE
 	move.l	#sound_pieces,sound_log
 	move.l	#sound_taken,sound_log2
 	endc
 	st	music_on
-	rts
+.none	rts
 
 music_close
 	tst.b	music_on
@@ -195,7 +206,7 @@ sound_room
 	add.l	d1,d0
 	sub.l	sound_write,d0
 	andi.l	#SOUND_RING-1,d0
-	moveq	#12,d1				; SOUND_PIECE
+	moveq	#SOUND_SHIFT,d1
 	lsr.l	d1,d0
 	cmpi.w	#SOUND_PIECES/2,d0		; more: it is further already
 	bls.s	.some
@@ -523,12 +534,12 @@ SAMPLE	macro					; \2 voices from number \1 on, to the
 	endc
 	add.l	d0,d1				; between the last one and this
 	move.l	d1,SOUND_AT(a3)
-	move.l	d1,SOUND_AT+16(a3)
+	move.l	d1,SOUND_AT+SOUND_FRAME(a3)
 	move.l	d0,d1
 	add.l	d0,d0
-	move.l	d0,SOUND_AT+32(a3)
-	move.l	d0,SOUND_AT+48(a3)
-SOUND_AT	set	SOUND_AT+64
+	move.l	d0,SOUND_AT+2*SOUND_FRAME(a3)
+	move.l	d0,SOUND_AT+3*SOUND_FRAME(a3)
+SOUND_AT	set	SOUND_AT+4*SOUND_FRAME
 	endm
 PAIR	macro					; \1 engines and \2 others; the
 	if	\1				; engines' last sample and the next one
@@ -552,7 +563,7 @@ MIX	macro					; \1 engines and \2 others
 SOUND_AT	set	0
 	PAIR	\1,\2,a6,d3
 	PAIR	\1,\2,d3,a6
-	lea	4*64(a3),a3
+	lea	4*4*SOUND_FRAME(a3),a3
 	dbra	d2,.mix\1\2
 	bra	.mixed
 	endm

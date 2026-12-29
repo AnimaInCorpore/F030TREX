@@ -1830,15 +1830,20 @@ video_base				; d0 = address; the low byte goes last
 ;
 ; Playback shares the DMA's 16-bit stereo mode and 49.17 kHz with the DSP's
 ; record route: every 12.3 kHz sample makes four frames, two of them
-; interpolated.  It also has to keep four tracks, as the crossbar clocks the
+; interpolated.  Keep several tracks, as the crossbar clocks the
 ; DSP's transmitter by their number: the music is in the first one, the only
-; one the DAC gets, and the other three stay silent.  The player is topped up
+; one the DAC gets, and the others stay silent.  The player is topped up
 ; once per picture, while the record channel is idle: both share the address
 ; registers at $FF8903..$FF8913.
 ; -----------------------------------------------------------------------------
-MUSIC_RING	equ	512*1024		; 0.67 s
+	ifd	HIRES				; how many is measured: fewer save bus
+MUSIC_TRACKS	equ	2			; time but slow the DSP's link (1.7)
+	else
+MUSIC_TRACKS	equ	4			; ssi_dma_claim's
+	endc
+MUSIC_FRAME	equ	4*MUSIC_TRACKS
+MUSIC_RING	equ	8192*4*MUSIC_FRAME	; 0.67 s
 MUSIC_BLOCK	equ	16*1024			; 0.67 s of the file
-MUSIC_FRAME	equ	16			; four stereo tracks
 MUSIC_CHUNK	equ	32*4*MUSIC_FRAME	; 32 samples
 
 music_open
@@ -1850,7 +1855,7 @@ music_open
 	trap	#1
 	addq.l	#8,sp
 	tst.l	d0
-	bmi.s	.none
+	bmi	.none
 	move.w	d0,music_handle
 	moveq	#16,d0
 	bsr	music_read
@@ -1859,6 +1864,11 @@ music_open
 	cmpi.l	#"PS1M",music_file
 	bne.s	.no_music
 	move.l	music_file+4,music_loop
+	if	MUSIC_TRACKS<4
+	Settracks #MUSIC_TRACKS-1,#MUSIC_TRACKS-1 ; playback and record still stopped
+	tst.l	d0
+	bmi.s	.no_music			; cannot play these frames at another stride
+	endc
 	Devconnect #0,#8,#0,#1,#1		; DMA playback to the DAC, 25.175 MHz / 512
 	clr.l	music_write
 	clr.l	music_left
