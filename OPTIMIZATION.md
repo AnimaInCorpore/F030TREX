@@ -693,6 +693,287 @@ picture: each sample becomes 64 bytes for the DMA. Not done: corners shared betw
 
 The programs of the T-Rex (three) and of the other films (ten) and their DSP programs are the same to the byte as before.
 
+### 1.5d The games of Demo One and the Tomb Raider Trilogy as shows (2026-12-27)
+
+The other six demos of the T-Rex's disc (SCES-00048, 1995), each as it runs without a player: WipEout, Destruction Derby, Total NBA '96 and Light in
+their own self-running modes, Loaded and Toshinden, which have none, with prepared buttons. Also the three games of the Tomb Raider Trilogy demo disc in
+their "DEMO MODE". 256x240, 14 MiB, with the original's sound, 35 to 59 s, then from the start. Built like Ridge Racer's drive (1.5c): a run of the original is recorded, the Falcon transforms and draws. Nobody can play here; 1.5e is
+for that. [The discs and how to record](docs/demo-one.md); tables and programs are not in the repository.
+
+| Part | File |
+|---|---|
+| Player (68030): Ridge Racer's, and what mixes with the things behind it | [`TREX/ps1/ridge.s`](TREX/ps1/ridge.s), [`TREX/ps1/show.s`](TREX/ps1/show.s); codes `C_SPEC` and `C_KIND` in `draw_film.s` |
+| Lists (DSP), `MIX` | [`TREX/ps1/ridge_dsp.asm`](TREX/ps1/ridge_dsp.asm) |
+| What shows | [`tools/ps1ref/show.cpp`](tools/ps1ref/show.cpp), from a run with `corners` |
+| Tables; sound | [`tools/make_show_demo.py`](tools/make_show_demo.py); [`tools/ps1ref/cd_sound.py`](tools/ps1ref/cd_sound.py) |
+
+```sh
+make DOSBOX=/path/to/dosbox SHOW_RUNS=/path/to/runs FILM=wipeout film         # or derby, nba, light, toshinden, loaded, tr1, tr2, tr3, and 1.5f's
+make DOSBOX=/path/to/dosbox SHOW_RUNS=/path/to/runs FILM=wipeout FILM_PICTURES=379 film_bench
+```
+
+New against 1.5c:
+
+- **Surfaces that mix with what is behind them** (holes, half, added or subtracted light). The DSP hides them like others but they hide nothing: `ridge_save`
+  patches the four instructions that write the mask (`hide_1` to `hide_4`), `ridge_restore` puts them back. Their runs go out as `C_SPEC`, each triangle's
+  begun by `C_KIND` with what to do. The 68030 only notes them, then draws them from the last triangle to the first when all else is done. 16 bytes a triangle, 10 a run;
+  `make_show_demo.py` counts the most of each beforehand.
+- **Dots.** Triangles with few visible pixels leave the list, and those pixels come with their final colour (4.2 us each, 48 us for a triangle).
+  In NBA, Toshinden and Light more than half of the triangles showed at most 12 pixels. Drawing went from 296 to 116 ms a picture in Light, 203 to 176 in NBA, 160 to 133 in
+  Toshinden; in the others at most 4 ms.
+- **Light that changes across a surface** becomes textures of their own with the light in them, as many as the memory holds, the most visible first; the rest gets its mean.
+- **Layers that change next to nothing leave the list**: an explosion close to the camera is up to twelve see-through surfaces over the whole picture. Before that one picture of
+  Loaded took 1,850 ms.
+- X counts in 640ths of the picture instead of 320ths, matrices go up to 255, textures up to 32,767.
+
+**Speed**, cycle-exact Hatari `a305097b`, stock 16 MHz, 14 MiB, RGB, Videl contention, with sound ([raw figures](docs/performance/ps1-demo-one-shows-2026-12-27.json)).
+With `bb1c5b80` and pictures chosen by the clock: 1.5f. No physical Falcon.
+
+| | Pictures | Unpaced, ms/picture | Slowest | Real time, pictures a second | Left out | Pixels off |
+|---|---:|---:|---:|---:|---:|---:|
+| Derby | 460 | 111.9 | 319 | **7.7** | 0 | 3.26 % |
+| WipEout | 379 | 139.4 | 189 | **6.8** | 0 | 2.29 % |
+| Light | 249 | 132.6 | 246 | **6.3** | 0 | 1.29 % |
+| Toshinden | 253 | 153.2 | 437 | **5.6** | 3 | 2.98 % |
+| Total NBA '96 | 254 | 209.2 | 272 | **4.3** | 0 | 5.15 % |
+| Loaded | 217 | 231.3 | 444 | **4.2** | 1 | 7.37 % |
+| Tomb Raider | 240 | 153.6 | 187 | **5.9** | 0 | 5.86 % |
+| Tomb Raider II | 190 | 167.6 | 271 | **5.4** | 0 | 13.23 % |
+| Tomb Raider III | 174 | 262.5 | 508 | **3.3** | 0 | 2.72 % |
+
+Of Derby's pictures 261 are flying letters (77 ms); its race takes 158 ms. In real time 98 % of the pictures of Demo One's six come within 0.27 s of their time, of Tomb Raider's within 0.39 s. Pixels off: more than 4 of 31 from the
+recorded surfaces drawn exactly at 256x240, mean of all pictures. NBA's are mostly in the crowd, Loaded's in explosions with thinned layers.
+
+Tomb Raider needed nothing new in the renderer, only three lines in `SHOWS`. Its many wrong pixels, one in eight in II, are in speckled rock: a texel that lands one
+pixel beside its place counts as wrong there. If a pixel may also match one of its eight neighbours in the reference, 0.41, 0.76 and 0.20 % are left (I, II, III; Loaded: 1.71 %). That measure is
+lenient, since noise often finds a match among nine; the first one stays the one to compare with. II and III play no music in their demo, only effects.
+
+The T-Rex's three programs, the manta and the films of 1.6 with their DSP programs, 22 in all, are the same to the byte as before. Ridge Racer's drive, recorded and built again, has 1.5c's
+figures (659 pictures, 7.38 a second, DSP program to P:$7BF) and runs.
+
+### 1.5e The games themselves, translated (2026-12-27)
+
+Nine programs of two discs run on the Falcon as they are: the six of 1.5d, and Tomb Raider, II and III from the Tomb Raider Trilogy demo disc (eight more of a third disc: 1.5f). Seven can be played; NBA plays by itself on
+the disc, too, and Light is a light show, both with their buttons working. Their MIPS code is translated to C and
+that to 68030 code; a runtime gives it the PlayStation's hardware and BIOS. The DSP does two jobs in turn: the geometry unit while the program computes, 1.5c's span renderer
+while the picture is drawn. 256 columns, 14 MiB, sound. [How it works and how to use it](docs/ps1port.md), [the discs, the games and their speeds](docs/demo-one.md). Neither the programs nor anything
+translated from them are in the repository.
+
+**Speed**, cycle-exact Hatari `a305097b` with `--mmu true`, stock 16 MHz, 14 MiB, RGB, Videl contention, with sound ([raw figures](docs/performance/ps1-demo-one-games-2026-12-27.json)). With `bb1c5b80`: 1.5f.
+No physical Falcon. Mean of the last 20 pictures of a run with buttons:
+
+| | ms/picture | Pictures a second | Steps of the game in one | Slower |
+|---|---:|---:|---|---:|
+| Loaded | 667 | 1.50 | about 6 of 1/50 s | 6 times |
+| Tomb Raider II | 1,124 | 0.89 | 5 of 1/25 s | 6 times |
+| Tomb Raider | 1,205 | 0.83 | 5 of 1/25 s | 6 times |
+| Tomb Raider III | 1,981 | 0.50 | 5 of 1/25 s | 10 times |
+| WipEout | 1,824 | 0.55 | 3 of 1/25 s | 15 times |
+| Destruction Derby | 3,203 | 0.31 | 3 of 1/25 s | 27 times |
+| Toshinden, the fight | 3,434 | 0.29 | 4 of 1/25 s | 21 times |
+| Total NBA '96 | 3,952 | 0.25 | 6 of 1/25 s | 16 times |
+| Light | 5,222 | 0.19 | 3 of about 1/40 s | 70 times |
+
+The last five are means over a stretch of 51 to 99 steps of the game, the same stretch as in the table below.
+
+"Slower" is how much longer than on a PlayStation the same stretch of the game takes. It follows from how far a picture moves the game: the originals ran with a processor 33 times slower
+(`slow=` in `psx.exe`) and the same buttons, and each slow picture was looked up among the normal ones. Five games move one step however late they are.
+
+**Steps without a picture.** In those five the functions that only draw are left out in all but every nth step (`translate.py --skip`, `STEPS=n`, F1 to F10 while it runs). That trades pictures for pace; n is
+as large as takes about a third of the pictures away at most. The same stretch of each game, Hatari:
+
+| | Steps | Every step drawn | | Now | | Pace | A step without a picture |
+|---|---|---:|---:|---:|---:|---:|---:|
+| | | ms/step | steps/s | steps/s | pictures/s | | ms |
+| WipEout, n = 3 | 71 to 170 | 1,507 | 0.66 | 1.64 | 0.55 | 2.5 times | 168 |
+| Derby, n = 3 | 62 to 158 | 2,237 | 0.45 | 0.94 | 0.31 | 2.1 | 239 |
+| NBA, n = 6 | 21 to 111 | 2,572 | 0.39 | 1.52 | 0.25 | 3.9 | 140 |
+| Light, n = 3 | 11 to 62 | 3,789 | 0.26 | 0.57 | 0.19 | 2.2 | 258 |
+| Toshinden's fight, n = 4 | 602 to 658 | 2,569 | 0.39 | 1.16 | 0.29 | 3.0 | 186 |
+
+The last column is from runs with n = 24, and is what the programs' own calculations take, with sound: with no picture at all they would still be 3.5 to 10 times slower than on a PlayStation. With n = 3 to 6 a picture takes
+longer than with n = 1, as more has changed since the last one. Tomb Raider takes about 590 ms a picture when nothing is drawn (`TEST_BLIND`;
+its geometry is still computed), against 1,200 to 1,700.
+
+- **Ownership of pages.** The list of a left-out step is only passed over (`pass_over`): settings and transfers into the video memory are carried out, polygons are not. The page it would have gone to is marked `left_out` and is never shown; the
+  last picture stays (`behind`). Before that page is drawn on again it gets other memory if its own is on the screen (`apart`). For a program that reads the picture back it counts as a copy of the shown one; up to 64 pixels are fetched alone, without the whole picture (`peek`).
+  Before a new page takes its place, every page that overlaps it is written back (`save_pages` in `page_at`): Gran Turismo's titles go from 640x480 to two of 320x240, and the second one had lost what was drawn before the change.
+- **Order.** STEP has to be a function called once after a step's list was sent. A step in which no left-out function was called is complete and is shown. More than two changes of the display without STEP (menus, loading) switch the whole thing off. (Since 2026-12-28 these are not counted for a program that has a STEP at all, `program_marked`: before its first STEP lists were passed over that had to be drawn.)
+- **Clearing and walking an empty list** was 24 % of such a step in WipEout. `list_clear` and `list_skip` in `lists.s` do it now, and `list_walk`'s loop is unrolled four times. Polygons that are not drawn go by in `list_pass` (1.5f).
+- **Checked** with the PC version, n = 4 against n = 1 with the same clock: the pictures shown were the same in WipEout (351 of 351) and Derby (350 of 350), in Light 190 of 195 (a play sign stays longer) and in Toshinden 848 of 856 (a fade, which shows the last picture).
+  NBA plays differently from picture 217 on, as it uses a value that it never sets. Derby can hang in its own depth sorting, which may swap a car and a wall for ever; the original has that fault as well.
+
+**Keys.** Until 2026-12-27 a key pressed while a level was loading switched the keyboard off for good: TOS took over its interrupt for each read of a file, a byte got stuck, and the MFP waited for an edge that never came. No test had seen
+it, since all of them set the buttons behind the keyboard. The program now keeps the vector at `$118` while TOS is alive (`tos_enter`), swaps low memory with the keyboard's interrupt on (`swap_with_keys`), looks at the ACIA with each tick, and switches the mouse off.
+A press lasts until the program has made two more pictures (`lasting`), as programs look at the controller only once a step. Checked with key messages to Hatari's window, also while loading: Tomb Raider got every press, those of 80 ms, too.
+
+**Protocol.** `ridge_dsp.asm` with `PORT` adds the commands 7 to 35 for geometry, lights and sound samples ([`gte_dsp.asm`](tools/ps1port/falcon/gte_dsp.asm) has every word), and FRAME brings 14 words for each
+quad: places on the screen instead of vertices, so there are no matrices.
+
+- **Order and time.** RTPT takes all nine words before it gives the first SY; the host relies on SX following SY within 15 cycles and MAC0 the flags within 30. The commands use memory
+  on the chip that the renderer overwrites, so after each picture matrix and screen are sent again (`gte_dirty`), and what the last vertex left is fetched before one (`gte_rest`, `gte_stale`).
+- **Lights give no flags**: they are 0 afterwards. No program here uses them (searched in the code of all nine).
+- **Bit 14 of a quad's first word** changes the edges for all that follow; `yheld` keeps the free pixels outside of them. That takes longer than the SSI ring lasts, so the sender stops for it, as in `ridge_save`.
+- **Skew.** A page always has 256 columns. For other widths bits 3 to 10 tell the DSP how much farther a texture's U is after 1/16 pixel, so that a pixel shows the texel of its middle.
+- **Memory of the DSP.** P to $7CC of $829, X to $3BA0 of $3EA8. A list has at most 1,390 quads and 40,000 rows, the most that surely fits the stream; longer ones are drawn in parts.
+
+**What the time went into, and what helped.** Tomb Raider's first level, a scene of 540 surfaces, 1,230 RTPT and 770 RTPS: 3,170 ms with everything in C, 1,520 with the transforms on
+the DSP, 1,080 with a short path to the registers and without fills that nobody sees.
+
+| | C on the 68030 | DSP with its transfer |
+|---|---:|---:|
+| RTPT (three vertices) | 787 us | 73 us |
+| RTPS | | 33 us |
+| NCS; NCCT; NCDS | NCCT 943 us | 33; 61; 39 us |
+| 28 samples of ADPCM | 453 us | 163 us |
+
+- **Code outside the 256-byte cache is what makes the 68030 slow here.** It comes over the 16-bit bus, about 4 cycles a word, so straight compiled code costs as much to fetch as to run. Short assembler loops
+  for the lists, the registers, the pixels and the mixer gained most (one register read had cost 600 cycles). `-Os` for the games' code changed nothing: 967 against 935 ms in Tomb Raider II, 1,136 against 1,176 in Derby.
+- **Known alignments** make a half word or byte one instruction instead of an address to look at. Recordings without their instruction counts lost
+  that unnoticed, as the programs stayed right: 4 to 7 % of the time in WipEout and Tomb Raider III, 10 to 15 % in Toshinden's fight. Since 2026-12-28 only what the code proves counts, no longer what a recording shows (1.5f).
+- **Polygons go from the list to the DSP's records in assembler** (`lists.s`), checked against the C for 248,000 polygons of all nine games: no difference.
+- **Textures** are unpacked to screen words with palette and light and kept in shelves of ten heights, 2.5 MB, the oldest forgotten first; what shows one texel in two, four or eight is unpacked that much smaller. That and lights on the
+  DSP took Toshinden's fight from 3,197 to about 1,840 ms. (2,661 now: played, with sound, and with light that changes across the surfaces.)
+- **Soft light.** One level of light for a whole surface made Loaded's floor a mosaic. Light in steps of 8x8 texels brought the pixels far off from 8.52 to 1.83 % (Tomb Raider 3.40 to 1.19 %) and costs about 2 %.
+- **Unseen surfaces.** Large rectangles that a program draws again and again as it fades are taken out where later ones cover them (`cover`).
+- **What is taken out must not reach the DSP.** `flush()` closes the gaps before it sends the list. An empty record (code 0) shows nothing, but it also puts nothing into the ring, and the sender looks at the ring's filling only between
+  triangles (`tri_next`): over a hundred of them the ring ran dry and sent its last round again. The 68030 drew that, with the last triangle's texture, below that triangle: a piece of Loaded's title twice, 128 rows apart. So every
+  record in the list has a triangle or edges.
+- **Who owns a texture in the store.** `checked` = the number of the current picture: a surface in the list needs it, and its shelf may go only after `flush()`. Whoever hands a texture out sets it; `stored()` had forgotten that where the
+  rounded-up last column lies in the video memory's next 64 words (tiles 128 wide). `made` = `serial`: all its columns are as the video memory has them. Only this says that a texture is still right, for a list may go on across a
+  load: Loaded's second title came up with the first one's texels. A texture that waits to be unpacked needs the memory as it was, so `touch()` comes before every change, in `copy` and `memory_fill`, too. The nine games unpack
+  no more for all this (PC, 250 to 4,700 pictures each; Loaded 0.02 %).
+- **Sound costs a quarter of the time in the arcade games**: Derby's race takes 1,540 ms, 1,121 with the key M. Mixing is 5 to 11 %. The rest is the playback, which has to keep four tracks at 49 kHz (787 KB/s of the memory bus),
+  as its clock drives the DSP's link too (1.6). It sleeps while nothing is heard: Tomb Raider loses 2 to 8 %.
+
+**Limits of the original that matter.** Triangles wider than 1,023 or higher than 511 pixels are left out, each half of a quad by itself (WipEout's billboard). Texture windows repeat inside a page (Derby's countdown). Title pictures
+have 24 bits a pixel or 480 lines (Derby, NBA, Light) and are loaded while the display is off (GP1 03): without that, half pictures and noise were seen.
+
+**The renderer, checked on a PC.** The same runtime draws 1,500 to 3,600 played pictures of each game, and the graphics unit of `psx.exe` draws the same lists, every picture compared at 256 columns. (Whether the programs do what the original's do is another question: [1.5f](#15f-demo-one-version-7-eight-more-demos-as-shows-and-to-play-2026-12-28).) Pixels that are far off, mean and worst picture:
+
+| WipEout | Derby | NBA | Light | Toshinden | Loaded | Tomb Raider | II | III |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1.60, 5.45 % | 2.15, 6.71 | 3.26, 7.68 | 0.75, 2.82 | 1.11, 4.35 | 1.83, 18.32 | 1.19, 5.24 | 2.32, 11.60 | 0.40, 4.50 |
+
+The worst are steps of a fade, whose light the Falcon has in 1/8. The DSP's geometry gave the original's result in 6,000 random cases, the pixel loops the C's. In Hatari all nine ran 90 to 270 s with buttons and without a crash, an unknown call or a missing sector; the
+finished programs were also started without any test code on RGB, and four of them on VGA. What only a slow machine does is missing in that comparison: on the Falcon several steps of a fade fall into one picture. With only every 2nd to 64th step
+shown the PC has Loaded's title at most 1.68 % off (3.12 % and noise before the texture store was mended); the DSP's empty records showed only in Hatari, in a recording of the finished program.
+
+**Not done.** Three ideas: F030TR's last quad instead of a clear and its longer copies ([its findings](docs/performance/f030tr-live-renderer.md)) - here the fill is already a last quad, the copies are not tried; the plain polygons still in C (about 4 % in Toshinden,
+an estimate from the profile); and finer light in the dark, where the steps of 1/8 give grey a tint of up to 3 of 255 (the same step for channels close together was tried and did not help: tint 1.50 against 1.49).
+
+### 1.5f Demo One, Version 7: eight more demos, as shows and to play (2026-12-28)
+
+The disc of 1998 (PBPX-95008) has the same name as the T-Rex's and other programs: Crash Bandicoot 3, Gran Turismo, Bust-a-Groove, Kula World, MediEvil, Spyro the Dragon, Tekken 3 and Tombi. Its ninth, Tomb Raider III, is
+the Trilogy's to the byte. All eight are there twice, as in 1.5d and 1.5e: recorded and drawn in real time, and as the translated program. The formats, the DSP programs and the player are those of 1.5d; nothing in `TREX/ps1` changed for them.
+[The disc, how to record and to build](docs/demo-one.md).
+
+**Another emulator.** Everything in this section is measured with Hatari `bb1c5b80`, whose 68030, Videl, Blitter and DMA sound share the bus on a time line of whole clocks. Against reports of real Falcons it is off by 2.3 % on average, `a305097b` by 12.3 %
+(F030Arcade's measurement). It makes the same programs slower: the shows by 6 % on average (between 1 % faster and 13 % slower), Loaded and the Tomb Raiders by 8 to 13, the T-Rex from 10.65 to 10.27 pictures a second and the manta from 24.6 to 22.9 unpaced. So the tables here hold all seventeen, and those of 1.5b to 1.5e are not to be compared with them. What the playback costs, four tracks here, is fitted to one Falcon
+that played one track; it is the least certain part. No physical Falcon.
+
+**The shows**, cycle-exact, stock 16 MHz, 14 MiB, RGB, Videl contention, with sound ([raw figures](docs/performance/ps1-demo-one-shows-2026-12-28.json)):
+
+| | Pictures | Unpaced, ms/picture | Slowest | Real time, pictures a second | Left out | Pixels off |
+|---|---:|---:|---:|---:|---:|---:|
+| Destruction Derby | 461 | 114.2 | 300 | **7.8** | 0 | 3.26 % |
+| Light | 246 | 145.4 | 259 | **6.3** | 0 | 1.29 % |
+| WipEout | 342 | 151.5 | 199 | **6.1** | 0 | 2.29 % |
+| Spyro | 279 | 162.3 | 499 | **5.7** | 0 | 1.44 % |
+| MediEvil | 323 | 168.8 | 526 | **5.5** | 0 | 1.22 % |
+| Toshinden | 249 | 166.0 | 423 | **5.5** | 2 | 2.98 % |
+| Tomb Raider | 219 | 173.0 | 247 | **5.3** | 0 | 5.86 % |
+| Tekken 3 | 224 | 181.5 | 234 | **5.1** | 0 | 4.10 % |
+| Tomb Raider II | 178 | 183.9 | 289 | **5.1** | 0 | 13.23 % |
+| Kula World | 223 | 224.1 | 338 | **4.2** | 0 | 2.22 % |
+| Total NBA '96 | 241 | 213.2 | 275 | **4.1** | 0 | 5.15 % |
+| Gran Turismo | 237 | 230.5 | 328 | **4.1** | 0 | 2.25 % |
+| Bust-a-Groove | 228 | 233.8 | 282 | **4.0** | 0 | 7.64 % |
+| Loaded | 209 | 235.9 | 434 | **4.0** | 1 | 7.37 % |
+| Crash Bandicoot 3 | 196 | 238.6 | 344 | **4.0** | 0 | 5.04 % |
+| Tomb Raider III | 178 | 283.1 | 511 | **3.4** | 0 | 2.72 % |
+| Tombi | 79 | 412.6 | 585 | **2.4** | 0 | 9.71 % |
+
+In real time 98 % of the pictures come within 0.4 s of their time. "Pixels off" is that of 1.5d, of the pictures that the old timetable had. Tombi is slow because its landscape is made of small sprites with holes: up to 8,979 runs a picture that the 68030 has to look through texel by texel (`C_SPEC`), nine tenths of its time.
+
+New in the converters, which 1.5d's shows go through as well:
+
+- **`schedule()` chooses the pictures.** The run's pictures are not taken at fixed distances: each stays as long as its cost by `cost()` says, and the next one is that within 100 ms of this moment whose cost and distance in time are least together.
+  `TIMES`, the cost of each thing, is fitted to the unpaced runs of all seventeen, so a new emulator needs a new fit: with the old one's times up to a fifth of the pictures were left out.
+- **Drawing beside the pictures** counts as a change of a texture. The recorder knows from the display where the pictures are (`place`), and logs copies, fills and polygons elsewhere as uploads: MediEvil makes its dark palettes that way.
+- **480 lines** (Tekken 3) are drawn with half as many. **A fade that has not begun** (a surface over everything that adds or takes black) leaves the list. **Chains of lines** are read to the word that ends them.
+- **Compressed sound** (XA): `psx.cpp` logs each sector that would be heard, `cd_sound.py` decodes those and lays them over the effects.
+- **Films** are decoded by the recorder (MDEC), as Gran Turismo's titles come that way.
+
+**The games**, translated as in 1.5e ([how it works and how to use it](docs/ps1port.md)), `--mmu true`, with sound, a run with buttons ([raw figures](docs/performance/ps1-demo-one-games-2026-12-28.json)):
+
+| | ms/picture | Steps in a picture | Steps a second | Slower than on a PlayStation, about | Renderer: pixels far off, mean, worst picture |
+|---|---:|---:|---:|---:|---:|
+| Loaded | 722 | its own | - | 6 times | 2.18, 18.13 % |
+| Tomb Raider II | 1258 | its own | - | 6 times | 2.19, 10.93 % |
+| Tomb Raider | 1323 | its own | - | 7 times | 1.19, 5.35 % |
+| WipEout | 1974 | 3 | 1.52 | 16 times | 1.57, 5.47 % |
+| Kula World | 2020 | 4 | 1.98 | 25 times | 0.56, 1.23 % |
+| Tomb Raider III | 2235 | its own | - | 11 times | 0.44, 4.81 % |
+| MediEvil | 2581 | 4 | 1.55 | 16 times | 0.97, 7.19 % |
+| Spyro | 2885 | 3 | 1.04 | 12 times | 0.82, 2.48 % |
+| Destruction Derby | 3199 | 3 | 0.94 | 26 times | 2.15, 6.63 % |
+| Toshinden, the fight | 3799 | 4 | 1.05 | 24 times | 1.18, 2.67 % |
+| Total NBA '96 | 4249 | 6 | 1.41 | 18 times | 3.65, 14.49 % |
+| Light | 4830 | 3 | 0.62 | 64 times | 0.75, 19.84 % |
+| Tombi | 5128 | 4 | 0.78 | 64 times | 2.74, 6.11 % |
+| Tekken 3, the fight | 5172 | 3 | 0.58 | 43 times | 2.36, 4.88 % |
+| Bust-a-Groove, the dance | 5195 | 4 | 0.77 | not known | 4.42, 33.37 % |
+| Gran Turismo, the race | 7273 | 4 | 0.55 | 45 times | 1.46, 8.94 % |
+| Crash Bandicoot 3 | 7692 | 3 | 0.39 | 64 times | 2.22, 6.87 % |
+
+The mean of the last 20 pictures; of WipEout, Derby, NBA, Light and Toshinden that of a stretch of steps (`steps_from`, `steps_to`). "Slower" compares the time of a step here with the game's own time per step in the original.
+Version 7's eight ask more of the 68030 than those of 1995: 40,000 to 189,000 instructions, assembler of their own for the geometry, and most of them one step per picture however late they are.
+
+**Steps without a picture**, further than in 1.5e:
+
+- **Several STEPs** (`STEP/STEP`): Bust-a-Groove's menus and dances and Kula's menu each have a loop of their own. The choice whether a step is drawn is made in STEP only, and holds for the building of its lists and for their sending. A STEP that an interrupt calls as well changes it in the middle.
+- **Late lists** (`-FUNCTION`): one sent after STEP belongs to the picture before (`step_late`). Without that Kula showed pictures without a background.
+- **Beside the pictures** everything is drawn in every step (`seen`, `places`): MediEvil makes darker palettes there, and was too dark without them. `left_out` counts for the page of each window, not once per list.
+- **Reads of up to 64 pixels** fetch only those (`peek`). Kula takes the colour of its ball from 16 single ones a step; as whole pages that made each step draw. A read from a page that is `left_out` takes the shown one.
+- **Ways past a list.** With a landscape of thousands of polygons the look at each of them in C was a third of a left-out step (Tekken 3: `pass_over`, `length_of` and `list_skip` 18 % of all time). `list_pass` in `lists.s` takes 7.5 us a polygon;
+  checked against C over 200 random lists on the emulated Falcon.
+- **A list that only loads something** is not a picture (`begins`: it has to set a drawing window or clear). Bust-a-Groove sends its fire between the finished picture and the change of the display; those lists marked it as left out, and only a quarter of the
+  drawn pictures was shown.
+- **Checked** on the PC, every fourth step drawn against each: WipEout differs in 0.35 % of the pixels at most, Tombi in 0.12, Kula in 4.3 (its ball). Of MediEvil's pictures 38 of 42 are the same and of Bust-a-Groove's 238 of 325; the others are complete, but of another moment of a fade, a fire or random noise.
+  Spyro goes by the time and is soon somewhere else, with complete pictures.
+
+**Tekken 3 drew the same list up to seven times a step.** Its timer's event sends it again until the next step is ready, once for each field of 480 lines on the original. Our page has all lines after the first time. With one instruction changed
+(`--word 80031320=1000000b`) the same fight went from 0.12 to 0.37 steps a second with every step drawn, and from 0.33 to 0.58 with every third.
+
+**Lists without an end.** Tekken 3 makes some that come back to one of their own packets. The original's DMA then goes round until the program begins a new one. Here `mend` ends the list where it would begin anew; it looks when a list fills the DSP's for the
+first time, and after 16,384 commands, 65,536 polygons or 524,288 empty packets at the latest. All three loops of `lists.s` have such a limit.
+
+**Geometry on the 68030** (`gte_short.s`): NCLIP, AVSZ3, AVSZ4 and MVMVA with 32-bit sums, and the C version again where one overflows. 12,000 random cases on the emulated Falcon, no difference. NCLIP 17.3 us instead of 31.1, MVMVA 78.8 instead of 155. GPF, which Tekken 3 blends its joints with, 48 instead of 93 (3,000 cases).
+NCDT (three corners in the light, with fog) was still in C and took 23 % of Bust-a-Groove's dance. As three NCDS on the DSP it takes 139 us instead of 1,189; 3,000 random cases with the other lights, no difference.
+
+**Memory layouts.** `build.py` tries three until the program fits below `$800000`; Gran Turismo's 5.6 MB of code and Tombi need the last, with the video memory and the sound's behind the scratchpad. The MMU's table is aligned by the linker script itself and asserted: `SUBALIGN`
+had put it at any multiple of four, and the 68030's "used" bits went into the code before it.
+
+**The drive's patience** (60 ms for a sector) begins when the program has acknowledged the interrupt, not when the sector is offered. Tombi reads without looking at the sector's number and got a part of itself one sector too low. And the first sector of a reading does not come before the program has had 20 ms for itself (`CD_EARLY`): Sony's CdRead
+takes a reading that is over at once for a failure and reads on from where the head is. In one start of dozens, with Hatari `bb1c5b80`'s timing, Tombi got a wrong table of files that way and stayed black. `-DTEST_LATE=8` (40 ms go by after each command to read) brings the fault each time, and in Tomb Raider, Bust-a-Groove and Kula, too;
+with the new rule all seventeen pass.
+
+**Interrupts and pace.** A program gets twice the time of its interrupts, blanks are left out while it is owed more than 40 ms. One that only waits is owed nothing. An interrupt that takes longer than 40 ms counts as a part of the game (Tekken 3 draws in a timer's event).
+
+**Do the programs do what the original's do?** The pixels above do not say so: there our renderer and the reference's graphics unit draw the same lists, those of the translated program. `compare.py` runs the original program beside it, with the same buttons. WipEout and Destruction Derby send the same surfaces in every one of 1,401 and
+1,951 pictures, Loaded in 2,861, the others for a while and then at the same places by the same rules ([each one](docs/ps1port.md#against-the-original)). One did not: **in the second and third of Tombi's three areas its hero was missing**. The translator had taken two versions of loaded code for one, as it did not follow the calls behind a switch
+([why](docs/ps1port.md#the-machine-that-the-program-sees)); now it does, and checks at the end that no function that stands for several versions calls one that differs. Eleven programs are the same to the byte with that rule; five got other words to tell their versions by, or a few lines; Tombi is 393 KB longer, and all of its ten parts go like the original.
+
+**What a recording cannot prove.** The translator took an address for one of whole words when 1,000 examples were. With other buttons than the recorded ones Loaded read a table of half words at odd places and got the wrong
+neighbour, on the Falcon only: the PC's version has the right one and says where. Tomb Raider and Spyro had such places behind pointers, too. Now only what the code proves counts (`whole_words()` in `translate.py`): a word read or written through a pointer, followed
+through the program both ways. That finds more than the examples did (Tomb Raider III 11,803 places instead of 7,097) and leaves out what was only luck; the rest is looked at each time, an estimated 1 to 2 % of the time at most.
+In the same way a function of Toshinden that keeps its own stack pointer in the scratchpad was taken for the end of the program, and it ended with the first fight. Crash's level brings 262 pieces of code between its scripts, each behind the same word;
+111 of them had not run in the recordings and were missing, which showed 777 pictures into a run. All are translated now. And code that is loaded from the disc has to be seen once: Spyro's portals lead to two more levels, and Tombi has three areas in ten parts, which random
+players never reached. `poke=` opens them on the original by its developers' choice of an area, two half words of memory. After that 164 runs of all seventeen on the PC, 735,000 pictures, most of them with random players, met no place without code, no wrong neighbour and no access outside of the memory; and none of them noticed Tombi's missing hero.
+
+**Not done.** Real films (left out). Crash and Gran Turismo spend most of their time in their own renderers' code, which calls through pointers with all registers in memory (*wide* calls); hand-written versions of those would be the next step for them.
+
 ### 1.6 Films on the same renderer (2026-12-24)
 
 `SCENE` turns the programs of 1.5 into a player: for prepared films, a loop of
@@ -1544,6 +1825,13 @@ church at 256x176 **105.3 ms / 9.5 FPS**, and at 640x216 **258.1 ms / 3.9 FPS**.
 
 **Ridge Racer's drive (2026-12-26), section 1.5c.** 256x240, 14 MiB, Hatari only: **134.7 ms / 7.4 FPS** with music, 122.5 ms / 8.2 FPS
 without; 7.4 pictures a second in real time.
+
+**The games of Demo One and the Tomb Raider Trilogy (2026-12-27).** 256x240, 14 MiB, with sound, Hatari only. As shows (section 1.5d), in real time: Derby
+**7.7**, WipEout **6.8**, Light **6.3**, Toshinden **5.6**, NBA **4.3**, Loaded **4.2**, Tomb Raider I, II, III **5.9**, **5.4**, **3.3** pictures a second. The games themselves (section 1.5e): **0.2 to 1.5 pictures a second**, 6 to
+27 times slower than on a PlayStation, Light 70 times. That was Hatari `a305097b`.
+
+**All seventeen games of the three demo discs (2026-12-28), section 1.5f.** The same with Hatari `bb1c5b80`, no physical timing. As shows in real time **2.4** (Tombi) **to 7.8** (Derby) pictures a second; the games themselves **0.13** (Crash) **to 1.39**
+(Loaded), 6 to 64 times slower than on a PlayStation.
 
 **Release (2026-12-23), section 1.5.** The PS1 demo at 256x240, 330 steps on
 Hatari `862b3eb6…`: **93.9 ms / 10.65 FPS** with music, **93.2 ms / 10.73 FPS**

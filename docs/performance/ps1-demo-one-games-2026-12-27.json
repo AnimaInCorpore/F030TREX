@@ -1,0 +1,258 @@
+{
+ "date": "2026-12-27",
+ "programs": "python tools/ps1port/demos.py; the figures from the same with -DTEST and prepared buttons",
+ "machine": "Hatari a305097b, cycle-exact, --mmu true, stock Falcon030 16 MHz, 14 MiB, RGB, TOS 4.02, Videl contention; no physical Falcon",
+ "method": "the last 20 pictures of a run with buttons, with sound; game_ms_per_picture: how far one picture moves the game, from psx.exe with slow=33; pixels_far_off: port_host.exe beside psx.exe, every picture of 1,500 to 3,600",
+ "with_key_M": {
+  "derby": {
+   "sound_ms_per_picture": 1540,
+   "silent_ms_per_picture": 1121
+  }
+ },
+ "games": {
+  "loaded": {
+   "run_seconds": 130.0,
+   "pictures": 157,
+   "ms_per_picture": 667,
+   "pictures_per_second": 1.5,
+   "range_ms": [
+    595,
+    765
+   ],
+   "game_ms_per_picture": 120,
+   "slower_than_playstation": 5.6,
+   "mixing_percent_of_time": 4.9,
+   "pixels_far_off_percent_mean_worst": [
+    1.83,
+    18.32
+   ]
+  },
+  "tr2": {
+   "run_seconds": 120.0,
+   "pictures": 3011,
+   "ms_per_picture": 1124,
+   "pictures_per_second": 0.89,
+   "range_ms": [
+    905,
+    1640
+   ],
+   "game_ms_per_picture": 200,
+   "slower_than_playstation": 5.6,
+   "mixing_percent_of_time": 1.5,
+   "pixels_far_off_percent_mean_worst": [
+    2.32,
+    11.6
+   ]
+  },
+  "tr1": {
+   "run_seconds": 150.0,
+   "pictures": 183,
+   "ms_per_picture": 1205,
+   "pictures_per_second": 0.83,
+   "range_ms": [
+    1175,
+    1280
+   ],
+   "game_ms_per_picture": 200,
+   "slower_than_playstation": 6.0,
+   "mixing_percent_of_time": 4.9,
+   "pixels_far_off_percent_mean_worst": [
+    1.19,
+    5.24
+   ]
+  },
+  "tr3": {
+   "run_seconds": 120.0,
+   "pictures": 381,
+   "ms_per_picture": 1981,
+   "pictures_per_second": 0.5,
+   "range_ms": [
+    1705,
+    2360
+   ],
+   "game_ms_per_picture": 200,
+   "slower_than_playstation": 9.9,
+   "mixing_percent_of_time": 0.6,
+   "pixels_far_off_percent_mean_worst": [
+    0.4,
+    4.5
+   ]
+  },
+  "wipeout": {
+   "run_seconds": 260.0,
+   "pictures": 76,
+   "ms_per_picture": 1419,
+   "pictures_per_second": 0.7,
+   "range_ms": [
+    1315,
+    1760
+   ],
+   "game_ms_per_picture": 40.2,
+   "slower_than_playstation": 35.3,
+   "mixing_percent_of_time": 9.4,
+   "pixels_far_off_percent_mean_worst": [
+    1.6,
+    5.45
+   ]
+  },
+  "derby": {
+   "run_seconds": 220.0,
+   "pictures": 103,
+   "ms_per_picture": 1552,
+   "pictures_per_second": 0.64,
+   "range_ms": [
+    1510,
+    1645
+   ],
+   "game_ms_per_picture": 40.2,
+   "slower_than_playstation": 38.6,
+   "mixing_percent_of_time": 7.2,
+   "pixels_far_off_percent_mean_worst": [
+    2.15,
+    6.71
+   ]
+  },
+  "toshinden": {
+   "run_seconds": 270.0,
+   "pictures": 604,
+   "ms_per_picture": 2661,
+   "pictures_per_second": 0.38,
+   "range_ms": [
+    2440,
+    3040
+   ],
+   "game_ms_per_picture": 40,
+   "slower_than_playstation": 66.5,
+   "mixing_percent_of_time": 4.9,
+   "pixels_far_off_percent_mean_worst": [
+    1.11,
+    4.35
+   ]
+  },
+  "light": {
+   "run_seconds": 90.0,
+   "pictures": 27,
+   "ms_per_picture": 3414,
+   "pictures_per_second": 0.29,
+   "range_ms": [
+    2450,
+    4110
+   ],
+   "game_ms_per_picture": 25,
+   "slower_than_playstation": 136.6,
+   "mixing_percent_of_time": 10.3,
+   "pixels_far_off_percent_mean_worst": [
+    0.75,
+    2.82
+   ]
+  },
+  "nba": {
+   "run_seconds": 110.0,
+   "pictures": 32,
+   "ms_per_picture": 3337,
+   "pictures_per_second": 0.3,
+   "range_ms": [
+    3135,
+    3440
+   ],
+   "game_ms_per_picture": 40.2,
+   "slower_than_playstation": 83.0,
+   "mixing_percent_of_time": 8.6,
+   "pixels_far_off_percent_mean_worst": [
+    3.26,
+    7.68
+   ]
+  }
+ },
+ "note": "games: every step drawn, the build before steps_without_a_picture; that has the five programs that move one step a picture as they are delivered now",
+ "steps_without_a_picture": {
+  "method": "the same steps of the game with every step drawn (STEPS=1) and with STEPS as delivered; ms_per_step_not_drawn from runs with STEPS=24 less the drawn ones",
+  "games": {
+   "wipeout": {
+    "steps_per_picture": 3,
+    "steps_from": 71,
+    "steps_to": 170,
+    "every_step_drawn": {
+     "ms_per_step": 1507,
+     "steps_per_second": 0.66
+    },
+    "delivered": {
+     "ms_per_picture": 1824,
+     "steps_per_second": 1.64,
+     "pictures_per_second": 0.55
+    },
+    "ms_per_step_not_drawn": 168,
+    "slower_than_playstation": 15
+   },
+   "derby": {
+    "steps_per_picture": 3,
+    "steps_from": 62,
+    "steps_to": 158,
+    "every_step_drawn": {
+     "ms_per_step": 2237,
+     "steps_per_second": 0.45
+    },
+    "delivered": {
+     "ms_per_picture": 3203,
+     "steps_per_second": 0.94,
+     "pictures_per_second": 0.31
+    },
+    "ms_per_step_not_drawn": 239,
+    "slower_than_playstation": 27
+   },
+   "nba": {
+    "steps_per_picture": 6,
+    "steps_from": 21,
+    "steps_to": 111,
+    "every_step_drawn": {
+     "ms_per_step": 2572,
+     "steps_per_second": 0.39
+    },
+    "delivered": {
+     "ms_per_picture": 3952,
+     "steps_per_second": 1.52,
+     "pictures_per_second": 0.25
+    },
+    "ms_per_step_not_drawn": 140,
+    "slower_than_playstation": 16
+   },
+   "light": {
+    "steps_per_picture": 3,
+    "steps_from": 11,
+    "steps_to": 62,
+    "every_step_drawn": {
+     "ms_per_step": 3789,
+     "steps_per_second": 0.26
+    },
+    "delivered": {
+     "ms_per_picture": 5222,
+     "steps_per_second": 0.57,
+     "pictures_per_second": 0.19
+    },
+    "ms_per_step_not_drawn": 258,
+    "slower_than_playstation": 70
+   },
+   "toshinden": {
+    "steps_per_picture": 4,
+    "steps_from": 602,
+    "steps_to": 658,
+    "every_step_drawn": {
+     "ms_per_step": 2569,
+     "steps_per_second": 0.39
+    },
+    "delivered": {
+     "ms_per_picture": 3434,
+     "steps_per_second": 1.16,
+     "pictures_per_second": 0.29
+    },
+    "ms_per_step_not_drawn": 186,
+    "slower_than_playstation": 21
+   }
+  }
+ },
+ "tomb_raider_without_drawing_ms_per_picture": 590,
+ "polygons_both_ways": {
+  "checked": 248241,
+  "wrong": 0
+ }
+}

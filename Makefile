@@ -1043,6 +1043,9 @@ trex_ps1_hires_bench: create_dirs $(VASM) $(VLINK) $(PS1_HI_DEPS) ./TREX/m68030/
 # PS1_DISC=image of Demo One (1995) with 2352-byte sectors.
 # ridge is Ridge Racer's self-running drive (section 1.5c, 256x240, 14 MB): RIDGE_RUN=directory of a run of
 # the original that docs/ridge-racer.md tells how to record.
+# derby, light, loaded, nba, toshinden and wipeout are the other demos of the T-Rex's disc as shows (section 1.5d, 256x240), tr1, tr2 and tr3
+# the three Tomb Raiders of another disc, crash, groove, gt, kula, medievil, spyro, tekken and tombi the other demos of Demo One, Version 7:
+# SHOW_RUNS=directory with a run of each, which docs/demo-one.md tells how to record.
 # The number after a film's directory is its pictures a second; for keep and church only the rate
 # they are tried at, then each picture gets the time it takes.
 #   make DOSBOX=... FILM=chase film        FILM.TOS
@@ -1076,10 +1079,15 @@ FILM_ROOM_manta=0x7aa 0x4000
 FILM_ROOM_ridge=0x82a
 FILM_TABLES_ridge=./tools/make_ridge_demo.py $(RIDGE_RUN) $(FILM_DIR)
 FILM_MEMORY_ridge=14
+SHOW_RUNS=./blender/films/demoone/run
+SHOWS=derby light loaded nba toshinden wipeout tr1 tr2 tr3 crash groove gt kula medievil spyro tekken tombi
+$(foreach show,$(SHOWS),$(eval FILM_TABLES_$(show)=./tools/make_show_demo.py $(show) $(SHOW_RUNS)/$(show) $(FILM_DIR)))
+$(foreach show,$(SHOWS),$(eval FILM_ROOM_$(show)=0x82a))
+$(foreach show,$(SHOWS),$(eval FILM_MEMORY_$(show)=14))
 FILM_VASM=$(VASM) ./TREX/ps1/ps1_demo.s -quiet -Felf -m68030 -I. -I$(FILM_DIR) -ITREX/ps1 -DSCENE $(FILM_FLAGS)
 .PHONY: film_data
 film_data: create_dirs $(VASM) $(VLINK) ./TREX/m68030/build/ssi_dma4.o
-	@test -n "$(FILM_TABLES_$(FILM))" || { echo "FILM is frost, keep, keep_lit, church, church_hires, hoth, hoth_hires, chase, chase_hires, destroyer, manta or ridge"; exit 1; }
+	@test -n "$(FILM_TABLES_$(FILM))" || { echo "FILM is frost, keep, keep_lit, church, church_hires, hoth, hoth_hires, chase, chase_hires, destroyer, manta, ridge, derby, light, loaded, nba, toshinden, wipeout, tr1, tr2, tr3, crash, groove, gt, kula, medievil, spyro, tekken or tombi"; exit 1; }
 	mkdir -p $(FILM_DIR)
 	python3 $(FILM_TABLES_$(FILM))
 	$(call assemble_ps1,$(FILM_DIR),$(FILM_DIR)/model.inc)

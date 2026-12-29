@@ -86,6 +86,8 @@ PICTURES	equ	N_FISH			; what the depth sort knows besides triangles
 PICTURES	equ	0
 	ENDIF
 LIST		equ	@DEF(N_SLOT)		; 1: pictures are lists of quads, ridge_dsp.asm
+MIX		equ	@DEF(SHOW)		; 1: some of which mix with what is behind them
+PORT		equ	@DEF(PLACED)		; 1: and whose corners are places on the screen
 MASKW		equ	$11f9-$800		; words of its mask, and one behind it
 HIGH		equ	$4000			; X memory as program memory
 	IF	SCENE
@@ -256,7 +258,7 @@ kofx		dc	160
 kq32		dc	32
 kqmask		dc	$ffffc0
 kbyt		dc	$ffff00
-kfx		dc	1638		; .8 * 4096 / 2
+kfx		dc	1638-819*MIX	; .8 * 4096 / 2; MIX: X in 640ths of the picture
 kfb		dc	3813		; first column with its middle at or right of an edge
 kcy		dc	CENTRE_Y
 	ELSE
@@ -448,6 +450,23 @@ commands
 	jmp	<cmd_target
 	jmp	<cmd_picture
 	jmp	<cmd_readx
+	IF	PORT
+	jmp	>gte_matrix		; 7, two words each
+	jmp	>gte_screen
+	jmp	>gte_rtpt
+	jmp	>gte_rtps
+	jmp	>gte_rest
+	jmp	>gte_fog
+	jmp	>gte_lights		; 19
+	jmp	>gte_colours
+	jmp	>gte_ncs
+	jmp	>gte_nct
+	jmp	>gte_nccs
+	jmp	>gte_ncct
+	jmp	>gte_ncds
+	jmp	>gte_ncds0
+	jmp	>gte_sound		; 35
+	ENDIF
 
 cmd_ping
 	jclr	#m_htde,x:<<m_hsr,*
@@ -929,7 +948,7 @@ sorted
 	ENDIF
 	sub	x0,b	y:<bmin,x1
 	move	b1,y:<rows
-	IF	BIG
+	IF	BIG+PORT
 	move	#>255,x0		; as many as xinv knows
 	cmp	x0,b
 	jgt	<large
@@ -1393,9 +1412,9 @@ newrow
 newtri
 	move	#>C_TRI<<16,b
 	add	x1,b	x:<tri,x0
-	move	#>1024,y1
+	move	#>1024-768*MIX,y1
 	mpy	x0,y1,b	b1,x:(r3)+
-	move	b0,x:(r3)+		; number * 8
+	move	b0,x:(r3)+		; number * 8 (MIX: * 2)
 	move	a1,x:(r3)+
 	move	l:<savx,x
 	rts
@@ -2456,6 +2475,9 @@ grad_uv
 	move	x:<k16,y0
 	mpy	x0,y0,b
 	move	b0,y:<dvdx8
+	IF	PORT
+	RIDGE_SKEW
+	ENDIF
 	IF	LIST
 	RIDGE_KIND
 	ENDIF
@@ -2845,7 +2867,7 @@ wl_go
 	jeq	<wl_hidden
 	move	a1,y0
 	eor	y0,b
-	move	b1,y:(r0)
+hide_1	move	b1,y:(r0)
 	eor	x1,a			; what is not free
 	jne	<wl_part_one
 wl_whole				; all of the row shows
@@ -2899,13 +2921,13 @@ wl_empty
 
 ; More than one word: A = the first one's pixels, B1 = Y:tabe + the bit after
 ; the last one, X0 = Y:tabe + 24, R0 = the first word.  What is free goes to Y:lv.
-WLWORD	macro				; X1 = pixels, Y1 = those that are not free
+WLWORD	macro	place			; X1 = pixels, Y1 = those that are not free
 	move	y:(r0),x0
 	tfr	x1,a
 	and	x0,a	x0,b
 	move	a1,y0
 	eor	y0,b	a1,y:(r6)+
-	move	b1,y:(r0)+
+place	move	b1,y:(r0)+
 	eor	x1,a	x:<runk,b
 	or	y1,a
 	or	y0,b	a1,y1
@@ -2918,7 +2940,7 @@ wl_wide
 	clr	a	b1,n1		; pixels in the words to come
 	move	a1,x:<runk
 	move	a1,y1
-	WLWORD
+	WLWORD	hide_2
 	move	n1,b
 	move	x:<kn24,x0
 	cmp	x0,b	#>1,x0
@@ -2935,7 +2957,7 @@ wl_wide
 	move	#>$ffffff,a
 	do	x1,wl_middle
 	move	y:(r0),x0
-	move	y0,y:(r0)+
+hide_3	move	y0,y:(r0)+
 	or	x0,b	x0,y:(r6)+
 	and	x0,a
 wl_middle
@@ -2951,7 +2973,7 @@ wl_last
 	move	b1,r4
 	nop
 	move	y:(r4),x1
-	WLWORD
+	WLWORD	hide_4
 	move	y:<vs,r6
 	move	x:<runk,b
 	tst	b	y1,a
@@ -4082,6 +4104,10 @@ keep_end
 
 	IF	SCHOOL
 	include	'manta.asm'
+	ENDIF
+
+	IF	PORT
+	include	'gte.asm'
 	ENDIF
 
 	end

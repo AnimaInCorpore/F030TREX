@@ -2309,7 +2309,12 @@ full_texel	dc.b	-1
 name_music	dc.b	"MANTA.SND",0
 	else
 	ifd	LV_RIDGE
-name_music	dc.b	"RIDGE.SND",0
+name_music
+	ifd	LV_SHOW
+	include	"show.i"
+	else
+	dc.b	"RIDGE.SND",0
+	endc
 	else
 	if	MUSIC
 name_music	dc.b	"TREX.SND",0

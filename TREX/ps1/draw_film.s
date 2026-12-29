@@ -18,6 +18,9 @@
 ;   C_COPY | x           so many pixels, V in Q8.8, U: the texels as they are
 ;   C_PAIR | x           so many pixels, V, U as for C_LONG: two pixels for each step.
 ;   C_ODD | x            The same after a first single pixel, which is not counted
+;   C_SPEC | x           so many pixels, V, U: they mix with what is behind them and
+;                        wait until all else is drawn (LV_SHOW, show.s)
+;   C_KIND | 0           comes before its triangle's first one: what to do then
 ;
 ; Spans count their x from the place, and the next one is a row further down.
 ; Triangles come front to back without the pixels that others hide, so their
@@ -71,7 +74,13 @@ C_DARK	equ	C_TRI+32
 	endc
 C_COPY	equ	C_DARK+10
 C_PAIR	equ	C_COPY+2
+	ifd	LV_SHOW
+C_SPEC	equ	C_PAIR+2
+C_KIND	equ	C_SPEC+2
+C_ODD	equ	C_KIND+2
+	else
 C_ODD	equ	C_PAIR+2
+	endc
 STREAM_AHEAD equ (2*(HEIGHT*(SHORT+1)+16)+15)&$fff0	; a triangle over all rows
 NEXT	macro					; read the code of the next span, go there
 	move.w	(a1)+,d0
@@ -151,6 +160,9 @@ draw
 	ifd	DARKS
 	lea	darks,a4
 	endc
+	ifd	LV_SHOW
+	move.l	#mixed_heads,mixed_end
+	endc
 	clr.l	stream_safe			; nothing received yet
 	move.b	prepared,d3
 	or.b	bands_read,d3
@@ -188,7 +200,11 @@ draw
 
 .h_tri	move.w	(a1)+,d3
 	if	DIRECT
+	ifd	LV_SHOW				; number * 2, and only addresses
+	move.l	(a0,d3.l*2),a5
+	else
 	move.l	4(a0,d3.l),a5
+	endc
 	else
 	movem.l	(a0,d3.l),a4/a5
 	endc
@@ -226,6 +242,12 @@ draw
 	dc.w	.copy-*
 .h_pair	dc.w	$6000
 	dc.w	.pair-*
+	ifd	LV_SHOW
+.h_spec	dc.w	$6000
+	dc.w	.spec-*
+.h_kind	dc.w	$6000
+	dc.w	.kind-*
+	endc
 .h_odd	move.w	(a1)+,d6
 	move.l	(a1)+,d0
 	move.b	d0,d1
@@ -263,6 +285,40 @@ draw
 	TEXEL
 .paired	add.l	d5,a3
 	NEXT
+
+	ifd	LV_SHOW
+.spec	ifd	PORT				; whatever comes: there is room for so many
+	cmpa.l	#darks+DARKS*RUN_BYTES,a4
+	bhs.s	.full
+	endc
+	move.l	a2,(a4)+
+	move.w	(a1)+,(a4)+
+	move.l	(a1)+,(a4)+
+	add.l	d5,a3
+	NEXT
+	ifd	PORT
+.full	addq.l	#6,a1
+	add.l	d5,a3
+	NEXT
+	endc
+.kind	move.l	mixed_end,a2
+	ifd	PORT
+	cmpa.l	#mixed_heads+HEADS*HEAD_BYTES,a2
+	bhs.s	.kind_full
+	endc
+	move.l	a5,(a2)+
+	move.l	d2,(a2)+
+	move.w	d7,(a2)+
+	move.w	(a1)+,(a2)+
+	move.l	a4,(a2)+
+	move.l	a2,mixed_end
+	NEXT
+	ifd	PORT
+.kind_full
+	addq.l	#2,a1
+	NEXT
+	endc
+	endc
 
 .copy	move.w	(a1)+,d6
 	move.w	(a1)+,d3
@@ -305,6 +361,10 @@ draw
 	CODE_AT	.h_copy,C_COPY
 	CODE_AT	.h_pair,C_PAIR
 	CODE_AT	.h_odd,C_ODD
+	ifd	LV_SHOW
+	CODE_AT	.h_spec,C_SPEC
+	CODE_AT	.h_kind,C_KIND
+	endc
 	endc
 
 
