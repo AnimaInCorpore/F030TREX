@@ -817,5 +817,207 @@
     }
    }
   }
+ },
+ "trex_640_display_window": {
+  "what": "First version on a copy, where the DSP sends the outline itself. T-Rex 640 with two tracks; the display shows only the rows, or rows and columns, that the model's vertices reach. Every page equals the release's.",
+  "show_329_pictures": {
+   "release": {
+    "ms": 171.09,
+    "max_ms": 314,
+    "stages_ms": {
+     "motion": 0.5,
+     "upload": 10.5,
+     "clear": 0.1,
+     "music_or_wait": 12.8,
+     "draw": 147.0,
+     "rest": 0.1
+    }
+   },
+   "rows": {
+    "ms": 163.06,
+    "max_ms": 308,
+    "stages_ms": {
+     "motion": 0.5,
+     "upload": 10.4,
+     "clear": 0.1,
+     "music_or_wait": 11.2,
+     "draw": 140.7,
+     "rest": 0.2
+    }
+   },
+   "rows and columns": {
+    "ms": 151.23,
+    "max_ms": 294,
+    "stages_ms": {
+     "motion": 0.5,
+     "upload": 10.0,
+     "clear": 0.0,
+     "music_or_wait": 9.0,
+     "draw": 131.5,
+     "rest": 0.2
+    }
+   },
+   "release, no Videl load": {
+    "ms": 138.83,
+    "max_ms": 222,
+    "stages_ms": {
+     "motion": 0.4,
+     "upload": 9.5,
+     "clear": 0.1,
+     "music_or_wait": 6.8,
+     "draw": 122.0,
+     "rest": 0.1
+    }
+   },
+   "rows and columns, no Videl load": {
+    "ms": 139.01,
+    "max_ms": 222,
+    "stages_ms": {
+     "motion": 0.4,
+     "upload": 9.6,
+     "clear": 0.1,
+     "music_or_wait": 6.8,
+     "draw": 122.0,
+     "rest": 0.1
+    }
+   }
+  },
+  "tour_519_pictures": {
+   "release": {
+    "ms": 154.78,
+    "max_ms": 316,
+    "stages_ms": {
+     "motion": 0.6,
+     "upload": 10.5,
+     "clear": 0.1,
+     "music_or_wait": 11.5,
+     "draw": 132.0,
+     "rest": 0.1
+    }
+   },
+   "rows": {
+    "ms": 147.14,
+    "max_ms": 306,
+    "stages_ms": {
+     "motion": 0.6,
+     "upload": 10.3,
+     "clear": 0.1,
+     "music_or_wait": 10.2,
+     "draw": 125.8,
+     "rest": 0.2
+    }
+   },
+   "rows and columns": {
+    "ms": 135.03,
+    "max_ms": 295,
+    "stages_ms": {
+     "motion": 0.6,
+     "upload": 9.8,
+     "clear": 0.1,
+     "music_or_wait": 7.9,
+     "draw": 116.5,
+     "rest": 0.2
+    }
+   }
+  },
+  "pictures_slower_than_the_release": {
+   "show": {
+    "rows": 39,
+    "rows and columns": 8,
+    "worst_ms": [
+     2.5,
+     0.8
+    ]
+   },
+   "tour": {
+    "rows": 53,
+    "rows and columns": 8,
+    "worst_ms": [
+     3.2,
+     1.4
+    ]
+   }
+  },
+  "real_time_tour_first_117_s_fps": {
+   "release": 4.92,
+   "rows and columns": 5.64
+  },
+  "display_grabs": {
+   "show": "30 of 30 identical, window 40 % of the page on average (6 to 80)",
+   "tour": "30 of 30 identical, window 37 % (6 to 67)"
+  },
+  "page_changes": {
+   "count": 696,
+   "least_half_lines_before_the_first_row": 81
+  },
+  "video_registers_after_exit": "as before, two runs in a row",
+  "not_tested": "a physical Falcon030 and its monitors",
+  "test_program": {
+   "what": "TREXHIW.TOS, make trex_hires_window: -DWINDOWED, window640.s; the 68030 reads the outline with READX, the DSP program is the release's",
+   "show_329_pictures": {
+    "rows and columns": {
+     "ms": 151.39,
+     "max_ms": 292,
+     "stages_ms": {
+      "motion": 0.8,
+      "upload": 9.8,
+      "clear": 0.1,
+      "music_or_wait": 9.1,
+      "draw": 131.5,
+      "rest": 0.2
+     }
+    },
+    "rows": {
+     "ms": 163.16,
+     "max_ms": 309,
+     "stages_ms": {
+      "motion": 0.7,
+      "upload": 10.2,
+      "clear": 0.0,
+      "music_or_wait": 11.3,
+      "draw": 140.6,
+      "rest": 0.2
+     }
+    },
+    "whole page": {
+     "ms": 171.42,
+     "max_ms": 317,
+     "stages_ms": {
+      "motion": 0.7,
+      "upload": 10.5,
+      "clear": 0.1,
+      "music_or_wait": 12.8,
+      "draw": 147.1,
+      "rest": 0.2
+     }
+    }
+   },
+   "tour_519_pictures": {
+    "rows and columns": {
+     "ms": 135.24,
+     "max_ms": 292,
+     "stages_ms": {
+      "motion": 0.8,
+      "upload": 9.7,
+      "clear": 0.1,
+      "music_or_wait": 7.9,
+      "draw": 116.5,
+      "rest": 0.2
+     }
+    }
+   },
+   "real_time_tour_first_117_s_fps": 5.63,
+   "displayed_picture_equals_the_whole_page": {
+    "rows and columns, show": "330 of 330, window 39.0 % of the page",
+    "rows, show": "330 of 330, window 72.7 %",
+    "rows and columns, tour": "520 of 520, window 38.4 %"
+   },
+   "page_changes": {
+    "count": 693,
+    "least_half_lines_before_the_first_row": 80
+   },
+   "key_V_and_exit": "all three displays; video registers as before after Esc",
+   "release_programs": "15 of 15 byte for byte as before"
+  }
  }
 }

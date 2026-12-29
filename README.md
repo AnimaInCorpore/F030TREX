@@ -77,6 +77,11 @@ resident) and `TREXTOUR.TOS`, where the show goes on as a camera tour around the
 animal, two minutes in all. `TREX.SND` belongs beside them, too.
 [How it differs](OPTIMIZATION.md#15a-the-ps1-demo-with-all-its-640-columns-2026-12-24).
 
+`make trex_hires_window` builds `TREXHIW.TOS`, a test program for a real Falcon: the
+display shows only what the model reaches, which gives 5.63 instead of 4.92 pictures a second in
+Hatari's real-time tour. V switches between rows and columns, rows only and the whole page.
+Not tried on a Falcon yet ([section 1.7](OPTIMIZATION.md#17-which-processor-sets-the-pace-and-what-an-optimization-can-bring-2026-12-29)).
+
 **Films on the same renderer.** `make DOSBOX=/path/to/dosbox FILM=chase film` builds a
 TIE fighter hunting an X-wing through an asteroid field. It is computed while it
 runs, endless and never the same twice, sometimes from the pilots' seats (256 columns, about

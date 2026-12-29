@@ -1024,8 +1024,17 @@ PS1_HI_DEPS=$(PS1_DEPS) ./TREX/ps1/ps1_dsp640.bin
 ./TREX/m68030/TREXTOUR.TOS: ./TREX/m68030/build/ps1_tour.o ./TREX/m68030/build/ssi_dma4.o
 	$(VLINK) $^ -tos-fastload -b ataritos -s -e start -o $@
 trex_release_hires: create_dirs $(VASM) $(VLINK) ./TREX/m68030/TREXHI.TOS ./TREX/m68030/TREXTOUR.TOS ./TREX/m68030/TREX.SND
+# For tests on a Falcon: TREXHI.TOS with a display window that follows the model
+# (window640.s, OPTIMIZATION.md section 1.7); V switches it.  Measured with
+# trex_ps1_hires_bench and PS1_WINDOW=0 (rows and columns), 1 (rows) or 2 (all).
+.PHONY: trex_hires_window
+trex_hires_window: create_dirs $(VASM) $(VLINK) ./TREX/m68030/TREXHIW.TOS ./TREX/m68030/TREX.SND
+./TREX/m68030/build/ps1_window.o: $(PS1_HI_DEPS)
+	$(PS1_VASM) -DHIRES -DWINDOWED -o $@ -L ./TREX/m68030/build/ps1_window.lst
+./TREX/m68030/TREXHIW.TOS: ./TREX/m68030/build/ps1_window.o ./TREX/m68030/build/ssi_dma4.o
+	$(VLINK) $^ -tos-fastload -b ataritos -s -e start -o $@
 trex_ps1_hires_bench: create_dirs $(VASM) $(VLINK) $(PS1_HI_DEPS) ./TREX/m68030/build/ssi_dma4.o
-	$(PS1_VASM) -DHIRES -DPS1_BENCH=$(PS1_BENCH) $(if $(PS1_DUMP),-DPS1_DUMP) -o ./TREX/m68030/build/ps1_hires_bench.o -L ./TREX/m68030/build/ps1_hires_bench.lst
+	$(PS1_VASM) -DHIRES $(if $(PS1_WINDOW),-DWINDOWED -DWINDOW_MODE=$(PS1_WINDOW)) -DPS1_BENCH=$(PS1_BENCH) $(if $(PS1_DUMP),-DPS1_DUMP) -o ./TREX/m68030/build/ps1_hires_bench.o -L ./TREX/m68030/build/ps1_hires_bench.lst
 	$(VLINK) ./TREX/m68030/build/ps1_hires_bench.o ./TREX/m68030/build/ssi_dma4.o -tos-fastload -b ataritos -s -e start -o ./TREX/m68030/trex_ps1_hires_bench.tos
 
 # Films on the same renderer, OPTIMIZATION.md section 1.6: FILM=hoth (two

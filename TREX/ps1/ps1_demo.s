@@ -9,6 +9,8 @@
 ; Both work at the same time, the DSP one picture ahead.
 ;
 ; Build switches:  HIRES         the original's 640x240 instead (RGB or TV only)
+;                  WINDOWED      with HIRES: show only what the model reaches, for
+;                                tests (window640.s); WINDOW_MODE=n at the start
 ;                  PS1_BENCH=n   show every step, stop after n, write a report
 ;                  PS1_DUMP      with PS1_BENCH: also write every picture
 ;                  PS1_SERIAL, PS1_STREAM=n, PS1_DSP (with PS1_SERIAL)  see draw
@@ -1274,6 +1276,9 @@ read_bands
 	ifd	HIRES
 	READABLE				; one word: the picture is complete
 	tst.l	HOST_DATA(a5)
+	ifd	WINDOWED
+	bsr	window_read
+	endc
 	else
 	move.l	bands_of+PAGES*4,a0
 	moveq	#BANDS*2-1,d1
@@ -1299,8 +1304,13 @@ show_page
 	dbra	d7,.paint
 	endc
 	endc
+	ifd	WINDOWED
+	bsr	window
+	bsr	window_set
+	else
 	move.l	draw_base,d0
 	bsr	video_base
+	endc
 	move.l	$466.w,last_blank
 	rts
 	else
@@ -1359,14 +1369,22 @@ show_page
 	move.w	#DELAY_PICTURES-1,delay_count
 .now	add.l	d1,d0
 	move.l	d0,flip_time
+	ifd	WINDOWED
+	bsr	window
+	else
 	move.l	draw_base,flip_base
+	endc
 	ifd	PS1_TRACE
 	move.l	trace_ptr,trace_flip
 	endc
 	st	flip_waits
 	tst.l	flip_slot
-	beq.s	flip_now
+	beq	flip_now
 	rts
+	endc
+
+	ifd	WINDOWED
+	include	"window640.s"
 	endc
 
 ; Called by TOS in every vertical blank
@@ -1378,8 +1396,12 @@ flip
 	cmp.l	flip_time,d0
 	bmi.s	flip_not
 flip_now
+	ifd	WINDOWED
+	bsr	window_set
+	else
 	move.l	flip_base,d0
 	bsr	video_base
+	endc
 	move.l	$466.w,last_blank
 	ifd	PS1_TRACE
 	move.l	trace_flip,a0
@@ -2047,7 +2069,17 @@ key_event				; d0.b = scan code, bit 7 = released
 	cmpi.b	#$32,d0				; M: music
 	bne.s	.not_m
 	st	music_key
-.not_m	cmpi.b	#$39,d0				; space: every step or real time
+.not_m
+	ifd	WINDOWED
+	cmpi.b	#$2f,d0				; V: what the display shows
+	bne.s	.not_v
+	addq.b	#1,window_mode
+	cmpi.b	#WINDOW_MODES,window_mode
+	blo.s	.not_v
+	sf	window_mode
+.not_v
+	endc
+	cmpi.b	#$39,d0				; space: every step or real time
 	bne.s	.held
 	not.b	every_step
 .held	movem.l	(sp)+,d0/a0

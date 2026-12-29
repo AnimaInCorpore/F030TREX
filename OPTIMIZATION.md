@@ -429,6 +429,7 @@ sources: `HIRES` in `ps1_dsp.asm` means `SCREEN_W` 640 without `SCENE`
 ([`model640.inc`](TREX/ps1/model640.inc)), `-DHIRES` selects it in `ps1_demo.s`.
 
 The drawing loop is in a file of its own, [`draw640.s`](TREX/ps1/draw640.s).
+`TREXHIW.TOS` (`make trex_hires_window`) is a test program with a display window that follows the model, 1.7.
 
 **Speed.** Hatari `bb1c5b80`, cycle-exact, 16 MHz, Videl contention, RGB, TOS 4.02;
 steps 0 to 329, each shown ([raw figures](docs/performance/ps1-demo-hatari-bb1c5b80-2026-12-28.json)).
@@ -1638,6 +1639,29 @@ known beforehand: textures of a single colour have 1.3 % of Ridge's pixels.
 
 - **T-Rex 640: the display itself.** With four tracks and without the Videl's load a picture takes 135.4 instead of 187.1 ms, with half of the rows or half of the columns shown 153.7 and 153.4. All around the model is
   black, as the border is, so a display window that follows the model shows the same and fetches less.
+- **T-Rex 640: a display window that follows the model** (2026-12-29, two tracks, Hatari only). **A test program, not in the releases**, as it has to be tried on a real Falcon and its monitors first:
+  `make trex_hires_window` builds `TREXHIW.TOS` (`-DHIRES -DWINDOWED`, [`window640.s`](TREX/ps1/window640.s)). It is `TREXHI.TOS` otherwise; V switches between rows and columns, rows only and the whole page as in the release.
+
+  | | show, ms/picture (329) | longest | tour, ms/picture (519) | tour in real time |
+  |---|---:|---:|---:|---:|
+  | Release | 171.09 | 314 | 154.78 | 4.92 FPS |
+  | Test program, whole page | 171.42 | 317 | not run | not run |
+  | Test program, rows only | 163.16 | 309 | 147.14 (first version) | not run |
+  | Test program, rows and columns | **151.39** | 292 | **135.24** | **5.63 FPS** |
+
+  (real time: the first 117 s.) Without any Videl load the show takes 138.8, so the window gets 20 of the 32 ms the display costs. The same on a Falcon: `make trex_ps1_hires_bench PS1_WINDOW=0` (rows and columns), 1 (rows), 2 (whole
+  page) or without it (release) writes `PS1STAT.RES`.
+  - *How:* the DSP keeps the outline of a picture's vertices anyway (first and last column and row, << 12) with the bands of the last three pictures, X:`xbefore`. After its answer to PICTURE the 68030 fetches those four words with READX, so
+    the DSP program is the release's; **`DSP_OUTLINE` and `DSP_KEPT` in `window640.s` have to follow `xbefore` and `KEPT`.** A first version on a copy had the DSP send them itself and was as fast. The 68030 rounds the columns to eights
+    and writes, with the page's address, `$ff820e`/`$ff8210` (words skipped and shown), HDB/HDE and VDB/VDE. One unit of HDB/HDE is one column here and one row is two of VDB/VDE. HHT, HSS, VFT, VSS and the blanking stay.
+  - *Limits:* HDB must stay in the first half of the line and HDE in the second, and `$ff820e` has nine bits: so the left edge is at most column 392, the right one at least 352, the least window 136 x 8.
+  - *Checks:* all 330 pages of the show and 520 of the tour equal the release's, and what the registers show of them, set at its place on a black screen, equals the whole page in every one (rows and columns; rows only: the show's 330). The
+    window is 39 % (show) and 38 % (tour) of the page, 73 % with the rows only. The first version's emulated display, grabbed for 30 pictures each of show and tour (`bVidelHdbPixels`, a pad of 600), had the same picture at the same place as the
+    release's. In 693 page changes of a real-time run the registers were complete at least 80 half lines before the first row shown. V goes through all three in `TREXHIW.TOS` itself, and after Esc all video registers are as before.
+    All 15 release programs of this renderer are byte for byte as before.
+  - *Not covered by the emulator:* whether a Falcon takes base, line width, HDB/HDE and VDB/VDE for the same frame when they are written in the blank, and whether a monitor keeps still: the sync does not change, only where the
+    black ends. Rows only is the smaller step (Double Dragon moves VDB/VDE per picture, seen in Hatari only as well). **To look for on the Falcon:** a jump or a flash when the window changes, a shift between V's three displays, stripes at the
+    right edge (window and `$ff8210` not equally wide).
 - **T-Rex 640: silent tracks (adopted).** The DAC gets only the first of four playback tracks. Three take 178.7 ms, two **171.2**, one 216.0, as the DSP's link gets too slow. All 330 pictures are the same with two, and the
   first track in the ring equals the samples worked out from `TREX.SND`. With two tracks and half of the rows 148.0. Analogue output is untested.
 - **T-Rex 256** is limited by the DSP: three tracks 98.0 instead of 97.6, two 111.3, so it keeps four. 42 % of the 1,980 corners lit a picture repeat, but the whole light loop takes 5.3 ms, so at most 2.2 ms, with 15 program
