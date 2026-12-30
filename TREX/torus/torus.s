@@ -1,0 +1,953 @@
+; -----------------------------------------------------------------------------
+; Torus demo: the DSP turns textures of 16 colours into 68030 code
+;
+; The DSP has the torus and its textures, 4 bits a texel.  For each picture the
+; 68030 sends it a matrix; the instructions that draw the picture come back over
+; the SSI and the sound DMA's record channel (torus_dsp.asm has the format).  The
+; colours are in d0-d7/a0-a5, so a pixel is one move.w Rn,(a6)+ and two equal
+; ones are one move.l.  OPTIMIZATION.md section 3.23 has the results.
+;
+; The DSP works one picture ahead: its code goes to one buffer while the 68030
+; runs the code in the other.  Code only runs when it is complete, when no unit
+; was lost on the way, and after the instruction cache was emptied: the DMA
+; writes past it.
+;
+; Keys: R and F zoom in and out, Space stops and starts, Esc leaves.
+;
+; BENCH=n   n steps of a fixed motion, then TORUS.RES (see results)
+; CHECK=k   with BENCH: every k-th picture goes to SHOTS.BIN
+; -----------------------------------------------------------------------------
+	include	"src/xbios.s"
+	include	"torus_data.i"
+	include	"torus_dsp.i"
+
+	xref	ssi_dma_claim
+	xref	ssi_dma_release
+
+WIDTH		equ	256
+HEIGHT		equ	240
+LINE_BYTES	equ	WIDTH*2
+PAGE_BYTES	equ	LINE_BYTES*HEIGHT
+PAGES		equ	3
+CODE_BYTES	equ	192*1024		; two of them; seen: 60 KB
+ZOOM_MIN	equ	64
+ZOOM_MAX	equ	256
+FLUSH		equ	33			; as in torus_dsp.asm
+
+HOST		equ	$ffffa202		; status; data long at HOST+2
+HOST_DATA	equ	2
+HZ200		equ	$4ba
+BLANKS		equ	$466
+KEY_ESC		equ	$01
+KEY_R		equ	$13
+KEY_F		equ	$21
+KEY_SPACE	equ	$39
+
+SENDABLE macro				; room for one word
+.s\@	btst	#1,(a5)
+	beq.s	.s\@
+	endm
+TICKS	macro				; add the time since \2 to \1
+	ifd	BENCH
+	move.l	HZ200.w,d0
+	sub.l	\2,d0
+	add.l	d0,\1
+	endc
+	endm
+SINCE	macro
+	ifd	BENCH
+	move.l	HZ200.w,\1
+	endc
+	endm
+
+	text
+start
+	bsr	supervisor
+	bsr	check_machine
+	tst.l	d0
+	bne	.refuse
+	; Dsp_ExecBoot from the supervisor may never come back on TOS 4.04
+	; (F030Arcade PORTING.md), so boot the DSP in user mode.
+	bsr	user
+	bsr	dsp_boot
+	move.l	d0,d3
+	bsr	supervisor
+	lea	text_locked,a0
+	tst.l	d3
+	bne	.refuse
+	bsr	dsp_start
+	lea	text_dsp,a0
+	tst.l	d0
+	bne	.unlock
+	lea	code_memory,a0
+	lea	code_memory+2*CODE_BYTES,a1
+	bsr	ssi_dma_claim
+	lea	text_dma,a0
+	tst.l	d0
+	bne	.unlock
+	move.l	#page_memory+255,d0
+	clr.b	d0
+	move.l	d0,page_base
+	bsr	video_open
+	bsr	keys_open
+	movec	cacr,d0
+	move.l	d0,old_cache
+	bclr	#8,d0				; the DMA writes past the data cache
+	movec	d0,cacr
+	bsr	run
+	move.l	old_cache,d0
+	ori.w	#$0808,d0
+	movec	d0,cacr
+	bsr	keys_close
+	bsr	video_close
+	bsr	ssi_dma_release
+	ifd	BENCH
+	bsr	write_results
+	endc
+	Dsp_Unlock
+	moveq	#0,d3
+	lea	text_stopped,a0
+	tst.b	dead
+	bne.s	.refuse
+	bra.s	.leave
+.unlock	move.l	a0,-(sp)
+	Dsp_Unlock
+	move.l	(sp)+,a0
+.refuse	pea	(a0)				; a0 = message
+	move.w	#9,-(sp)
+	trap	#1
+	addq.l	#6,sp
+	ifnd	BENCH
+	move.w	#7,-(sp)
+	trap	#1
+	addq.l	#2,sp
+	endc
+	moveq	#1,d3
+.leave	bsr	user
+	move.w	d3,-(sp)
+	move.w	#76,-(sp)
+	trap	#1
+
+supervisor
+	move.l	(sp)+,a3
+	clr.l	-(sp)
+	move.w	#$20,-(sp)
+	trap	#1
+	addq.l	#6,sp
+	move.l	d0,old_ssp
+	jmp	(a3)
+user
+	move.l	(sp)+,a3
+	move.l	old_ssp,-(sp)
+	move.w	#$20,-(sp)
+	trap	#1
+	addq.l	#6,sp
+	jmp	(a3)
+
+; d0 = 0 on a Falcon with a colour monitor, else a0 = message
+check_machine
+	lea	text_machine,a0
+	move.l	$5a0.w,d0
+	beq.s	.bad
+	move.l	d0,a1
+.cookie	move.l	(a1)+,d0
+	beq.s	.bad
+	move.l	(a1)+,d1
+	cmpi.l	#"_MCH",d0
+	bne.s	.cookie
+	swap	d1
+	cmpi.w	#3,d1
+	bne.s	.bad
+	Montype
+	move.w	d0,monitor
+	lea	text_monitor,a0
+	tst.w	d0				; 0 = ST monochrome
+	beq.s	.bad
+	moveq	#0,d0
+	rts
+.bad	moveq	#1,d0
+	rts
+
+; -----------------------------------------------------------------------------
+; DSP
+; -----------------------------------------------------------------------------
+dsp_boot				; d0 = 0, else another program has it
+	Dsp_Lock
+	tst.w	d0
+	bne.s	.locked
+	move.w	#1,-(sp)
+	move.l	#512,-(sp)
+	pea	dsp_image
+	move.w	#110,-(sp)			; Dsp_ExecBoot
+	trap	#14
+	lea	12(sp),sp
+	moveq	#0,d0
+	rts
+.locked	moveq	#1,d0
+	rts
+
+dsp_start				; fill its memory; d0 = 0 if it answers
+	lea	HOST.w,a5
+	moveq	#0,d0				; PING
+	bsr	dsp_send
+	bsr	dsp_answer
+	cmpi.l	#$505331,d0
+	bne.s	.dead
+	lea	dsp_loads,a4
+.load	move.l	(a4)+,d0			; command, 0 ends
+	beq.s	.loaded
+	bsr	dsp_send
+	move.l	(a4)+,d0			; address
+	bsr	dsp_send
+	move.l	(a4)+,d2			; words
+	move.l	d2,d0
+	bsr	dsp_send
+	move.l	(a4)+,a0
+.word	SENDABLE
+	move.l	(a0)+,HOST_DATA(a5)
+	subq.l	#1,d2
+	bne.s	.word
+	bra.s	.load
+.loaded	moveq	#0,d0
+	rts
+.dead	moveq	#1,d0
+	rts
+
+dsp_send				; d0, a5 = HOST
+	SENDABLE
+	move.l	d0,HOST_DATA(a5)
+	rts
+dsp_answer				; d0, or -1 after two seconds
+	move.l	HZ200.w,d1
+.wait	btst	#0,(a5)
+	bne.s	.there
+	move.l	HZ200.w,d0
+	sub.l	d1,d0
+	cmpi.l	#400,d0
+	blo.s	.wait
+	moveq	#-1,d0
+	rts
+.there	move.l	HOST_DATA(a5),d0
+	andi.l	#$ffffff,d0
+	rts
+
+; -----------------------------------------------------------------------------
+; Main loop
+; -----------------------------------------------------------------------------
+run
+	lea	HOST.w,a5
+	move.w	#ZOOM_MAX,zoom
+	move.l	#$01000100,page_zoom		; what the pages may have to lose
+	move.w	#$100,page_zoom+4
+	move.l	HZ200.w,d0
+	move.l	d0,last_ticks
+	move.l	d0,rate_ticks
+	move.l	d0,start_ticks
+	bsr	order
+.picture
+	SINCE	d7
+	bsr	dsp_answer			; one is complete
+	tst.l	d0
+	bmi	.dead
+	bsr	record_stop
+	bsr	take
+	TICKS	wait_ticks,d7
+	ifd	BENCH
+	cmpi.l	#BENCH,pictures
+	beq	.done
+	endc
+	bsr	order				; the DSP makes the next one
+
+	SINCE	d7
+	move.l	draw_page,a0
+	bsr	clear_page
+	TICKS	clear_ticks,d7
+	SINCE	d7
+	tst.b	draw_bad
+	bne.s	.skip
+	move.l	a5,-(sp)
+	move.l	d7,-(sp)
+	move.l	draw_code,a0
+	movec	cacr,d0
+	ori.w	#$0008,d0			; empty the instruction cache
+	movec	d0,cacr
+	jsr	2(a0)				; the first unit is padding
+	move.l	(sp)+,d7
+	move.l	(sp)+,a5
+.skip	TICKS	code_ticks,d7
+	ifd	BENCH
+	ifd	CHECK
+	bsr	keep_page
+	endc
+	else
+	bsr	show_rate
+	endc
+.blank	move.l	BLANKS.w,d0			; the page before the last one has
+	cmp.l	flip_blank,d0			; to be off the screen
+	beq.s	.blank
+	move.l	d0,flip_blank
+	move.l	draw_page,d0
+	bsr	video_base
+	addq.l	#1,pictures
+	tst.b	leave
+	beq	.picture
+	bsr	dsp_answer
+	bsr	record_stop
+.done	move.l	HZ200.w,d0
+	sub.l	start_ticks,d0
+	move.l	d0,all_ticks
+	rts
+.dead	st	dead
+	bra	record_stop
+
+; Have the DSP make a picture for the next page, into the other buffer.
+order
+	bsr	motion
+	bsr	make_matrix
+	moveq	#0,d0
+	move.w	order_page,d0
+	addq.w	#1,d0
+	cmpi.w	#PAGES,d0
+	blo.s	.page
+	moveq	#0,d0
+.page	move.w	d0,order_page
+	mulu.l	#PAGE_BYTES,d0
+	add.l	page_base,d0
+	move.l	d0,order_base
+	move.l	#code_memory,d1
+	not.b	order_half
+	beq.s	.first
+	add.l	#CODE_BYTES,d1
+.first	move.l	d1,order_code
+	bsr	record_start
+	moveq	#3,d0				; PICTURE
+	bsr	dsp_send
+	lea	dsp_matrix,a0
+	moveq	#12-1,d2
+.word	move.l	(a0)+,d0
+	bsr	dsp_send
+	dbra	d2,.word
+	moveq	#0,d1
+	move.w	zoom,d1
+	move.w	d1,order_zoom
+	move.l	#K_X,d0
+	mulu.l	d1,d0
+	lsr.l	#8,d0
+	bsr	dsp_send
+	move.l	#K_Y,d0
+	mulu.l	d1,d0
+	lsr.l	#8,d0
+	bsr	dsp_send
+	move.l	order_base,d0
+	bsr	dsp_send
+	move.l	#data+TD_PAL,d0
+	bra	dsp_send
+
+; What the DSP has sent becomes what is drawn.  d0 = units it has sent, up to and
+; with the rts.  If one was lost, the rts is not where it has to be, and the code
+; would do anything but draw.  If the DSP's ring had run dry, it would have gone
+; round once more, 2048 units: far more than the FLUSH nops (and one that the
+; transmitter may still take before it is switched off).
+take
+	move.l	order_code,a0
+	move.l	a0,draw_code
+	move.l	order_base,draw_page
+	move.w	order_page,draw_index
+	move.w	order_zoom,draw_zoom
+	moveq	#0,d1
+	move.b	$ffff8909.w,d1
+	swap	d1
+	move.b	$ffff890b.w,d1
+	lsl.w	#8,d1
+	move.b	$ffff890d.w,d1
+	sub.l	a0,d1
+	lsr.l	#1,d1				; units in memory
+	sub.l	d0,d1
+	add.l	d0,units
+	st	draw_bad
+	cmpi.l	#2*FLUSH,d1
+	bhi.s	.bad
+	cmpi.w	#$4e75,-2(a0,d0.l*2)
+	bne.s	.bad
+	cmpi.l	#$4e714e71,(a0,d0.l*2)
+	bne.s	.bad
+	sf	draw_bad
+	rts
+.bad	addq.l	#1,errors
+	move.l	pictures,bad_picture
+	move.l	d0,bad_units
+	move.l	d1,bad_flush
+	rts
+
+; -----------------------------------------------------------------------------
+; Motion
+; -----------------------------------------------------------------------------
+motion
+	ifd	BENCH
+	move.l	step,d0
+	addq.l	#1,step
+	move.l	d0,d1
+	move.l	d0,d2
+	mulu.l	#STEP_0,d0
+	mulu.l	#STEP_1,d1
+	mulu.l	#STEP_2,d2
+	else
+	move.l	HZ200.w,d3
+	move.l	d3,d4
+	sub.l	last_ticks,d3
+	move.l	d4,last_ticks
+	move.w	zoom,d0
+	tst.b	keys+KEY_R
+	beq.s	.not_r
+	add.w	d3,d0
+.not_r	tst.b	keys+KEY_F
+	beq.s	.not_f
+	sub.w	d3,d0
+.not_f	cmpi.w	#ZOOM_MIN,d0
+	bge.s	.not_low
+	moveq	#ZOOM_MIN,d0
+.not_low
+	cmpi.w	#ZOOM_MAX,d0
+	ble.s	.not_high
+	move.w	#ZOOM_MAX,d0
+.not_high
+	move.w	d0,zoom
+	tst.b	stopped
+	bne.s	.stopped
+	add.l	d3,moved
+.stopped
+	move.l	moved,d0			; 1/1024 turns from 1/200 s
+	move.l	d0,d1
+	move.l	d0,d2
+	mulu.l	#STEP_0*16,d0
+	mulu.l	#STEP_1*16,d1
+	mulu.l	#STEP_2*16,d2
+	lsr.l	#8,d0
+	lsr.l	#8,d1
+	lsr.l	#8,d2
+	endc
+	lea	angles,a0
+	move.w	d0,(a0)+
+	move.w	d1,(a0)+
+	move.w	d2,(a0)
+	rts
+
+; d0 = angle -> d0 = sine, d1 = cosine, 1 = 16384
+sine
+	andi.w	#1023,d0
+	lea	data+TD_SIN,a0
+	move.w	512(a0,d0.w*2),d1
+	move.w	(a0,d0.w*2),d0
+	rts
+
+; Turned about z, then x, then z again.  The DSP gets its rows as fractions, z
+; first, and the light as the model sees it.
+make_matrix
+	movem.l	a5,-(sp)
+	lea	mat_a,a1
+	move.w	angles,d0
+	bsr	turn_z
+	lea	mat_b,a1
+	move.w	angles+2,d0
+	bsr	sine
+	move.l	#16384<<16,(a1)+		; 1 0
+	clr.l	(a1)+				; 0 0
+	move.w	d1,(a1)+			; cos
+	neg.w	d0
+	move.w	d0,(a1)+			; -sin
+	clr.w	(a1)+
+	neg.w	d0
+	move.w	d0,(a1)+
+	move.w	d1,(a1)+
+	lea	mat_b,a0
+	lea	mat_a,a1
+	lea	mat_c,a2
+	bsr	multiply
+	lea	mat_a,a1
+	move.w	angles+4,d0
+	bsr	turn_z
+	lea	mat_a,a0
+	lea	mat_c,a1
+	lea	matrix,a2
+	bsr	multiply
+
+	lea	dsp_matrix,a1
+	lea	matrix+12,a0
+	bsr.s	.row
+	lea	matrix,a0
+	bsr.s	.row
+	bsr.s	.row
+	lea	matrix,a0
+	moveq	#3-1,d7
+.light	move.w	(a0),d0
+	muls.w	#LIGHT_X,d0
+	move.w	6(a0),d1
+	muls.w	#LIGHT_Y,d1
+	add.l	d1,d0
+	move.w	12(a0),d1
+	muls.w	#LIGHT_Z,d1
+	add.l	d1,d0
+	moveq	#14,d1
+	asr.l	d1,d0
+	addq.l	#2,a0
+	bsr.s	.fraction
+	dbra	d7,.light
+	movem.l	(sp)+,a5
+	rts
+.row	moveq	#3-1,d7
+.next	move.w	(a0)+,d0
+	ext.l	d0
+	bsr.s	.fraction
+	dbra	d7,.next
+	rts
+.fraction
+	moveq	#9,d1
+	lsl.l	d1,d0
+	cmpi.l	#$7fffff,d0
+	ble.s	.fits
+	move.l	#$7fffff,d0
+.fits	move.l	d0,(a1)+
+	rts
+
+turn_z					; a1 = matrix, d0 = angle
+	bsr	sine
+	move.w	d1,(a1)+
+	neg.w	d0
+	move.w	d0,(a1)+
+	clr.w	(a1)+
+	neg.w	d0
+	move.w	d0,(a1)+
+	move.w	d1,(a1)+
+	clr.l	(a1)+
+	clr.w	(a1)+
+	move.w	#16384,(a1)+
+	rts
+
+multiply				; (a2) = (a0) * (a1)
+	moveq	#3-1,d6
+	moveq	#14,d5
+.row	moveq	#3-1,d7
+.column	move.w	(a0),d0
+	muls.w	(a1),d0
+	move.w	2(a0),d1
+	muls.w	6(a1),d1
+	add.l	d1,d0
+	move.w	4(a0),d1
+	muls.w	12(a1),d1
+	add.l	d1,d0
+	asr.l	d5,d0
+	move.w	d0,(a2)+
+	addq.l	#2,a1
+	dbra	d7,.column
+	subq.l	#6,a1
+	addq.l	#6,a0
+	dbra	d6,.row
+	rts
+
+; -----------------------------------------------------------------------------
+; Record DMA.  Only the record half of the sound registers is touched.
+; -----------------------------------------------------------------------------
+record_start				; d1 = buffer
+	move.b	$ffff8901.w,d0
+	andi.b	#$8f,d0
+	ori.b	#$80,d0				; select the record registers
+	move.b	d0,$ffff8901.w
+	move.l	d1,d2
+	add.l	#CODE_BYTES,d2
+	swap	d1
+	move.b	d1,$ffff8903.w
+	swap	d1
+	move.w	d1,-(sp)
+	move.b	(sp)+,$ffff8905.w
+	move.b	d1,$ffff8907.w
+	swap	d2
+	move.b	d2,$ffff890f.w
+	swap	d2
+	move.w	d2,-(sp)
+	move.b	(sp)+,$ffff8911.w
+	move.b	d2,$ffff8913.w
+	ori.b	#$10,d0
+	move.b	d0,$ffff8901.w
+	rts
+
+record_stop				; keeps d0
+	andi.b	#$8f,$ffff8901.w
+	rts
+
+; -----------------------------------------------------------------------------
+; Pages
+; -----------------------------------------------------------------------------
+; Black where the torus of the page's last picture can have been: a box, as
+; large as its zoom.  a0 = page
+clear_page
+	move.l	d7,-(sp)
+	lea	page_zoom,a1
+	move.w	draw_index,d0
+	move.w	(a1,d0.w*2),d1			; the zoom then
+	move.w	draw_zoom,(a1,d0.w*2)
+	move.w	d1,d2
+	mulu.w	#REACH_Y,d1
+	lsr.l	#8,d1
+	addq.w	#1,d1				; rows on each side of the middle
+	mulu.w	#REACH_X,d2
+	lsr.l	#8,d2
+	addi.w	#1+11,d2
+	ext.l	d2
+	divu.w	#12,d2				; blocks of 24 pixels
+	moveq	#HEIGHT/2-1,d0
+	add.w	d1,d0				; the last row; from the bottom up
+	mulu.w	#LINE_BYTES,d0
+	add.l	d0,a0
+	move.w	d2,d0
+	mulu.w	#24,d0
+	lea	LINE_BYTES/2(a0,d0.w),a6	; its right end
+	add.w	d0,d0
+	lea	-LINE_BYTES,a5
+	adda.w	d0,a5				; from a row's left end to the next
+	add.w	d1,d1
+	subq.w	#1,d1
+	move.w	d1,row_count
+	moveq	#8,d0
+	sub.w	d2,d0
+	move.l	.blocks(pc,d0.w*4),a4
+	movem.l	black,d0-d7/a0-a3
+	jmp	(a4)
+	cnop	0,4
+.blocks	dc.l	.b8,.b7,.b6,.b5,.b4,.b3,.b2,.b1
+.b8	movem.l	d0-d7/a0-a3,-(a6)
+.b7	movem.l	d0-d7/a0-a3,-(a6)
+.b6	movem.l	d0-d7/a0-a3,-(a6)
+.b5	movem.l	d0-d7/a0-a3,-(a6)
+.b4	movem.l	d0-d7/a0-a3,-(a6)
+.b3	movem.l	d0-d7/a0-a3,-(a6)
+.b2	movem.l	d0-d7/a0-a3,-(a6)
+.b1	movem.l	d0-d7/a0-a3,-(a6)
+	subq.w	#1,row_count
+	bmi.s	.done
+	adda.l	a5,a6
+	jmp	(a4)
+.done	lea	HOST.w,a5
+	move.l	(sp)+,d7
+	rts
+
+	ifnd	BENCH
+; Pictures a second over the last second, in the corner; behind it the pictures
+; that were not drawn because a unit was lost, if there are any.
+show_rate
+	addq.l	#1,rate_pictures
+	move.l	HZ200.w,d0
+	move.l	d0,d1
+	sub.l	rate_ticks,d0
+	cmpi.l	#200,d0
+	blo.s	.old
+	move.l	d1,rate_ticks
+	move.l	rate_pictures,d1
+	clr.l	rate_pictures
+	mulu.l	#2000,d1			; tenths
+	divu.l	d0,d1
+	move.l	d1,rate
+.old	move.l	draw_page,a1
+	lea	4*LINE_BYTES+8(a1),a1
+	move.l	rate,d0
+	divu.w	#100,d0
+	bsr.s	.digit
+	swap	d0
+	ext.l	d0
+	divu.w	#10,d0
+	bsr.s	.digit
+	move.l	d0,-(sp)
+	moveq	#10,d0				; the point
+	bsr.s	.digit
+	move.l	(sp)+,d0
+	swap	d0
+	bsr.s	.digit
+	move.l	errors,d0
+	beq.s	.none
+	addq.l	#8,a1
+	divu.w	#10,d0
+	swap	d0
+.digit					; d0.w, a1 = where; keeps d0
+	move.w	d0,d1
+	mulu.w	#7,d1
+	lea	data+TD_FONT,a0
+	add.l	d1,a0
+	moveq	#7-1,d1
+.line	move.b	(a0)+,d2
+	moveq	#6-1,d3
+.dot	add.b	d2,d2
+	scs	d4
+	ext.w	d4
+	move.w	d4,(a1)+
+	dbra	d3,.dot
+	lea	LINE_BYTES-12(a1),a1
+	dbra	d1,.line
+	lea	-7*LINE_BYTES+12(a1),a1
+.none	rts
+	endc
+
+; -----------------------------------------------------------------------------
+; Video: 256x240 true colour with wide pixels, as in ps1_demo.s
+; -----------------------------------------------------------------------------
+video_open
+	Physbase
+	move.l	d0,old_physbase
+	move.b	$ffff8260.w,old_shift
+	move.w	$ffff8266.w,old_spshift
+	move.w	$ffff820a.w,old_sync
+	move.l	$ffff820e.w,old_width
+	move.l	$ffff8264.w,old_scroll
+	movem.l	$ffff8282.w,d0-d3
+	movem.l	d0-d3,old_htiming
+	movem.l	$ffff82a2.w,d0-d3
+	movem.l	d0-d3,old_vtiming
+	move.l	$ffff82c0.w,old_control
+	move.l	$ffff9800.w,old_border
+	clr.l	$ffff9800.w			; black border
+	move.l	page_base,d0
+	bsr	video_base
+	cmpi.w	#2,monitor
+	beq.s	.vga
+	; RGB/TV, 50 Hz, 25.175 MHz / 4 per pixel; lines $4f..$22f
+	move.l	#$00c70076,$ffff8282.w
+	move.l	#$003f001e,$ffff8286.w
+	move.l	#$007600ab,$ffff828a.w
+	move.l	#$0271022f,$ffff82a2.w
+	move.l	#$004f004f,$ffff82a6.w
+	move.l	#$022f026b,$ffff82aa.w
+	move.w	#$200,$ffff820a.w
+	move.w	#$185,$ffff82c0.w
+	moveq	#0,d0
+	bra.s	.common
+.vga	; 60 Hz, 32 MHz / 2 per pixel, every line shown twice
+	move.l	#$00fc00a9,$ffff8282.w
+	move.l	#$002502f3,$ffff8286.w
+	move.l	#$00a800c0,$ffff828a.w
+	move.l	#$041903ff,$ffff82a2.w
+	move.l	#$003f003f,$ffff82a6.w
+	move.l	#$03ff0415,$ffff82aa.w
+	move.w	#$200,$ffff820a.w
+	move.w	#$182,$ffff82c0.w
+	moveq	#5,d0
+.common	clr.w	$ffff8266.w
+	move.w	#$100,$ffff8266.w
+	move.w	d0,$ffff82c2.w
+	move.w	#WIDTH,$ffff8210.w
+	clr.w	$ffff820e.w
+	rts
+
+video_close
+	move.l	old_border,$ffff9800.w
+	movem.l	old_htiming,d0-d3
+	movem.l	d0-d3,$ffff8282.w
+	movem.l	old_vtiming,d0-d3
+	movem.l	d0-d3,$ffff82a2.w
+	move.l	old_control,$ffff82c0.w
+	move.l	old_scroll,$ffff8264.w
+	move.l	old_width,$ffff820e.w
+	clr.w	$ffff8266.w
+	move.w	old_spshift,$ffff8266.w
+	move.b	old_shift,$ffff8260.w
+	move.w	old_sync,$ffff820a.w
+	move.l	old_physbase,d0
+video_base				; d0 = address; the low byte goes last
+	swap	d0
+	move.b	d0,$ffff8201.w
+	swap	d0
+	move.w	d0,-(sp)
+	move.b	(sp)+,$ffff8203.w
+	move.b	d0,$ffff820d.w
+	rts
+
+; -----------------------------------------------------------------------------
+; Keyboard: TOS's scan code vector lies before the table Kbdvbase returns
+; -----------------------------------------------------------------------------
+keys_open
+	move.w	#34,-(sp)			; Kbdvbase
+	trap	#14
+	addq.l	#2,sp
+	move.l	d0,a0
+	move.l	-(a0),old_keys
+	move.l	a0,key_vector
+	move.l	#key_event,(a0)
+	rts
+keys_close
+	move.l	key_vector,a0
+	move.l	old_keys,(a0)
+	rts
+key_event				; d0.b = scan code, bit 7 = released
+	movem.l	d0/a0,-(sp)
+	lea	keys,a0
+	andi.w	#$ff,d0
+	bclr	#7,d0
+	bne.s	.up
+	tst.b	(a0,d0.w)
+	bne.s	.held
+	st	(a0,d0.w)
+	cmpi.b	#KEY_ESC,d0			; kept: a short press fits between two looks
+	bne.s	.not_esc
+	st	leave
+.not_esc
+	cmpi.b	#KEY_SPACE,d0
+	bne.s	.held
+	not.b	stopped
+.held	movem.l	(sp)+,d0/a0
+	rts
+.up	sf	(a0,d0.w)
+	movem.l	(sp)+,d0/a0
+	rts
+
+	ifd	BENCH
+; -----------------------------------------------------------------------------
+; Files of the benchmark
+; -----------------------------------------------------------------------------
+write_results
+	lea	text_results,a0
+	lea	results,a1
+	moveq	#results_end-results,d1
+write_file				; a0 = name, a1 = data, d1 = bytes
+	movem.l	d1/a1,-(sp)
+	clr.w	-(sp)
+	pea	(a0)
+	move.w	#60,-(sp)			; Fcreate
+	trap	#1
+	addq.l	#8,sp
+	movem.l	(sp)+,d1/a1
+	move.w	d0,d3
+	bmi.s	.none
+	pea	(a1)
+	move.l	d1,-(sp)
+	move.w	d3,-(sp)
+	move.w	#64,-(sp)			; Fwrite
+	trap	#1
+	lea	12(sp),sp
+	move.w	d3,-(sp)
+	move.w	#62,-(sp)			; Fclose
+	trap	#1
+	addq.l	#4,sp
+.none	rts
+
+	ifd	CHECK
+SHOTS	equ	(BENCH+CHECK-1)/CHECK
+keep_page				; write it into a file of its own
+	move.l	pictures,d0
+	divu.w	#CHECK,d0
+	swap	d0
+	tst.w	d0
+	bne.s	.no
+	swap	d0
+	lea	text_shot,a0
+	ext.l	d0
+	divu.w	#10,d0
+	addi.b	#"0",d0
+	move.b	d0,4(a0)
+	swap	d0
+	addi.b	#"0",d0
+	move.b	d0,5(a0)
+	move.l	draw_page,a1
+	move.l	#PAGE_BYTES,d1
+	bsr	write_file
+	lea	HOST.w,a5
+.no	rts
+	endc
+	endc
+
+; -----------------------------------------------------------------------------
+	data
+	even
+; command, address, words, from
+dsp_loads
+	dc.l	2,$200,DSP_REST,dsp_image+3*512	; the rest of the program
+	dc.l	1,$40,96,data+TD_COLX			; at once columns 64 to 159
+	dc.l	2,$40,96,data+TD_COLY
+	dc.l	1,0,16,data+TD_OPX
+	dc.l	2,0,16,data+TD_OPY
+	dc.l	1,$800,2048,data+TD_INV
+	dc.l	1,$1800,4*1536,data+TD_TEX
+	dc.l	2,$c00,NVERT*3,data+TD_BASE
+	dc.l	2,$c00+NVERT*3,NFACE*12,data+TD_FACES
+	dc.l	0
+dsp_image	incbin	"torus_dsp.bin"
+	even
+	cnop	0,4
+data		incbin	"torus_data.bin"
+	even
+text_machine	dc.b	"This demo needs an Atari Falcon030.",13,10,0
+text_monitor	dc.b	"This demo needs a colour monitor.",13,10,0
+text_locked	dc.b	"The DSP is in use by another program.",13,10,0
+text_dsp	dc.b	"The DSP did not start.",13,10,0
+text_dma	dc.b	"The sound DMA is in use or has no route from the DSP.",13,10,0
+text_stopped	dc.b	"The DSP has stopped sending.",13,10,0
+	ifd	BENCH
+text_results	dc.b	"TORUS.RES",0
+	ifd	CHECK
+text_shot	dc.b	"SHOT00.BIN",0
+	endc
+	endc
+	even
+
+	bss
+	even
+black		ds.l	12
+old_ssp		ds.l	1
+old_cache	ds.l	1
+old_physbase	ds.l	1
+old_width	ds.l	1
+old_scroll	ds.l	1
+old_control	ds.l	1
+old_border	ds.l	1
+old_htiming	ds.l	4
+old_vtiming	ds.l	4
+old_spshift	ds.w	1
+old_sync	ds.w	1
+old_shift	ds.w	1
+monitor		ds.w	1
+old_keys	ds.l	1
+key_vector	ds.l	1
+keys		ds.b	128
+stopped		ds.b	1
+leave		ds.b	1
+dead		ds.b	1
+draw_bad	ds.b	1
+order_half	ds.b	1
+	even
+page_base	ds.l	1
+order_base	ds.l	1			; page and buffer the DSP works for
+order_code	ds.l	1
+order_page	ds.w	1
+order_zoom	ds.w	1
+draw_page	ds.l	1			; and the 68030
+draw_code	ds.l	1
+draw_index	ds.w	1
+draw_zoom	ds.w	1
+page_zoom	ds.w	PAGES
+row_count	ds.w	1
+flip_blank	ds.l	1
+zoom		ds.w	1
+angles		ds.w	3
+step		ds.l	1
+moved		ds.l	1
+last_ticks	ds.l	1
+rate_ticks	ds.l	1
+rate_pictures	ds.l	1
+rate		ds.l	1
+start_ticks	ds.l	1
+mat_a		ds.w	9
+mat_b		ds.w	9
+mat_c		ds.w	9
+matrix		ds.w	9
+dsp_matrix	ds.l	12
+results						; TORUS.RES: longs, times in 1/200 s
+pictures	ds.l	1
+all_ticks	ds.l	1
+errors		ds.l	1
+units		ds.l	1
+clear_ticks	ds.l	1
+code_ticks	ds.l	1
+wait_ticks	ds.l	1
+bad_picture	ds.l	1			; the last one that was not drawn,
+bad_units	ds.l	1			; what the DSP says it has sent, and
+bad_flush	ds.l	1			; what the DMA has got beyond it
+results_end
+	cnop	0,4
+code_memory	ds.b	2*CODE_BYTES
+page_memory	ds.b	PAGES*PAGE_BYTES+256

@@ -1037,6 +1037,50 @@ trex_ps1_hires_bench: create_dirs $(VASM) $(VLINK) $(PS1_HI_DEPS) ./TREX/m68030/
 	$(PS1_VASM) -DHIRES $(if $(PS1_WINDOW),-DWINDOWED -DWINDOW_MODE=$(PS1_WINDOW)) -DPS1_BENCH=$(PS1_BENCH) $(if $(PS1_DUMP),-DPS1_DUMP) -o ./TREX/m68030/build/ps1_hires_bench.o -L ./TREX/m68030/build/ps1_hires_bench.lst
 	$(VLINK) ./TREX/m68030/build/ps1_hires_bench.o ./TREX/m68030/build/ssi_dma4.o -tos-fastload -b ataritos -s -e start -o ./TREX/m68030/trex_ps1_hires_bench.tos
 
+# The torus whose textures lie in the DSP, 16 colours each, and come to the 68030 as
+# code (OPTIMIZATION.md section 3.23).  Needs nothing but this repository and DOSBOX;
+# everything it makes goes to the git-ignored TREX/torus/build.
+#   make torus                         TORUS.TOS; any Falcon, RGB or VGA
+#   make TORUS_FACES="24 12" torus     faces along the ring (a multiple of 4, at least
+#                                      12) and around the tube (even, at least 8)
+#   make HATARI=... torus_run          TORUS.TOS on an emulated Falcon with 4 MB
+#   make HATARI=... torus_test         its pictures against the model, and its speed
+TORUS_FACES=36 20
+TORUS_DIR=./TREX/torus/build
+TORUS_DEPS=./TREX/torus/torus.s $(TORUS_DIR)/torus_data.i $(TORUS_DIR)/torus_dsp.bin ./src/xbios.s
+TORUS_VASM=$(VASM) ./TREX/torus/torus.s -quiet -Felf -m68030 -I. -I$(TORUS_DIR)
+TORUS_LINK=$(VLINK) $(1) ./TREX/m68030/build/ssi_dma4.o -tos-fastload -b ataritos -s -e start -o $(2)
+.PHONY: torus torus_run torus_test torus_faces
+torus: create_dirs $(VASM) $(VLINK) $(TORUS_DIR)/TORUS.TOS
+torus_faces:
+	@mkdir -p $(TORUS_DIR); echo "$(TORUS_FACES)" | cmp -s - $(TORUS_DIR)/faces.stamp || echo "$(TORUS_FACES)" > $(TORUS_DIR)/faces.stamp
+$(TORUS_DIR)/faces.stamp: torus_faces ;
+$(TORUS_DIR)/torus_data.i: ./tools/make_torus_demo.py $(TORUS_DIR)/faces.stamp
+	python3 ./tools/make_torus_demo.py data $(TORUS_DIR) $(TORUS_FACES)
+$(TORUS_DIR)/torus_dsp.bin: ./TREX/torus/torus_dsp.asm ./src/ioequ.inc $(TORUS_DIR)/torus_data.i
+	mkdir -p $(TORUS_DIR)/dsp
+	cp ./TREX/torus/torus_dsp.asm $(TORUS_DIR)/dsp/torus.asm
+	cp $(TORUS_DIR)/torus.inc ./src/ioequ.inc ./tools/asm56k/ASM56000.EXE ./tools/asm56k/CLDLOD.EXE ./tools/asm56k/DOS4GW.EXE $(TORUS_DIR)/dsp/
+	printf 'ASM56000.EXE -q -a -btorus.cld -z -ltorus.lst torus.asm > asm.txt\r\nCLDLOD.EXE torus.cld > torus.lod\r\nexit\r\n' > $(TORUS_DIR)/dsp/BUILD.BAT
+	SDL_VIDEODRIVER=dummy "$(DOSBOX)" $(DOSBOX_FLAGS) -exit $(TORUS_DIR)/dsp/BUILD.BAT
+	cat $(TORUS_DIR)/dsp/[Aa][Ss][Mm].[Tt][Xx][Tt]
+	python3 ./tools/make_torus_demo.py dsp $(TORUS_DIR)/dsp/[Tt][Oo][Rr][Uu][Ss].[Ll][Oo][Dd] $(TORUS_DIR)
+$(TORUS_DIR)/TORUS.TOS: $(TORUS_DEPS) ./TREX/m68030/build/ssi_dma4.o
+	$(TORUS_VASM) -o $(TORUS_DIR)/torus.o -L $(TORUS_DIR)/torus.lst
+	$(call TORUS_LINK,$(TORUS_DIR)/torus.o,$@)
+TORUS_HATARI=--machine falcon --cpulevel 3 --cpuclock 16 --cpu-exact true --mmu false --data-cache true --videl-contention true --dsp emu --memsize 4 --ttram 0 --monitor rgb --tos "$(abspath $(TOS402))" --fast-boot true --patch-tos true --confirm-quit off
+torus_run: torus
+	cd $(TORUS_DIR) && "$(abspath $(HATARI))" $(TORUS_HATARI) --harddrive . --auto 'C:\TORUS.TOS'
+# Two runs at the same time: 8 pictures of a fixed motion with what is on the page in
+# files, and 128 without for the time.
+torus_test: torus
+	mkdir -p $(TORUS_DIR)/check $(TORUS_DIR)/bench
+	$(TORUS_VASM) -DBENCH=113 -DCHECK=16 -o $(TORUS_DIR)/check/torus.o
+	$(call TORUS_LINK,$(TORUS_DIR)/check/torus.o,$(TORUS_DIR)/check/TORUS.TOS)
+	$(TORUS_VASM) -DBENCH=128 -o $(TORUS_DIR)/bench/torus.o
+	$(call TORUS_LINK,$(TORUS_DIR)/bench/torus.o,$(TORUS_DIR)/bench/TORUS.TOS)
+	python3 ./tools/make_torus_demo.py test $(TORUS_DIR) 16 "$(abspath $(HATARI))" $(TORUS_HATARI)
+
 # Films on the same renderer, OPTIMIZATION.md section 1.6: FILM=hoth (two
 # walkers, 256x176), hoth_hires (one, 640x312), destroyer (640x256), chase
 # (256x136), chase_hires (640x256, needs 14 MB), frost (256x136), keep (a castle's

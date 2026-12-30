@@ -1,0 +1,532 @@
+#!/usr/bin/env python3
+"""Tables of the torus demo (TREX/torus) and a model of its DSP program.
+
+  make_torus_demo.py data DIR [NU NT]      DIR/torus_data.bin, torus_data.i, torus.inc
+  make_torus_demo.py dsp LOD DIR           DIR/torus_dsp.bin, torus_dsp.i
+  make_torus_demo.py test DIR STEP HATARI [OPTION...]    run DIR/check and DIR/bench,
+                                           compare every STEP-th picture with the model
+  make_torus_demo.py png DIR STEP OUT.png  the model's picture of a step
+
+The DSP keeps four textures of 96x96 texels, 4 bits each, six to a word, and
+sends the 68030 the code that draws them (OPTIMIZATION.md 3.23).  Nothing
+here needs more than Python itself.
+"""
+
+import math
+import os
+import random
+import struct
+import subprocess
+import sys
+import time
+import zlib
+
+NU, NT = 36, 20                 # faces along the ring and around the tube
+PATCH_U, PATCH_T = 4, 2         # textures along and around
+RING_R, TUBE_R = .162, .088     # their sum is .25, the reach of the DSP's numbers
+TEX, COLOURS, LEVELS = 96, 14, 32
+TEXTURES = 4
+W, H = 256, 240
+NEAR, ZOFF = .4, .7
+KY = .357                       # rows: X/Z*NEAR*KY*2^23 in 1/4096 of a pixel
+KX = KY * .8                    # 256 columns on a 4:3 screen, sent in 1/512
+LIGHT = (-.42, -.58, -.70)      # to the light: left, up, to the viewer
+LEVEL_SPAN, LEVEL_MIN = 23, 8
+UV, UV0 = 160, 64               # u and v are in 1/65536 of 160 texels, from 64 on
+INSET = 102                     # a quarter of a texel, keeps rounding inside a texture
+MAX_COUNT = 78                  # pixels of a span
+FAR = 61                        # rows, as in torus_dsp.asm
+XTEX, XSV = 0x1800, 0x3000      # X addresses, as in torus_dsp.asm
+YBASE = 0x0C00
+RECORD = 12
+STEP_ANGLES = (7, 5, 3)         # of 1024, a step of the benchmark
+M24 = (1 << 24) - 1
+
+
+def s24(v):
+    v &= M24
+    return v - (1 << 24) if v >> 23 else v
+
+
+def frac(v):
+    return max(-(1 << 23), min((1 << 23) - 1, round(v * (1 << 23))))
+
+
+# ---- textures ---------------------------------------------------------------
+def noise(seed, sx, sy):
+    """Smooth noise of 96x96, wrapped, in cells of sx by sy texels."""
+    r = random.Random(seed)
+    gx, gy = TEX // sx, TEX // sy
+    g = [[r.random() for _ in range(gx)] for _ in range(gy)]
+    out = []
+    for y in range(TEX):
+        fy = y / sy
+        y0, ty = int(fy) % gy, fy % 1
+        ty = ty * ty * (3 - 2 * ty)
+        row = []
+        for x in range(TEX):
+            fx = x / sx
+            x0, tx = int(fx) % gx, fx % 1
+            tx = tx * tx * (3 - 2 * tx)
+            a = g[y0][x0] * (1 - tx) + g[y0][(x0 + 1) % gx] * tx
+            b = g[(y0 + 1) % gy][x0] * (1 - tx) + g[(y0 + 1) % gy][(x0 + 1) % gx] * tx
+            row.append(a * (1 - ty) + b * ty - .5)
+        out.append(row)
+    return out
+
+
+FONT = {"0": "01110100011001110101110011000101110", "3": "11110000010000101110000010000111110",
+        "D": "11110100011000110001100011000111110", "S": "01111100001000001110000010000111110",
+        "P": "11110100011000111110100001000010000", "1": "00100011000010000100001000010001110",
+        "2": "01110100010000100010001000100011111", "4": "00010001100101010010111110001000010",
+        "5": "11111100001111000001000011000101110", "6": "01110100001000011110100011000101110",
+        "7": "11111000010001000100010000100001000", "8": "01110100011000101110100011000101110",
+        "9": "01110100011000101111000010000101110", ".": "00000000000000000000000000110001100",
+        " ": "0" * 35}
+
+
+def lettering(text, scale, x, y):
+    n = len(text) * 6 - 1
+    x, y = x - (TEX - n * scale) // 2, y - (TEX - 7 * scale) // 2
+    if x < 0 or y < 0:
+        return False
+    x, y = x // scale, y // scale
+    return y < 7 and x < n and x % 6 < 5 and FONT[text[x // 6]][y * 5 + x % 6] == "1"
+
+
+def textures():
+    fine, mid, grain = noise(1, 2, 2), noise(2, 12, 12), noise(3, 24, 2)
+    tone = random.Random(4)
+    tones = [[tone.uniform(-1, 1) for _ in range(16)] for _ in range(16)]
+    out = []
+    for kind in range(TEXTURES):
+        t = []
+        for y in range(TEX):
+            for x in range(TEX):
+                f, m = fine[y][x], mid[y][x]
+                if kind == 0:                       # bricks
+                    r = y // 12
+                    bx = (x + r % 2 * 12) % TEX
+                    lx, ly = bx % 24, y % 12
+                    if lx < 2 or ly < 2:
+                        c = [150 + 30 * f] * 3
+                    else:
+                        e = 26 if lx == 2 or ly == 2 else -34 if lx == 23 or ly == 11 else 0
+                        k = 26 * tones[r][bx // 24] + 34 * f + 24 * m + e
+                        c = [186 + k, 84 + .7 * k, 58 + .5 * k]
+                elif kind == 1:                     # planks
+                    p, ly = y // 16, y % 16
+                    g = grain[y][(x + 31 * p) % TEX]
+                    k = 60 * g + 18 * tones[p][9] + 12 * m
+                    if ly == 0 or (x + 40 * p) % TEX == 0:
+                        k = -95
+                    elif ly == 1:
+                        k += 30
+                    if (x + 40 * p) % TEX in (4, 5, 91, 92) and ly in (4, 5, 11, 12):
+                        k = -80
+                    c = [184 + k, 128 + .8 * k, 70 + .5 * k]
+                elif kind == 2:                     # steel plate, "DSP"
+                    k = 16 * f + 34 * m
+                    d = min(x, y, TEX - 1 - x, TEX - 1 - y)
+                    if d < 2:
+                        k += 60 if x + y < TEX else -70
+                    for cx in (9, 47, 86):
+                        for cy in (9, 86):
+                            q = (x - cx) ** 2 + (y - cy) ** 2
+                            if q < 12:
+                                k += 60 - 14 * (x - cx + y - cy)
+                    c = [118 + k, 134 + k, 152 + k]
+                    if lettering("DSP", 4, x, y):
+                        c = [236 + .3 * k, 188 + .3 * k, 40]
+                else:                               # tiles, "030"
+                    lx, ly = x % 24, y % 24
+                    k = 22 * m + 14 * f + (34 if lx == 1 or ly == 1 else -40 if lx == 23 or ly == 23 else 0)
+                    if lx == 0 or ly == 0:
+                        c = [30, 40, 44]
+                    elif (x // 24 + y // 24) % 2:
+                        c = [44 + k, 130 + k, 124 + k]
+                    else:
+                        c = [206 + k, 212 + k, 190 + k]
+                    if lettering("030", 4, x, y):
+                        c = [180 + k, 36 + .4 * k, 44 + .4 * k]
+                t.append(tuple(max(0, min(255, v)) for v in c))
+        out.append(quantize(t))
+    return out
+
+
+def quantize(pixels):
+    """(colour numbers, 14 colours): k-means over the texture's own colours."""
+    count = {}
+    for p in pixels:
+        q = tuple(int(v) >> 2 << 2 for v in p)
+        count[q] = count.get(q, 0) + 1
+    pts = list(count.items())
+    dist = lambda a, b: sum((i - j) ** 2 for i, j in zip(a, b))
+    c = [max(pts, key=lambda t: t[1])[0]]
+    while len(c) < COLOURS:
+        c.append(max(pts, key=lambda t: t[1] ** .5 * min(dist(t[0], q) for q in c))[0])
+    for _ in range(12):
+        s = [[0, 0, 0, 0] for _ in c]
+        near = {}
+        for p, n in pts:
+            j = min(range(COLOURS), key=lambda i: dist(p, c[i]))
+            near[p] = j
+            for i in range(3):
+                s[j][i] += p[i] * n
+            s[j][3] += n
+        c = [tuple(v / t[3] for v in t[:3]) if t[3] else q for t, q in zip(s, c)]
+    order = sorted(range(COLOURS), key=lambda i: sum(c[i]))
+    place = {j: i for i, j in enumerate(order)}
+    return [place[near[tuple(int(v) >> 2 << 2 for v in p)]] for p in pixels], [c[i] for i in order]
+
+
+# ---- tables -----------------------------------------------------------------
+class Tables:
+    def __init__(self, nu=NU, nt=NT):
+        if nu % PATCH_U or nt % PATCH_T:
+            raise SystemExit("faces along the ring: a multiple of %d, around the tube: of %d" % (PATCH_U, PATCH_T))
+        self.nu, self.nt = nu, nt
+        self.nv = self.nf = nu * nt
+        most = min((0x3EA9 - XSV - 6 * H) // 3, (0x4000 - YBASE) // (3 + RECORD))
+        if nu < 12 or nt < 8 or self.nf > most:
+            raise SystemExit("at least 12 x 8 faces (a span is %d pixels at most), %d at most (the DSP's memory)" % (MAX_COUNT, most))
+        self.textures = textures()
+        self.sin = [round(math.sin(i * math.pi / 512) * 16384) for i in range(1024 + 256)]
+        # texel column -> word of the row * 96 and the factor that brings the
+        # texel down to bits 0..3; 2^23 is -1.0, so those texels lie negated
+        self.colx = [c // 6 * TEX for c in range(TEX)]
+        self.coly = [1 << 23 >> 4 * (c % 6) for c in range(TEX)]
+        self.inv = [min(M24 >> 1, int((1 << 23) / max(1, (i + 1) / 16))) for i in range(2048)]
+        self.opx = [(0x2CC0 + n) << 8 for n in range(16)]       # move.l Rn,(a6)+
+        self.opy = [(0x3CC0 + n) << 8 for n in range(16)]       # move.w Rn,(a6)+
+        self.base = []
+        for i in range(nu):
+            for j in range(nt):
+                a, b = 2 * math.pi * i / nu, 2 * math.pi * j / nt
+                q = RING_R + TUBE_R * math.cos(b)
+                self.base.append((frac(q * math.cos(a)), frac(q * math.sin(a)), frac(TUBE_R * math.sin(b))))
+        fu, ft = nu // PATCH_U, nt // PATCH_T
+        side, start = TEX * 65536 // UV - 2 * INSET, UV0 * 65536 // UV + 1 + INSET
+        self.du, self.dv = side // fu, side // ft
+        self.faces = []
+        for i in range(nu):
+            for j in range(nt):
+                v = lambda k, l: k % nu * nt + l % nt
+                a, b = 2 * math.pi * (i + .5) / nu, 2 * math.pi * (j + .5) / nt
+                n = (math.cos(b) * math.cos(a), math.cos(b) * math.sin(a), math.sin(b))
+                t = (i // fu + 2 * (j // ft)) % TEXTURES
+                # clockwise from outside, on a screen whose rows go down
+                self.faces.append(([v(i, j), v(i, j + 1), v(i + 1, j + 1), v(i + 1, j)],
+                                   [frac(c) for c in n], t,
+                                   start + i % fu * self.du, start + (ft - 1 - j % ft) * self.dv))
+
+    def texture_words(self, t):
+        """Column of words after column of words, 96 rows each."""
+        px = self.textures[t][0]
+        out = []
+        for word in range(TEX // 6):
+            for y in range(TEX):
+                w = 0
+                for k in range(6):
+                    c = px[y * TEX + word * 6 + k]
+                    w |= (-c & 15 if k == 0 else c) << 4 * k
+                out.append(w)
+        return out
+
+    def palettes(self):
+        out = []
+        for _, colours in self.textures:
+            for level in range(LEVELS):
+                f = level / 25
+                row = []
+                for c in colours:
+                    r, g, b = (min(255, v * f) for v in c)
+                    p = int(r / 255 * 31 + .5) << 11 | int(g / 255 * 63 + .5) << 5 | int(b / 255 * 31 + .5)
+                    row.append(p << 16 | p)
+                out += row + [0, 0]
+        return out
+
+    def write(self, where):
+        blob, names = bytearray(), []
+
+        def add(name, fmt, values):
+            while len(blob) & 3:
+                blob.append(0)
+            names.append((name, len(blob)))
+            blob.extend(struct.pack(">%d%s" % (len(values), fmt), *values))
+
+        word = lambda vs: [v & M24 for v in vs]
+        add("TD_COLX", "L", self.colx)
+        add("TD_COLY", "L", self.coly)
+        add("TD_INV", "L", self.inv)
+        add("TD_OPX", "L", self.opx)
+        add("TD_OPY", "L", self.opy)
+        add("TD_BASE", "L", word(c for v in self.base for c in v))
+        rec = []
+        for v, n, t, u0, v0 in self.faces:
+            rec += [0] + [XSV + i for i in v] + n + [XTEX + t * TEX * TEX // 6 - UV0, t * LEVELS * 64, u0, v0]
+        add("TD_FACES", "L", word(rec))
+        add("TD_TEX", "L", [w for t in range(TEXTURES) for w in self.texture_words(t)])
+        add("TD_PAL", "L", self.palettes())
+        add("TD_SIN", "h", self.sin)
+        add("TD_FONT", "B", [int(FONT[c][y * 5:y * 5 + 5], 2) << 3 for c in "0123456789. " for y in range(7)])
+        while len(blob) & 3:
+            blob.append(0)
+        open(where + "/torus_data.bin", "wb").write(blob)
+        numbers = [("NVERT", self.nv), ("NFACE", self.nf), ("TILE_U", self.du), ("TILE_V", self.dv)]
+        q = lambda n, v: "%-15s equ\t%d\n" % (n, v)
+        open(where + "/torus.inc", "w").write("; Written by tools/make_torus_demo.py\n" + "".join(
+            q(*n) for n in numbers + [("FACES_U", self.nu), ("FACES_T", self.nt), ("K_Z", frac(ZOFF)), ("K_NEAR", frac(NEAR)), ("LEVEL_SPAN", LEVEL_SPAN),
+                                      ("LEVEL_MIN", LEVEL_MIN), ("MOST", MAX_COUNT)]))
+        open(where + "/torus_data.i", "w").write(
+            "; Written by tools/make_torus_demo.py\n" + "".join(q(*n) for n in names + numbers)
+            + "".join(q(n, v & M24) for n, v in (("K_X", frac(KX / 8)), ("K_Y", frac(KY))))
+            + "".join(q(n, math.ceil(k * 2048 * NEAR * (RING_R + TUBE_R) / math.sqrt(ZOFF ** 2 - (RING_R + TUBE_R) ** 2)) + 1)
+                      for n, k in (("REACH_X", KX), ("REACH_Y", KY)))
+            + "".join(q("LIGHT_" + a, round(v * 16384)) for a, v in zip("XYZ", self.light()))
+            + "".join(q("STEP_%d" % i, v) for i, v in enumerate(STEP_ANGLES)))
+        print("%d faces, %d bytes of tables; a texture is %d words" % (self.nf, len(blob), TEX * TEX // 6))
+
+    @staticmethod
+    def light():
+        n = math.sqrt(sum(c * c for c in LIGHT))
+        return [c / n for c in LIGHT]
+
+    # ---- the two programs' arithmetic, bit for bit ----------------------------
+    def matrix(self, angles):
+        s = lambda a: self.sin[a & 1023]
+        c = lambda a: self.sin[(a & 1023) + 256]
+        mul = lambda p, q: [[sum(p[i][k] * q[k][j] for k in range(3)) >> 14 for j in range(3)] for i in range(3)]
+        rz = lambda a: [[c(a), -s(a), 0], [s(a), c(a), 0], [0, 0, 16384]]
+        rx = lambda a: [[16384, 0, 0], [0, c(a), -s(a)], [0, s(a), c(a)]]
+        return mul(rz(angles[2]), mul(rx(angles[1]), rz(angles[0])))
+
+    def picture(self, step, zoom=256):
+        m = self.matrix([step * a for a in STEP_ANGLES])
+        q23 = lambda v: min(v << 9, M24 >> 1)
+        light = [q23(sum(m[i][j] * round(l * 16384) for i, l in enumerate(self.light())) >> 14) for j in range(3)]
+        m = [[q23(v) for v in r] for r in m]
+        kx, ky = frac(KX / 8) * zoom >> 8, frac(KY) * zoom >> 8
+        sv = []
+        for v in self.base:
+            dot = lambda r, start: start * (1 << 24) + sum(2 * a * b for a, b in zip(r, v)) >> 24
+            z = dot(m[2], frac(ZOFF))
+            inv = div(frac(NEAR), z)
+            at = lambda r, k, middle: middle * (1 << 24) + 2 * (2 * dot(r, 0) * inv >> 24) * k >> 24
+            sv.append((at(m[0], kx, W // 2 * 512), at(m[1], ky, H // 2 * 4096), z))
+        heads = {}
+        for n, (v, *_rest) in enumerate(self.faces):
+            p = [sv[i] for i in v]
+            if (p[2][0] - p[0][0]) * (p[3][1] - p[1][1]) - (p[2][1] - p[0][1]) * (p[3][0] - p[1][0]) <= 0:
+                continue
+            heads.setdefault((p[0][2] + p[2][2] >> 1) >> 13, []).append(n)
+        page = [None] * (W * H)
+        st = {"faces": 0, "spans": 0, "pixels": 0, "units": 2, "palettes": 0, "pairs": 0, "far": 0}
+        last, where = None, -9999
+        pals = self.palettes()
+        for key in sorted(heads, reverse=True):
+            for n in reversed(heads[key]):
+                st["faces"] += 1
+                v, normal, t, u0, v0 = self.faces[n]
+                lit = max(0, sum(2 * a * b for a, b in zip(light, normal)) >> 24)
+                level = (2 * lit * LEVEL_SPAN >> 24) + LEVEL_MIN
+                px = self.textures[t][0]
+                u1, v1 = u0 + self.du, v0 + self.dv
+                c = [(sv[i][0], sv[i][1], a, b) for i, a, b in zip(v, (u0, u0, u1, u1), (v1, v0, v0, v1))]
+                f = [p[1] + 2047 >> 12 for p in c]
+                side = {0: {}, 1: {}}
+                for k in range(4):
+                    a, b = k, (k + 1) % 4
+                    if f[a] == f[b]:
+                        continue
+                    right = f[b] > f[a]
+                    if not right:
+                        a, b = b, a
+                    dy = c[b][1] - c[a][1]
+                    rows = f[b] - f[a]
+                    tt = (f[a] << 12) + 2048 - c[a][1]
+                    if rows > 1:
+                        dt = div(4096, dy)
+                        tt = tt * dt >> 12
+                    else:
+                        tt, dt = div(tt, dy), 0
+                    for r in range(f[a], f[b]):
+                        side[right][r] = [(2 * tt * (c[b][i] - c[a][i]) >> 24) + c[a][i] for i in (0, 2, 3)]
+                        tt += dt
+                top, rows = min(f), max(f) - min(f)
+                if (t, level) != last:
+                    st["units"] += 4
+                    st["palettes"] += 1
+                    last = t, level
+                if rows == 0:
+                    continue
+                if (top + rows - where if top >= where else where - top) > FAR:
+                    st["units"] += 3
+                    st["far"] += 1
+                    where = top
+                for r in range(top, top + rows):
+                    (xl, ul, vl), (xr, ur, vr) = side[0][r], side[1][r]
+                    first, end = xl + 255 >> 9, xr + 255 >> 9
+                    count = end - first
+                    if count <= 0:
+                        continue
+                    assert count <= MAX_COUNT
+                    part = (first << 9) + 256 - xl << 14
+                    inv = self.inv[xr - xl >> 5]
+                    du, dv = 2 * (ur - ul) * inv >> 24, 2 * (vr - vl) * inv >> 24
+                    u, w = (2 * part * du >> 24) + ul, (2 * part * dv >> 24) + vl
+                    st["units"] += 2
+                    here, where = r * W + first, r
+                    held = None
+                    for x in range(count):
+                        assert -INSET < u - u0 < self.du + INSET and -INSET < w - v0 < self.dv + INSET
+                        col = px[((w * UV >> 16) - UV0) * TEX + (u * UV >> 16) - UV0]
+                        page[here + x] = pals[(t * LEVELS + level) * 16 + col] & 65535
+                        if col == held:
+                            st["pairs"] += 1
+                            held = None
+                        else:
+                            st["units"] += 1
+                            held = col
+                        u += du
+                        w += dv
+                    st["spans"] += 1
+                    st["pixels"] += count
+        return page, st
+
+
+def div(a, d):
+    """REP #24 / DIV of the DSP56001, for positive numbers a < d."""
+    acc, carry = a << 24, 0
+    for _ in range(24):
+        minus = acc >= 0
+        acc = (acc << 1) + carry + (-d << 24 if minus else d << 24)
+        carry = int(acc >= 0)
+    return s24(acc & M24)
+
+
+def png(path, pixels, scale=3):
+    rows = bytearray()
+    for y in range(H * scale):
+        rows.append(0)
+        for x in range(W * scale * 5 // 4):
+            p = pixels[y // scale * W + x * 4 // 5 // scale] or 0
+            rows += bytes(((p >> 11) * 255 // 31, (p >> 5 & 63) * 255 // 63, (p & 31) * 255 // 31))
+    chunk = lambda n, d: struct.pack(">I", len(d)) + n + d + struct.pack(">I", zlib.crc32(n + d))
+    open(path, "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">2I5B", W * scale * 5 // 4, H * scale, 8, 2, 0, 0, 0))
+                           + chunk(b"IDAT", zlib.compress(bytes(rows))) + chunk(b"IEND", b""))
+
+
+def dsp(lod, where):
+    """Dsp_ExecBoot's 512 words, the rest as Y memory (the same RAM)."""
+    mem, space = {}, None
+    for line in open(lod):
+        if line.startswith("_"):
+            f = line.split()
+            space = f[0] == "_DATA" and f[1]
+            a = space and int(f[2], 16)
+            if space and space != "P":
+                raise SystemExit("%s: only P memory can be loaded" % lod)
+        elif space:
+            for w in line.split():
+                mem[a] = int(w, 16)
+                a += 1
+    top = max(mem)
+    assert 0x200 <= top < YBASE
+    inside = max(a for a in mem if a < 0x200)
+    boot = b"".join(mem.get(i, 0).to_bytes(3, "big") for i in range(0x200))
+    rest = [mem.get(i, 0) for i in range(0x200, top + 1)]
+    open(where + "/torus_dsp.bin", "wb").write(boot + struct.pack(">%dL" % len(rest), *rest))
+    open(where + "/torus_dsp.i", "w").write("; Written by tools/make_torus_demo.py\nDSP_REST\tequ\t%d\n" % len(rest))
+    print("DSP program: P:$%x of $1ff on the chip, P:$%x of $%x" % (inside, top, YBASE - 1))
+
+
+def sizes(where):
+    found = dict(line.split("equ") for line in open(where + "/torus.inc") if "equ" in line)
+    found = {k.strip(): int(v) for k, v in found.items()}
+    return found["FACES_U"], found["FACES_T"]
+
+
+def test(t, where, step, hatari):
+    """The check and the bench build side by side, without a window."""
+    runs = {}
+    for name in ("check", "bench"):
+        folder = os.path.join(where, name)
+        for f in os.listdir(folder):
+            if f.endswith((".RES", ".BIN")):
+                os.remove(os.path.join(folder, f))
+        log = open(os.path.join(folder, "hatari.log"), "w")
+        runs[name] = subprocess.Popen(
+            hatari + ["--sound", "off", "--frameskips", "4", "--benchmark", "--log-level", "fatal",
+                      "--alert-level", "fatal", "--harddrive", ".", "--auto", "C:\\TORUS.TOS", "--run-vbls", "3000"],
+            cwd=folder, stdout=log, stderr=log, env={**os.environ, "SDL_VIDEODRIVER": "dummy"})
+    results = {}
+    end = time.time() + 100
+    while runs and time.time() < end:
+        time.sleep(.2)
+        for name, p in list(runs.items()):
+            f = os.path.join(where, name, "TORUS.RES")
+            if os.path.exists(f) and os.path.getsize(f) == 40 or p.poll() is not None:
+                if os.path.exists(f):
+                    results[name] = struct.unpack(">7L3l", open(f, "rb").read())
+                p.terminate()
+                p.wait()
+                del runs[name]
+    for p in runs.values():
+        p.terminate()
+        p.wait()
+    bad = 0
+    for name in ("check", "bench"):
+        if name not in results:
+            print("%s: no result, see %s/%s/hatari.log" % (name, where, name))
+            bad += 1
+            continue
+        n, ticks, errors, units, clear, code, wait, bad_at, bad_units, bad_flush = results[name]
+        print("%s: %d pictures, %d with lost units" % (name, n, errors)
+              + ("; picture %d: %d sent, then %d" % (bad_at, bad_units, bad_flush) if errors else ""))
+        bad += errors
+        if name == "bench":
+            ms = lambda v: v * 5 / n
+            print("  %.1f pictures/s: %.1f ms each; %.0f units; clearing %.1f, running the code %.1f, waiting for the DSP %.1f ms"
+                  % (1000 / ms(ticks), ms(ticks), units / n, ms(clear), ms(code), ms(wait)))
+    shots = sorted(f for f in os.listdir(where + "/check") if f.startswith("SHOT"))
+    total = {}
+    for i, f in enumerate(shots):
+        shot = struct.unpack(">%dH" % (W * H), open(where + "/check/" + f, "rb").read())
+        page, st = t.picture(i * step)
+        wrong = sum(1 for a, b in zip(page, shot) if (a or 0) != b)
+        bad += wrong
+        for k, v in st.items():
+            total[k] = total.get(k, 0) + v
+        print("  step %3d: %d of %d pixels differ" % (i * step, wrong, W * H))
+        if wrong:
+            png("%s/check/shot%02d.png" % (where, i), shot)
+            png("%s/check/model%02d.png" % (where, i), page)
+    if not shots:
+        bad += 1
+    else:
+        print("  the model's mean of these: " + ", ".join("%d %s" % (v / len(shots), k) for k, v in total.items()))
+    print("all as it should be" if not bad else "NOT RIGHT")
+    raise SystemExit(bad != 0)
+
+
+def main():
+    if len(sys.argv) < 3 or sys.argv[1] not in ("data", "dsp", "test", "png"):
+        raise SystemExit(__doc__)
+    where = sys.argv[2]
+    if sys.argv[1] == "data":
+        Tables(*map(int, sys.argv[3:5])).write(where)
+        return
+    if sys.argv[1] == "dsp":
+        dsp(sys.argv[2], sys.argv[3])
+        return
+    t = Tables(*sizes(where))
+    if sys.argv[1] == "png":
+        page, st = t.picture(int(sys.argv[3]))
+        png(sys.argv[4], page)
+        print(st)
+        return
+    test(t, where, int(sys.argv[3]), sys.argv[4:])
+
+if __name__ == "__main__":
+    main()
