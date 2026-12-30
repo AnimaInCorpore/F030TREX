@@ -8810,28 +8810,46 @@ For a scene of this repository it is worth another look only if its textures are
 ### 3.23 The torus demo: 3.22 as a program (2026-12-31)
 
 `make torus` builds `TREX/torus/build/TORUS.TOS`, a torus of 36 x 20 = 720 faces that turns at 256x240 in true colour on RGB or VGA, 4 MB: four textures of 96x96 with 4 bits a
-texel in the DSP, 14 colours, 32 light levels. They show lava between plates of rock, or with `TORUS_TEXTURE=blocks` bricks, planks, steel and tiles. Every pixel is drawn by 68030 code that the DSP has written for this one picture. `TORUS_FACES="24 12"`
+texel in the DSP, 14 colours, 32 light levels. They show lava between plates of rock, or with `TORUS_TEXTURE=blocks` bricks, planks, steel and tiles. Behind it are stars and a nebula. Every pixel of the torus is drawn by 68030 code that the DSP has written for this one picture. `TORUS_FACES="24 12"`
 sets another number of faces. `make torus_test` compares eight pictures with a model of the arithmetic in `tools/make_torus_demo.py` and takes the time.
 
-**Measured**, 128 steps of a fixed motion at full size, Hatari `bb1c5b80` (the same with its `videl.c` changed on 2026-12-31), cycle-exact, 16 MHz, RGB, 4 MB, data cache off,
-DMA and Videl on the bus. No physical Falcon. All pixels of the compared pictures equal the model, and no unit was lost. Times are sums of 5 ms ticks. `blocks`, but for the first row.
+**Measured**, 128 steps of a fixed motion at full size, Hatari `bb1c5b80` with its `videl.c` changed, cycle-exact, 16 MHz, 4 MB, data cache off,
+DMA and Videl on the bus. No physical Falcon. All pixels of the compared pictures equal the model, and no unit was lost. Times are sums of 5 ms ticks. RGB and lava unless the row says otherwise.
 
-| Faces | Drawn | Spans | Units | Pictures/s | A picture, ms | Link alone, ms | 68030: code | clearing | waiting for the DSP |
+| Faces | Drawn | Spans | Units | Pictures/s | A picture, ms | Link alone, ms | 68030: code | background | waiting for the DSP |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 36 x 20 = 720, lava | 321 | 3,874 | 26,072 | 14.2 | 70.6 | 52 | 23.2 | 14.0 | 32.8 |
-| 36 x 20 = 720 | 321 | 3,874 | 25,824 | 14.2 | 70.4 | 52 | 23.5 | 14.0 | 32.2 |
-| 24 x 12 = 288 | 128 | 2,485 | 21,654 | 17.4 | 57.5 | 43 | 19.9 | 14.1 | 23.0 |
-| 12 x 8 = 96 | 42 | 1,475 | 18,432 | 20.1 | 49.7 | 37 | 16.8 | 14.7 | 18.0 |
+| 36 x 20 = 720 | 320 | 3,849 | 26,072 | 14.0 | 71.5 | 52 | 23.5 | 27.0 | 20.5 |
+| the same on VGA | 320 | 3,849 | 26,072 | 12.1 | 82.9 | 52 | 30.3 | 34.2 | 17.7 |
+| 720, `blocks` | 320 | 3,849 | 25,824 | 14.0 | 71.2 | 52 | 23.3 | 27.4 | 19.6 |
+| 24 x 12 = 288 | 126 | 2,452 | 21,951 | 17.0 | 59.0 | 44 | 19.7 | 27.3 | 11.4 |
+| 12 x 8 = 96 | 44 | 1,529 | 18,765 | 19.9 | 50.4 | 38 | 16.7 | 26.2 | 6.7 |
+| *before the background* (black): 720 | 320 | 3,849 | 26,072 | 14.2 | 70.6 | 52 | 23.2 | 14.0 | 32.8 |
+| *before the background*: 720 on VGA | 320 | 3,849 | 26,072 | 12.7 | 78.6 | 52 | 30.3 | 17.7 | 29.7 |
 
-Drawn faces and spans are the model's means of the eight pictures, the link is the units at 2 us. A picture has 22,000 to 23,500 pixels.
+Drawn faces and spans are the model's means of the eight pictures, the link is the units at 2 us. A picture has 22,000 to 23,500 pixels. The rows on VGA were timed but not compared with the model.
 
-- **The 68030 is no longer what holds the picture up:** 23.5 ms for 23,500 pixels are 16 clocks a pixel with spans of six, palettes and the DMA on the bus (13.1 in 3.22's table without
-  them), and it waits for almost half of the time. There is no measured counterpart that fetches texels from ST-RAM for this torus.
+- **The 68030 is not what holds the picture up:** 23.5 ms for 23,500 pixels are 16 clocks a pixel with spans of six, palettes and the DMA on the bus (13.1 in 3.22's table without
+  them), and it waits for more than a quarter of the time. There is no measured counterpart that fetches texels from ST-RAM for this torus.
+- **The background costs time that was left over.** A page gets it back only where its last picture was drawn: the DSP reports the box around the faces with each picture.
+  The first version copied a fixed box, as large as the torus can get, with `movem.l` of 12 registers, and took 82.5 ms a picture (12.1 a second).
+- **Long instructions hold up the link, in Hatari.** The same fixed box, 64 pictures, only the copy changed:
+
+  | Copy | A picture, ms | Copying, ms |
+  |---|---:|---:|
+  | none | 66.7 | 0 |
+  | as long a wait, registers only | 67.1 | 30.0 |
+  | `move.l (a0)+,d16(a6)` | 71.1 | 47.5 |
+  | `movem.l`, 4 registers | 72.9 | 37.3 |
+  | `movem.l`, 12 registers | 80.2 | 30.9 |
+
+  The fastest copy makes the slowest picture. Hatari's source has the reason: its loop runs a whole 68030 instruction, then serves the crossbar's clock, then runs the DSP, so a unit can pass
+  only once an instruction. Twelve registers take about 150 clocks, a unit 32. Four registers are the compromise. A Falcon's DMA should get the bus between two accesses of a
+  `movem.l`; *not measured*, and twelve registers may be the better choice there.
 - **The DSP sets the pace, then the link.** By instruction count, *not measured*: 11 cycles a texel, 5 for an instruction of one pixel and 9 for the second pixel of a pair, about
   75 a span and 700 a face, most of that its four edges. A span's own two units take the link 64, a face's palette 128. The first version took 80 ms: one look at the ring
   a span instead of a face, `(Rn+Nn)` instead of table addresses that are the index itself, and two divisions an edge instead of one were most of the difference.
-- **Pairs** (`move.l`) are 30 % of the pixels' instructions saved: 7,000 of 23,500.
-- **A new palette for nearly every face** (303 of 321): neighbours in depth order are rarely neighbours in light and texture. That is 1,200 units, 5 %.
+- **Pairs** (`move.l`) save close to 30 % of the pixels' instructions: 6,700 of 23,500, 7,000 with `blocks`.
+- **A new palette for nearly every face** (296 of 320 with `blocks`): neighbours in depth order are rarely neighbours in light and texture. That is 1,200 units, 5 %.
 
 How it works, beyond what 3.22 says:
 
@@ -8839,10 +8857,12 @@ How it works, beyond what 3.22 says:
   the light as it likes: rock gets a highlight, lava stays bright in the dark. Six of the 14 colours are phases of a wave along the cracks; 32 sets of palettes (64 KB), one after
   the other, move it, although the texture never changes. No work for either processor, no unit more.
 - **One picture for all four textures,** 384x96 texels: it repeats after 384 around the ring, and the tube's other half has it moved by 192, so there is no seam. They share a palette, which
-  saves few loads (287 instead of 303), as the light changes from face to face.
+  saves few loads (271 instead of 296), as the light changes from face to face.
 - **DSP memory:** textures X:$1800-$2FFF, 1,536 words each; ring of 2,048 units X:$1000; vertices and faces Y:$C00 up, 15 words a face; corners on the screen and a face's edges X:$3000 up.
-  Program P:$40-$2D4, all loops over spans and texels on the chip. At most 755 faces. TOS's loader at X:$3EA9 is left alone.
-- **Host words a picture:** command 3, matrix (rows z, x, y), light in the model's space, two scales, page address, palette address; answer: the units up to the `rts`.
+  Program P:$40-$2EA, all loops over spans and texels on the chip. At most 755 faces. TOS's loader at X:$3EA9 is left alone.
+- **Host words a picture:** command 3, matrix (rows z, x, y), light in the model's space, two scales, page address, palette address; answer, five words: the units up to the `rts`, then the box around
+  the faces, left and right end in 1/512 of a pixel, first row, last row + 1. The DSP waits until they are read, so the 68030 has to take all five before it orders the next picture.
+- **Background:** 256x240 RGB565, 120 KB in the program, painted by `space()` in `tools/make_torus_demo.py` and copied to all three pages at the start. Each page keeps the box of what is drawn on it.
 - **Texture coordinates** are 1/65536 of 160 texels and start at 64, so the column is at once its address in the table at L:$40; the table has the word's offset and the factor that brings
   the texel down to bits 0 to 3. The factor for a word's first texel is -1, so that one is stored negated.
 - **x has 9 fractional bits:** then `x and $FFFE00`, 8 bits further up, is a distance in bytes, and the upper 16 bits of a difference are the `d16` of `lea d16(a6),a6`. A face whose rows may lie out of

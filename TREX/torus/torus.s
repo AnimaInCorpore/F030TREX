@@ -92,6 +92,7 @@ start
 	move.l	#page_memory+255,d0
 	clr.b	d0
 	move.l	d0,page_base
+	bsr	fill_pages
 	bsr	video_open
 	bsr	keys_open
 	movec	cacr,d0
@@ -241,8 +242,6 @@ dsp_answer				; d0, or -1 after two seconds
 run
 	lea	HOST.w,a5
 	move.w	#ZOOM_MAX,zoom
-	move.l	#$01000100,page_zoom		; what the pages may have to lose
-	move.w	#$100,page_zoom+4
 	move.l	HZ200.w,d0
 	move.l	d0,last_ticks
 	move.l	d0,rate_ticks
@@ -253,6 +252,13 @@ run
 	bsr	dsp_answer			; one is complete
 	tst.l	d0
 	bmi	.dead
+	move.l	d0,d2
+	lea	draw_box,a0
+	moveq	#4-1,d3
+.box	bsr	dsp_answer
+	move.l	d0,(a0)+
+	dbra	d3,.box
+	move.l	d2,d0
 	bsr	record_stop
 	bsr	take
 	TICKS	wait_ticks,d7
@@ -263,9 +269,8 @@ run
 	bsr	order				; the DSP makes the next one
 
 	SINCE	d7
-	move.l	draw_page,a0
-	bsr	clear_page
-	TICKS	clear_ticks,d7
+	bsr	restore_page
+	TICKS	back_ticks,d7
 	SINCE	d7
 	tst.b	draw_bad
 	bne.s	.skip
@@ -295,7 +300,9 @@ run
 	addq.l	#1,pictures
 	tst.b	leave
 	beq	.picture
-	bsr	dsp_answer
+	moveq	#5-1,d3
+.last	bsr	dsp_answer
+	dbra	d3,.last
 	bsr	record_stop
 .done	move.l	HZ200.w,d0
 	sub.l	start_ticks,d0
@@ -333,7 +340,6 @@ order
 	dbra	d2,.word
 	moveq	#0,d1
 	move.w	zoom,d1
-	move.w	d1,order_zoom
 	move.l	#K_X,d0
 	mulu.l	d1,d0
 	lsr.l	#8,d0
@@ -359,7 +365,6 @@ take
 	move.l	a0,draw_code
 	move.l	order_base,draw_page
 	move.w	order_page,draw_index
-	move.w	order_zoom,draw_zoom
 	moveq	#0,d1
 	move.b	$ffff8909.w,d1
 	swap	d1
@@ -589,57 +594,74 @@ record_stop				; keeps d0
 ; -----------------------------------------------------------------------------
 ; Pages
 ; -----------------------------------------------------------------------------
-; Black where the torus of the page's last picture can have been: a box, as
-; large as its zoom.  a0 = page
-clear_page
-	move.l	d7,-(sp)
-	lea	page_zoom,a1
+; The background again where the page's last picture was drawn, 8 pixels at a time.
+; Four registers and not twelve: see OPTIMIZATION.md section 3.23.
+BLOCKS	equ	24				; 192 pixels; the torus has 184 at most
+restore_page
+	lea	page_boxes,a1
 	move.w	draw_index,d0
-	move.w	(a1,d0.w*2),d1			; the zoom then
-	move.w	draw_zoom,(a1,d0.w*2)
-	move.w	d1,d2
-	mulu.w	#REACH_Y,d1
-	lsr.l	#8,d1
-	addq.w	#1,d1				; rows on each side of the middle
-	mulu.w	#REACH_X,d2
-	lsr.l	#8,d2
-	addi.w	#1+11,d2
-	ext.l	d2
-	divu.w	#12,d2				; blocks of 24 pixels
-	moveq	#HEIGHT/2-1,d0
-	add.w	d1,d0				; the last row; from the bottom up
-	mulu.w	#LINE_BYTES,d0
-	add.l	d0,a0
-	move.w	d2,d0
-	mulu.w	#24,d0
-	lea	LINE_BYTES/2(a0,d0.w),a6	; its right end
-	add.w	d0,d0
-	lea	-LINE_BYTES,a5
-	adda.w	d0,a5				; from a row's left end to the next
-	add.w	d1,d1
-	subq.w	#1,d1
-	move.w	d1,row_count
-	moveq	#8,d0
-	sub.w	d2,d0
-	move.l	.blocks(pc,d0.w*4),a4
-	movem.l	black,d0-d7/a0-a3
-	jmp	(a4)
-	cnop	0,4
-.blocks	dc.l	.b8,.b7,.b6,.b5,.b4,.b3,.b2,.b1
-.b8	movem.l	d0-d7/a0-a3,-(a6)
-.b7	movem.l	d0-d7/a0-a3,-(a6)
-.b6	movem.l	d0-d7/a0-a3,-(a6)
-.b5	movem.l	d0-d7/a0-a3,-(a6)
-.b4	movem.l	d0-d7/a0-a3,-(a6)
-.b3	movem.l	d0-d7/a0-a3,-(a6)
-.b2	movem.l	d0-d7/a0-a3,-(a6)
-.b1	movem.l	d0-d7/a0-a3,-(a6)
-	subq.w	#1,row_count
-	bmi.s	.done
-	adda.l	a5,a6
-	jmp	(a4)
-.done	lea	HOST.w,a5
-	move.l	(sp)+,d7
+	lsl.w	#4,d0
+	adda.w	d0,a1
+	lea	draw_box,a2
+	movem.l	(a1),d0-d3			; left, right, first row, last one + 1
+	move.l	(a2)+,(a1)+
+	move.l	(a2)+,(a1)+
+	move.l	(a2)+,(a1)+
+	move.l	(a2)+,(a1)+
+	sub.l	d2,d3
+	ble	.none
+	subq.w	#1,d3
+	move.w	d3,d4				; rows - 1
+	moveq	#9,d3
+	lsr.l	d3,d0
+	andi.w	#$fffe,d0			; left pixel, an even one
+	lsr.l	d3,d1
+	sub.l	d0,d1
+	addq.l	#1+7,d1
+	lsr.l	#3,d1				; blocks of 8 pixels
+	mulu.w	#LINE_BYTES,d2
+	add.l	d0,d2
+	add.l	d0,d2
+	move.l	draw_page,a6
+	lea	-16(a6,d2.l),a6			; the last block is at BLOCKS*16(a6)
+	lea	data+TD_BACK,a0
+	add.l	d2,a0
+	move.l	#LINE_BYTES,d5
+	move.l	d1,d0
+	lsl.l	#4,d0
+	sub.l	d0,d5				; to the next row in the background
+	moveq	#BLOCKS,d0
+	sub.l	d1,d0
+	bmi	.none
+	move.l	d0,d1
+	lsl.l	#4,d1
+	sub.l	d1,a6				; the blocks left out
+	mulu.w	#10,d0
+	lea	.blocks(pc,d0.w),a4
+.row	jmp	(a4)
+.blocks
+block_at	set	16
+	rept	BLOCKS
+	movem.l	(a0)+,d0-d3
+	movem.l	d0-d3,block_at(a6)
+block_at	set	block_at+16
+	endr
+	lea	LINE_BYTES(a6),a6
+	adda.l	d5,a0
+	dbra	d4,.row
+.none	rts
+
+fill_pages				; the background on all of them
+	move.l	page_base,a1
+	moveq	#PAGES-1,d1
+.page	lea	data+TD_BACK,a0
+	move.w	#PAGE_BYTES/16-1,d0
+.copy	move.l	(a0)+,(a1)+
+	move.l	(a0)+,(a1)+
+	move.l	(a0)+,(a1)+
+	move.l	(a0)+,(a1)+
+	dbra	d0,.copy
+	dbra	d1,.page
 	rts
 
 	ifnd	BENCH
@@ -679,6 +701,9 @@ show_rate
 	divu.w	#10,d0
 	swap	d0
 .digit					; d0.w, a1 = where; keeps d0
+	move.l	a1,a2
+	sub.l	draw_page,a2
+	add.l	#data+TD_BACK,a2
 	move.w	d0,d1
 	mulu.w	#7,d1
 	lea	data+TD_FONT,a0
@@ -686,12 +711,14 @@ show_rate
 	moveq	#7-1,d1
 .line	move.b	(a0)+,d2
 	moveq	#6-1,d3
-.dot	add.b	d2,d2
-	scs	d4
-	ext.w	d4
-	move.w	d4,(a1)+
+.dot	move.w	(a2)+,d4
+	add.b	d2,d2
+	bcc.s	.around
+	moveq	#-1,d4
+.around	move.w	d4,(a1)+
 	dbra	d3,.dot
 	lea	LINE_BYTES-12(a1),a1
+	lea	LINE_BYTES-12(a2),a2
 	dbra	d1,.line
 	lea	-7*LINE_BYTES+12(a1),a1
 .none	rts
@@ -899,7 +926,6 @@ text_shot	dc.b	"SHOT00.BIN",0
 
 	bss
 	even
-black		ds.l	12
 old_ssp		ds.l	1
 old_cache	ds.l	1
 old_physbase	ds.l	1
@@ -926,13 +952,11 @@ page_base	ds.l	1
 order_base	ds.l	1			; page and buffer the DSP works for
 order_code	ds.l	1
 order_page	ds.w	1
-order_zoom	ds.w	1
 draw_page	ds.l	1			; and the 68030
 draw_code	ds.l	1
 draw_index	ds.w	1
-draw_zoom	ds.w	1
-page_zoom	ds.w	PAGES
-row_count	ds.w	1
+draw_box	ds.l	4			; what the picture covers, from the DSP,
+page_boxes	ds.l	4*PAGES			; and what is on the pages
 flip_blank	ds.l	1
 zoom		ds.w	1
 angles		ds.w	3
@@ -954,7 +978,7 @@ pictures	ds.l	1
 all_ticks	ds.l	1
 errors		ds.l	1
 units		ds.l	1
-clear_ticks	ds.l	1
+back_ticks	ds.l	1
 code_ticks	ds.l	1
 wait_ticks	ds.l	1
 bad_picture	ds.l	1			; the last one that was not drawn,

@@ -256,6 +256,82 @@ def lava_colours(phase, level):
     return out
 
 
+# ---- space --------------------------------------------------------------------
+def space():
+    """The background, RGB565: a nebula across the screen, with filaments that glow like
+    the lava, some cold gas beside it, and stars."""
+    r = random.Random(30)
+
+    def noise2(seed):
+        g = [[random.Random(seed * 7919 + y * 257 + x).random() for x in range(64)] for y in range(64)]
+
+        def at(x, y):
+            x0, y0 = math.floor(x), math.floor(y)
+            tx, ty = x - x0, y - y0
+            tx, ty = tx * tx * (3 - 2 * tx), ty * ty * (3 - 2 * ty)
+            p, q = g[y0 & 63], g[y0 + 1 & 63]
+            a, b = x0 & 63, x0 + 1 & 63
+            return (p[a] * (1 - tx) + p[b] * tx) * (1 - ty) + (q[a] * (1 - tx) + q[b] * tx) * ty
+        return at
+
+    layers = [noise2(k) for k in range(9)]
+
+    def cloud(first, x, y, octaves):
+        v, size, total = 0, 1, 0
+        for k in range(octaves):
+            v += size * layers[(first + k) % 9](x, y)
+            total += size
+            x, y, size = 2 * x + 5.3, 2 * y + 1.7, size * .55
+        return v / total
+
+    def filament(first, x, y):
+        v, size, total = 0, 1, 0
+        for k in range(4):
+            v += size * (1 - abs(2 * layers[(first + k) % 9](x, y) - 1)) ** 3
+            total += size
+            x, y, size = 2 * x + 3.1, 2 * y + 7.9, size * .6
+        return v / total
+
+    light = []
+    for y in range(H):
+        for x in range(W):
+            px, py = x * 1.25 / 62, y / 62          # 256 columns are 320 rows wide
+            wx, wy = cloud(0, px + 9, py, 3) - .5, cloud(3, px, py + 9, 3) - .5
+            qx, qy = px + 1.3 * wx, py + 1.3 * wy
+            across = (px - 2.58) * .55 + (py - 1.94) * .835 + .9 * wx
+            band = math.exp(-(across / .95) ** 2)
+            gas = max(0, cloud(1, qx, qy, 5) - .30) * 1.7
+            dust = max(0, cloud(5, qx * 1.6 + 20, qy * 1.6, 4) - .47) * 3.2
+            thread = filament(2, qx * .9 + 4, qy * .9 + 4) ** 2.2
+            warm = band * gas * max(0, 1 - dust)
+            hot = band * thread * (.25 + gas) * max(0, 1 - .8 * dust)
+            cold = math.exp(-((across + 1.25) / .8) ** 2) * max(0, cloud(6, qx + 30, qy + 12, 5) - .36) * 1.7
+            light.append([4 + 118 * warm + 330 * hot + 10 * cold,
+                          3 + 20 * warm + 118 * hot + 34 * cold,
+                          9 + 26 * warm + 22 * hot + 92 * cold])
+
+    def glow(x, y, c, v):
+        if 0 <= x < W and 0 <= y < H:
+            light[y * W + x] = [a + b * v for a, b in zip(light[y * W + x], c)]
+
+    kinds = ((255, 236, 214), (214, 226, 255), (255, 206, 150), (255, 255, 255), (255, 170, 110))
+    for n in range(430):
+        x, y, c = r.randrange(W), r.randrange(H), r.choice(kinds)
+        glow(x, y, c, .12 + .75 * r.random() ** 4)
+        if n < 26:                              # bright ones, with rays
+            v = .55 + .45 * r.random()
+            glow(x, y, c, v)
+            for d, k in ((1, .42), (2, .13)) if n < 9 else ((1, .2),):
+                for i, j in ((d, 0), (-d, 0), (0, d), (0, -d)):
+                    glow(x + i, y + j, c, v * k)
+    out = []
+    for i, c in enumerate(light):               # noise hides the steps of 5 and 6 bits
+        n = r.random() + r.random() - 1
+        q = [max(0, min(top, int(v / 255 * top + .5 + .5 * n))) for v, top in zip(c, (31, 63, 31))]
+        out.append(q[0] << 11 | q[1] << 5 | q[2])
+    return out
+
+
 def quantize(pixels):
     """(colour numbers, 14 colours): k-means over the texture's own colours."""
     count = {}
@@ -299,6 +375,7 @@ class Tables:
             self.textures, self.block_colours = zip(*blocks())
             self.phases, self.palette_of = 1, range(TEXTURES)
         self.pals = self.palettes()
+        self.back = space()
         self.sin = [round(math.sin(i * math.pi / 512) * 16384) for i in range(1024 + 256)]
         # texel column -> word of the row * 96 and the factor that brings the
         # texel down to bits 0..3; 2^23 is -1.0, so those texels lie negated
@@ -381,6 +458,7 @@ class Tables:
         add("TD_FACES", "L", word(rec))
         add("TD_TEX", "L", [w for t in range(TEXTURES) for w in self.texture_words(t)])
         add("TD_PAL", "L", self.pals)
+        add("TD_BACK", "H", self.back)
         add("TD_SIN", "h", self.sin)
         add("TD_FONT", "B", [int(FONT[c][y * 5:y * 5 + 5], 2) << 3 for c in "0123456789. " for y in range(7)])
         while len(blob) & 3:
@@ -395,8 +473,6 @@ class Tables:
         open(where + "/torus_data.i", "w").write(
             "; Written by tools/make_torus_demo.py\n" + "".join(q(*n) for n in names + numbers)
             + "".join(q(n, v & M24) for n, v in (("K_X", frac(KX / 8)), ("K_Y", frac(KY))))
-            + "".join(q(n, math.ceil(k * 2048 * NEAR * (RING_R + TUBE_R) / math.sqrt(ZOFF ** 2 - (RING_R + TUBE_R) ** 2)) + 1)
-                      for n, k in (("REACH_X", KX), ("REACH_Y", KY)))
             + "".join(q("LIGHT_" + a, round(v * 16384)) for a, v in zip("XYZ", self.light()))
             + "".join(q("STEP_%d" % i, v) for i, v in enumerate(STEP_ANGLES))
             + q("PHASES", self.phases) + q("PHASE_BYTES", (max(self.palette_of) + 1) * LEVELS * 64))
@@ -435,7 +511,7 @@ class Tables:
             if (p[2][0] - p[0][0]) * (p[3][1] - p[1][1]) - (p[2][1] - p[0][1]) * (p[3][0] - p[1][0]) <= 0:
                 continue
             heads.setdefault((p[0][2] + p[2][2] >> 1) >> 13, []).append(n)
-        page = [None] * (W * H)
+        page = self.back[:]
         st = {"faces": 0, "spans": 0, "pixels": 0, "units": 2, "palettes": 0, "pairs": 0, "far": 0}
         last, where = None, -9999
         pals = self.pals
@@ -526,7 +602,7 @@ def png(path, pixels, scale=3):
     for y in range(H * scale):
         rows.append(0)
         for x in range(W * scale * 5 // 4):
-            p = pixels[y // scale * W + x * 4 // 5 // scale] or 0
+            p = pixels[y // scale * W + x * 4 // 5 // scale]
             rows += bytes(((p >> 11) * 255 // 31, (p >> 5 & 63) * 255 // 63, (p & 31) * 255 // 31))
     chunk = lambda n, d: struct.pack(">I", len(d)) + n + d + struct.pack(">I", zlib.crc32(n + d))
     open(path, "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">2I5B", W * scale * 5 // 4, H * scale, 8, 2, 0, 0, 0))
@@ -597,20 +673,20 @@ def test(t, where, step, hatari):
             print("%s: no result, see %s/%s/hatari.log" % (name, where, name))
             bad += 1
             continue
-        n, ticks, errors, units, clear, code, wait, bad_at, bad_units, bad_flush = results[name]
+        n, ticks, errors, units, back, code, wait, bad_at, bad_units, bad_flush = results[name]
         print("%s: %d pictures, %d with lost units" % (name, n, errors)
               + ("; picture %d: %d sent, then %d" % (bad_at, bad_units, bad_flush) if errors else ""))
         bad += errors
         if name == "bench":
             ms = lambda v: v * 5 / n
-            print("  %.1f pictures/s: %.1f ms each; %.0f units; clearing %.1f, running the code %.1f, waiting for the DSP %.1f ms"
-                  % (1000 / ms(ticks), ms(ticks), units / n, ms(clear), ms(code), ms(wait)))
+            print("  %.1f pictures/s: %.1f ms each; %.0f units; background %.1f, running the code %.1f, waiting for the DSP %.1f ms"
+                  % (1000 / ms(ticks), ms(ticks), units / n, ms(back), ms(code), ms(wait)))
     shots = sorted(f for f in os.listdir(where + "/check") if f.startswith("SHOT"))
     total = {}
     for i, f in enumerate(shots):
         shot = struct.unpack(">%dH" % (W * H), open(where + "/check/" + f, "rb").read())
         page, st = t.picture(i * step)
-        wrong = sum(1 for a, b in zip(page, shot) if (a or 0) != b)
+        wrong = sum(1 for a, b in zip(page, shot) if a != b)
         bad += wrong
         for k, v in st.items():
             total[k] = total.get(k, 0) + v
