@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Tables of the torus demo (TREX/torus) and a model of its DSP program.
 
-  make_torus_demo.py data DIR [NU NT]      DIR/torus_data.bin, torus_data.i, torus.inc
+  make_torus_demo.py data DIR [NU NT [lava|blocks]]   DIR/torus_data.bin, torus_data.i, torus.inc
   make_torus_demo.py dsp LOD DIR           DIR/torus_dsp.bin, torus_dsp.i
   make_torus_demo.py test DIR STEP HATARI [OPTION...]    run DIR/check and DIR/bench,
                                            compare every STEP-th picture with the model
@@ -26,6 +26,8 @@ PATCH_U, PATCH_T = 4, 2         # textures along and around
 RING_R, TUBE_R = .162, .088     # their sum is .25, the reach of the DSP's numbers
 TEX, COLOURS, LEVELS = 96, 14, 32
 TEXTURES = 4
+PHASES = 32                     # palettes of the lava, one after the other
+SETS = ("lava", "blocks")
 W, H = 256, 240
 NEAR, ZOFF = .4, .7
 KY = .357                       # rows: X/Z*NEAR*KY*2^23 in 1/4096 of a pixel
@@ -94,7 +96,8 @@ def lettering(text, scale, x, y):
     return y < 7 and x < n and x % 6 < 5 and FONT[text[x // 6]][y * 5 + x % 6] == "1"
 
 
-def textures():
+def blocks():
+    """Bricks, planks, a steel plate and tiles, each with colours of its own."""
     fine, mid, grain = noise(1, 2, 2), noise(2, 12, 12), noise(3, 24, 2)
     tone = random.Random(4)
     tones = [[tone.uniform(-1, 1) for _ in range(16)] for _ in range(16)]
@@ -154,6 +157,105 @@ def textures():
     return out
 
 
+# ---- lava ---------------------------------------------------------------------
+# One picture of 384x96 texels for all four textures, without a seam: around the ring
+# it repeats after 384 texels, and the other half of the tube has it moved by 192.
+STRIP = TEX * TEXTURES
+ROCK, GLOW, CORE = 5, 3, 6      # colours: rock by its slope, hot rims, lava by its phase
+
+
+def field(seed, cell):
+    """Smooth noise from -1 to 1 with that symmetry."""
+    r = random.Random(seed)
+    gx, gy = STRIP // cell, 2 * TEX // cell
+    g = [[r.uniform(-1, 1) for _ in range(gx)] for _ in range(gy // 2)]
+    g += [[row[(x + gx // 2) % gx] for x in range(gx)] for row in g]
+
+    def at(x, y):
+        x, y = x / cell, y / cell
+        x0, y0 = math.floor(x), math.floor(y)
+        tx, ty = x - x0, y - y0
+        tx, ty = tx * tx * (3 - 2 * tx), ty * ty * (3 - 2 * ty)
+        p, q = g[y0 % gy], g[(y0 + 1) % gy]
+        a, b = x0 % gx, (x0 + 1) % gx
+        return (p[a] * (1 - tx) + p[b] * tx) * (1 - ty) + (q[a] * (1 - tx) + q[b] * tx) * ty
+    return at
+
+
+def lava():
+    """Plates of rock, and in the cracks between them lava that flows."""
+    r = random.Random(11)
+    size = 24
+    seeds = [((x + r.uniform(.12, .88)) * size, (y + r.uniform(.12, .88)) * size)
+             for y in range(TEX // size) for x in range(STRIP // size)]
+    grid = {}
+    for n, (x, y) in enumerate(seeds):
+        for k in (-1, 0, 1):
+            for m in (-1, 0, 1):
+                px, py = x + 192 * k + 384 * m, y + 96 * k
+                grid.setdefault((int(px // size), int(py // size)), []).append((px, py, n))
+    bend_x, bend_y, wide, rough, fine = field(1, 12), field(2, 12), field(3, 48), field(4, 4), field(5, 2)
+    swirl, tilt = field(6, 16), [(r.uniform(-1, 1), r.uniform(-1, 1)) for _ in seeds]
+
+    def rim(x, y):
+        """Distance to the nearest crack's middle, and the plate."""
+        x, y = x + 3.5 * bend_x(x, y), y + 3.5 * bend_y(x, y)
+        cx, cy = int(x // size), int(y // size)
+        near = sorted(((px - x) ** 2 + (py - y) ** 2, px, py, n) for i in range(-2, 3) for j in range(-2, 3)
+                      for px, py, n in grid.get((cx + i, cy + j), ()))
+        _, ax, ay, plate = near[0]
+        d = min(((bx - ax) * ((ax + bx) / 2 - x) + (by - ay) * ((ay + by) / 2 - y)) / math.hypot(bx - ax, by - ay)
+                for _, bx, by, n in near[1:8])
+        return d, plate, x - ax, y - ay
+
+    out = [[0] * (TEX * TEX) for _ in range(TEXTURES)]
+    for y in range(TEX):
+        for x in range(STRIP):
+            d, plate, dx, dy = rim(x, y)
+            w = 1.8 + 1.3 * wide(x, y)
+            edge = d - w + .5 * rough(x, y)
+            if edge < 0:                        # eight waves around the ring
+                c = ROCK + GLOW + int(CORE * (x / 48 + .55 * swirl(x, y) + .12 * edge)) % CORE
+            elif edge < 1.1:
+                c = ROCK + 2
+            elif edge < 2.3:
+                c = ROCK + 1
+            elif edge < 3.4 + rough(x, y):
+                c = ROCK
+            else:                               # a plate falls off to its rims, light from above
+                slope = -(dx * .7 + dy) / size * 2.2 + .55 * tilt[plate][0] + .5 * rough(x, y) + .45 * fine(x, y)
+                if edge < 4.8:
+                    slope += -1.1 if dx * .7 + dy > 0 else 1.1
+                c = max(0, min(ROCK - 1, int(2.5 + 1.25 * slope)))
+            out[x // TEX][y * TEX + x % TEX] = c
+    return out
+
+
+def heat(t):
+    """Colour of glowing lava, t from 0 to 1."""
+    stops = ((0, (70, 4, 0)), (.3, (176, 22, 0)), (.55, (240, 84, 4)), (.78, (255, 172, 28)), (1, (255, 246, 176)))
+    for (a, p), (b, q) in zip(stops, stops[1:]):
+        if t <= b:
+            return [u + (v - u) * max(0, t - a) / (b - a) for u, v in zip(p, q)]
+    return stops[-1][1]
+
+
+def lava_colours(phase, level):
+    """The rock is dark and polished; what glows does so without light."""
+    lit = max(0, level - LEVEL_MIN) / LEVEL_SPAN
+    beat = .5 + .5 * math.cos(2 * math.pi * phase / PHASES)
+    out = []
+    for i in range(ROCK):
+        shine = lit ** 9 * (.35 + .65 * i / (ROCK - 1))
+        base = [(16, 17, 26), (30, 32, 45), (48, 51, 68), (72, 77, 98), (108, 116, 142)][i]
+        out.append([v * (.25 + 1.05 * lit) + s * shine for v, s in zip(base, (120, 150, 190))])
+    out += [[v * (.75 + .25 * beat) + 14 * lit for v in c] for c in ((58, 10, 8), (122, 20, 4), (206, 58, 4))]
+    for i in range(CORE):
+        wave = .5 + .5 * math.cos(2 * math.pi * (i / CORE - phase / PHASES))
+        out.append(heat(.42 + .58 * wave ** 1.6))
+    return out
+
+
 def quantize(pixels):
     """(colour numbers, 14 colours): k-means over the texture's own colours."""
     count = {}
@@ -182,7 +284,7 @@ def quantize(pixels):
 
 # ---- tables -----------------------------------------------------------------
 class Tables:
-    def __init__(self, nu=NU, nt=NT):
+    def __init__(self, nu=NU, nt=NT, name=SETS[0]):
         if nu % PATCH_U or nt % PATCH_T:
             raise SystemExit("faces along the ring: a multiple of %d, around the tube: of %d" % (PATCH_U, PATCH_T))
         self.nu, self.nt = nu, nt
@@ -190,7 +292,13 @@ class Tables:
         most = min((0x3EA9 - XSV - 6 * H) // 3, (0x4000 - YBASE) // (3 + RECORD))
         if nu < 12 or nt < 8 or self.nf > most:
             raise SystemExit("at least 12 x 8 faces (a span is %d pixels at most), %d at most (the DSP's memory)" % (MAX_COUNT, most))
-        self.textures = textures()
+        self.set = SETS.index(name)
+        if name == "lava":                      # one palette for all four
+            self.textures, self.phases, self.palette_of = lava(), PHASES, [0] * TEXTURES
+        else:
+            self.textures, self.block_colours = zip(*blocks())
+            self.phases, self.palette_of = 1, range(TEXTURES)
+        self.pals = self.palettes()
         self.sin = [round(math.sin(i * math.pi / 512) * 16384) for i in range(1024 + 256)]
         # texel column -> word of the row * 96 and the factor that brings the
         # texel down to bits 0..3; 2^23 is -1.0, so those texels lie negated
@@ -222,7 +330,7 @@ class Tables:
 
     def texture_words(self, t):
         """Column of words after column of words, 96 rows each."""
-        px = self.textures[t][0]
+        px = self.textures[t]
         out = []
         for word in range(TEX // 6):
             for y in range(TEX):
@@ -234,16 +342,21 @@ class Tables:
         return out
 
     def palettes(self):
+        """For each phase, palette and light level 16 longs, each a colour twice."""
         out = []
-        for _, colours in self.textures:
-            for level in range(LEVELS):
-                f = level / 25
-                row = []
-                for c in colours:
-                    r, g, b = (min(255, v * f) for v in c)
-                    p = int(r / 255 * 31 + .5) << 11 | int(g / 255 * 63 + .5) << 5 | int(b / 255 * 31 + .5)
-                    row.append(p << 16 | p)
-                out += row + [0, 0]
+        for phase in range(self.phases):
+            for p in range(max(self.palette_of) + 1):
+                for level in range(LEVELS):
+                    if self.set:
+                        colours = [[v * level / 25 for v in c] for c in self.block_colours[p]]
+                    else:
+                        colours = lava_colours(phase, level)
+                    row = []
+                    for c in colours:
+                        r, g, b = (min(255, v) for v in c)
+                        v = int(r / 255 * 31 + .5) << 11 | int(g / 255 * 63 + .5) << 5 | int(b / 255 * 31 + .5)
+                        row.append(v << 16 | v)
+                    out += row + [0, 0]
         return out
 
     def write(self, where):
@@ -264,10 +377,10 @@ class Tables:
         add("TD_BASE", "L", word(c for v in self.base for c in v))
         rec = []
         for v, n, t, u0, v0 in self.faces:
-            rec += [0] + [XSV + i for i in v] + n + [XTEX + t * TEX * TEX // 6 - UV0, t * LEVELS * 64, u0, v0]
+            rec += [0] + [XSV + i for i in v] + n + [XTEX + t * TEX * TEX // 6 - UV0, self.palette_of[t] * LEVELS * 64, u0, v0]
         add("TD_FACES", "L", word(rec))
         add("TD_TEX", "L", [w for t in range(TEXTURES) for w in self.texture_words(t)])
-        add("TD_PAL", "L", self.palettes())
+        add("TD_PAL", "L", self.pals)
         add("TD_SIN", "h", self.sin)
         add("TD_FONT", "B", [int(FONT[c][y * 5:y * 5 + 5], 2) << 3 for c in "0123456789. " for y in range(7)])
         while len(blob) & 3:
@@ -277,14 +390,16 @@ class Tables:
         q = lambda n, v: "%-15s equ\t%d\n" % (n, v)
         open(where + "/torus.inc", "w").write("; Written by tools/make_torus_demo.py\n" + "".join(
             q(*n) for n in numbers + [("FACES_U", self.nu), ("FACES_T", self.nt), ("K_Z", frac(ZOFF)), ("K_NEAR", frac(NEAR)), ("LEVEL_SPAN", LEVEL_SPAN),
-                                      ("LEVEL_MIN", LEVEL_MIN), ("MOST", MAX_COUNT)]))
+                                      ("LEVEL_MIN", LEVEL_MIN), ("MOST", MAX_COUNT),
+                                      ("TEXTURE_SET", self.set)]))
         open(where + "/torus_data.i", "w").write(
             "; Written by tools/make_torus_demo.py\n" + "".join(q(*n) for n in names + numbers)
             + "".join(q(n, v & M24) for n, v in (("K_X", frac(KX / 8)), ("K_Y", frac(KY))))
             + "".join(q(n, math.ceil(k * 2048 * NEAR * (RING_R + TUBE_R) / math.sqrt(ZOFF ** 2 - (RING_R + TUBE_R) ** 2)) + 1)
                       for n, k in (("REACH_X", KX), ("REACH_Y", KY)))
             + "".join(q("LIGHT_" + a, round(v * 16384)) for a, v in zip("XYZ", self.light()))
-            + "".join(q("STEP_%d" % i, v) for i, v in enumerate(STEP_ANGLES)))
+            + "".join(q("STEP_%d" % i, v) for i, v in enumerate(STEP_ANGLES))
+            + q("PHASES", self.phases) + q("PHASE_BYTES", (max(self.palette_of) + 1) * LEVELS * 64))
         print("%d faces, %d bytes of tables; a texture is %d words" % (self.nf, len(blob), TEX * TEX // 6))
 
     @staticmethod
@@ -323,14 +438,15 @@ class Tables:
         page = [None] * (W * H)
         st = {"faces": 0, "spans": 0, "pixels": 0, "units": 2, "palettes": 0, "pairs": 0, "far": 0}
         last, where = None, -9999
-        pals = self.palettes()
+        pals = self.pals
+        now = step % self.phases * (max(self.palette_of) + 1) * LEVELS * 16
         for key in sorted(heads, reverse=True):
             for n in reversed(heads[key]):
                 st["faces"] += 1
                 v, normal, t, u0, v0 = self.faces[n]
                 lit = max(0, sum(2 * a * b for a, b in zip(light, normal)) >> 24)
                 level = (2 * lit * LEVEL_SPAN >> 24) + LEVEL_MIN
-                px = self.textures[t][0]
+                px, t = self.textures[t], self.palette_of[t]
                 u1, v1 = u0 + self.du, v0 + self.dv
                 c = [(sv[i][0], sv[i][1], a, b) for i, a, b in zip(v, (u0, u0, u1, u1), (v1, v0, v0, v1))]
                 f = [p[1] + 2047 >> 12 for p in c]
@@ -381,7 +497,7 @@ class Tables:
                     for x in range(count):
                         assert -INSET < u - u0 < self.du + INSET and -INSET < w - v0 < self.dv + INSET
                         col = px[((w * UV >> 16) - UV0) * TEX + (u * UV >> 16) - UV0]
-                        page[here + x] = pals[(t * LEVELS + level) * 16 + col] & 65535
+                        page[here + x] = pals[now + (t * LEVELS + level) * 16 + col] & 65535
                         if col == held:
                             st["pairs"] += 1
                             held = None
@@ -444,7 +560,7 @@ def dsp(lod, where):
 def sizes(where):
     found = dict(line.split("equ") for line in open(where + "/torus.inc") if "equ" in line)
     found = {k.strip(): int(v) for k, v in found.items()}
-    return found["FACES_U"], found["FACES_T"]
+    return found["FACES_U"], found["FACES_T"], SETS[found["TEXTURE_SET"]]
 
 
 def test(t, where, step, hatari):
@@ -515,7 +631,7 @@ def main():
         raise SystemExit(__doc__)
     where = sys.argv[2]
     if sys.argv[1] == "data":
-        Tables(*map(int, sys.argv[3:5])).write(where)
+        Tables(*map(int, sys.argv[3:5]), *sys.argv[5:6]).write(where)
         return
     if sys.argv[1] == "dsp":
         dsp(sys.argv[2], sys.argv[3])

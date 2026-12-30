@@ -12,7 +12,11 @@
 ; was lost on the way, and after the instruction cache was emptied: the DMA
 ; writes past it.
 ;
-; Keys: R and F zoom in and out, Space stops and starts, Esc leaves.
+; The colours are tables in the 68030's memory, one per light level.  The lava has
+; PHASES sets of them: what glows ignores the light, and the waves in it move
+; although the DSP's texture never changes.
+;
+; Keys: R and F zoom in and out, Space stops and starts the torus, Esc leaves.
 ;
 ; BENCH=n   n steps of a fixed motion, then TORUS.RES (see results)
 ; CHECK=k   with BENCH: every k-th picture goes to SHOTS.BIN
@@ -340,7 +344,9 @@ order
 	bsr	dsp_send
 	move.l	order_base,d0
 	bsr	dsp_send
-	move.l	#data+TD_PAL,d0
+	move.w	phase,d0			; the lava flows by changing palettes
+	mulu.w	#PHASE_BYTES,d0
+	add.l	#data+TD_PAL,d0
 	bra	dsp_send
 
 ; What the DSP has sent becomes what is drawn.  d0 = units it has sent, up to and
@@ -386,6 +392,9 @@ motion
 	ifd	BENCH
 	move.l	step,d0
 	addq.l	#1,step
+	move.w	d0,d1
+	andi.w	#PHASES-1,d1
+	move.w	d1,phase
 	move.l	d0,d1
 	move.l	d0,d2
 	mulu.l	#STEP_0,d0
@@ -396,6 +405,9 @@ motion
 	move.l	d3,d4
 	sub.l	last_ticks,d3
 	move.l	d4,last_ticks
+	lsr.l	#3,d4				; 32 of them in 1.3 seconds
+	andi.w	#PHASES-1,d4
+	move.w	d4,phase
 	move.w	zoom,d0
 	tst.b	keys+KEY_R
 	beq.s	.not_r
@@ -924,6 +936,7 @@ row_count	ds.w	1
 flip_blank	ds.l	1
 zoom		ds.w	1
 angles		ds.w	3
+phase		ds.w	1
 step		ds.l	1
 moved		ds.l	1
 last_ticks	ds.l	1

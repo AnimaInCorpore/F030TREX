@@ -82,17 +82,17 @@ display shows only what the model reaches, which gives 5.63 instead of 4.92 pict
 Hatari's real-time tour. V switches between rows and columns, rows only and the whole page.
 Not tried on a Falcon yet ([section 1.7](OPTIMIZATION.md#17-which-processor-sets-the-pace-and-what-an-optimization-can-bring-2026-12-29)).
 
+**A torus drawn by code the DSP writes.** `make torus` builds `TREX/torus/build/TORUS.TOS` (any Falcon with 4 MB, RGB or VGA): 720 faces of
+rock and flowing lava. The 16-colour textures lie in the DSP, which sends the 68030 the instructions that draw each picture, about 14 a second in cycle-exact Hatari.
+`make torus_run` starts it there, `TORUS_FACES="24 12"` sets another number of faces along the ring and around the tube,
+`TORUS_TEXTURE=blocks` the first textures. R and F zoom, Space stops the torus, Esc leaves. Not tried on a Falcon yet
+([section 3.23](OPTIMIZATION.md#323-the-torus-demo-322-as-a-program-2026-12-31)).
+
 **Films on the same renderer.** `make DOSBOX=/path/to/dosbox FILM=chase film` builds a
 TIE fighter hunting an X-wing through an asteroid field. It is computed while it
 runs, endless and never the same twice, sometimes from the pilots' seats (256 columns, about
 16 pictures a second in cycle-exact Hatari). `FILM=hoth` is two AT-ATs in a snowstorm (256 columns, 12.5 a
 second), `FILM=hoth_hires` one of them at 640x312 and `FILM=destroyer` a Star
-**A torus drawn by code the DSP writes.** `make torus` builds `TREX/torus/build/TORUS.TOS` (any Falcon with 4 MB, RGB or VGA): 720 faces whose
-16-colour textures lie in the DSP, which sends the 68030 the instructions that draw each picture, about 14 a second in cycle-exact Hatari.
-`make torus_run` starts it there, `TORUS_FACES="24 12"` sets another number of faces along the ring and around the tube.
-R and F zoom, Space stops, Esc leaves. Not tried on a Falcon yet
-([section 3.23](OPTIMIZATION.md#323-the-torus-demo-322-as-a-program-2026-12-31)).
-
 Destroyer before the Death Star at 640x256 (both 8.3 a second). `FILM=chase_hires` is
 the chase at 640x256 and 9.5 pictures a second; it needs 14 MB. `make FILM=chase
 film_run` plays the result, `film_bench` measures. These are made from locally
