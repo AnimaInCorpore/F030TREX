@@ -8801,7 +8801,7 @@ needs 18 % more. Colours would be the smaller problem: 14 a page are 6.4 to 7.2 
 - **Widths of 48, 96 or 192** give rows of 8, 16 or 32 words: 48x48 is 384 words, 96x96 1,536. A width of 128 wastes part of a word in each row (2,816 words for 128x128).
 - **No division a pixel:** let U run in sixths, so that its whole part is the word and its fraction the texel in it. A table of six powers of 16 and one `mpy` bring the
   texel down.
-- **Cost:** 16 to 20 instruction cycles a pixel as built in 3.23; the loop that sends addresses takes 4. The link leaves 32 a unit, but
+- **Cost by instruction count.** The current loop in 3.23 takes 16 DSP instructions per pixel, down from 16 to 20. The loop that sends addresses takes 4. The link leaves 32 instruction cycles a unit, but
   spans and faces cost the DSP more than their units take, so there the DSP sets the pace. A ready instruction in each word saves most of the
   pixel's cost and takes six times the memory.
 
@@ -8813,18 +8813,51 @@ For a scene of this repository it is worth another look only if its textures are
 texel in the DSP, 14 colours, 32 light levels. They show lava between plates of rock, or with `TORUS_TEXTURE=blocks` bricks, planks, steel and tiles. Behind it are stars and a nebula. Every pixel of the torus is drawn by 68030 code that the DSP has written for this one picture. `TORUS_FACES="24 12"`
 sets another number of faces. `make torus_test` compares eight pictures with a model of the arithmetic in `tools/make_torus_demo.py` and takes the time.
 
-**Measured**, 128 steps of a fixed motion at full size, Hatari `bb1c5b80` with its `videl.c` changed, cycle-exact, 16 MHz, 4 MB, data cache off,
-DMA and Videl on the bus. No physical Falcon. All pixels of the compared pictures equal the model, and no unit was lost. Times are sums of 5 ms ticks. RGB and lava unless the row says otherwise.
+**Measured after combining texture lookup and instruction emission**, 128 steps of a fixed motion at full size, Hatari `6754f703`,
+cycle-exact, 16 MHz, 4 MB, data cache disabled by the program, DMA and Videl on the bus. No physical Falcon. Times are sums of 5 ms ticks.
+RGB and lava unless the row says otherwise. Drawn faces and spans are the model's means over the eight checked pictures.
+The link column is a lower bound per stream calculated at 2 µs per unit. Transmission overlaps both processors' work.
+The host calls `take` before testing the stop count, so it receives 129 streams for 128 displayed pictures.
+The test now divides units by 129. All times still include the final wait and use 128 as the divisor, as in the original benchmark.
 
-| Faces | Drawn | Spans | Units | Pictures/s | A picture, ms | Link alone, ms | 68030: code | background | waiting for the DSP |
+| Faces | Drawn | Spans | Units/stream | Pictures/s | A picture, ms | Link alone, ms | 68030: code | background | waiting for the DSP |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 36 x 20 = 720 | 320 | 3,849 | 26,072 | 14.6 | 68.6 | 52 | 23.4 | 19.5 | 25.3 |
-| the same on VGA | 320 | 3,849 | 26,072 | 13.8 | 72.7 | 52 | 29.8 | 24.0 | 18.2 |
-| 720, `blocks` | 320 | 3,849 | 25,824 | 14.6 | 68.7 | 52 | 23.4 | 19.6 | 25.1 |
-| 24 x 12 = 288 | 126 | 2,452 | 21,951 | 19.4 | 51.6 | 44 | 19.6 | 21.5 | 9.9 |
-| 12 x 8 = 96 | 44 | 1,529 | 18,765 | 22.4 | 44.7 | 38 | 16.4 | 27.1 | 0.8 |
+| 36 x 20 = 720 | 320 | 3,849 | 25,870 | 15.5 | 64.5 | 52 | 23.1 | 19.8 | 20.9 |
+| the same on VGA | 320 | 3,849 | 25,870 | 14.0 | 71.3 | 52 | 30.1 | 24.6 | 16.0 |
+| 720, `blocks` | 320 | 3,849 | 25,624 | 15.5 | 64.5 | 51 | 23.5 | 20.2 | 20.4 |
+| 24 x 12 = 288 | 126 | 2,452 | 21,781 | 19.8 | 50.5 | 44 | 19.6 | 21.5 | 8.9 |
+| 12 x 8 = 96 | 44 | 1,529 | 18,620 | 22.4 | 44.6 | 37 | 16.3 | 27.1 | 0.7 |
 
-What the background costs, 720 faces, the same 128 steps:
+**Same-build comparison against `3ff0f1b` (720 faces, lava).** RGB fell from 68.6 to 64.5 ms, VGA from 72.7 to 71.3 ms.
+Both versions sent 3,337,268 units in total. The old 26,072 included a share of the extra stream.
+RGB spent 25.3 ms waiting before the change and 20.9 ms afterwards.
+At this stream length even a continuously busy link needs about 51.7 ms. The 96-face run has only 0.7 ms of host wait left.
+
+Successive RGB builds measured 66.0 ms with the combined pixel loop alone, 65.5 with the new span addressing,
+64.7 with paired loads and on-chip culling, and 64.5 with the shorter edge loop. These are whole frames.
+The following instruction counts come from the listing, without interrupt or contention costs.
+
+- The old two passes took 11 instructions to sample plus a branch-dependent cost to emit. One 16-instruction loop now
+  samples and emits without a branch on colour. The old span scratch at Y:$B0 is free. L:$34–$36 pairs the count scale
+  with the width, the texture base with the UV scale, and the `lea` displacement with the end x.
+- B holds the pending unit. The first is the displacement in B1 with the positive end x in B0, so even a displacement
+  resembling a `move.w` cannot match. Each iteration writes B1, saving its slot in R6. L:colour supplies both opcodes.
+  `cmp x0,b x0,b` tests the previous word and loads the single. On equality `teq x1,b r6,r3` selects the long and
+  restores the slot together. A long cannot match the next single. Flush B1 once after the loop, before checking the ring.
+- Add 255 to x at projection. Both endpoints get the same bias, so differences and the interpolation step stay exact.
+  During the face, `pos` holds the row start minus A6 in bytes times 256. Empty rows advance it by a stride.
+  Subtract it from the address past the final row to recover A6, including after an absolute `lea` with no pixels.
+  The edge loop loads the step from Y through R5 beside the last multiply and takes five instructions per row, down from seven.
+
+**Checks.** Run `make torus_test` with the defaults, `TORUS_TEXTURE=blocks`, or `TORUS_FACES="24 12"` or `"12 8"`.
+For VGA use the default mesh and change only `--monitor rgb` to `--monitor vga` in the test invocation. All five runs matched
+the model at steps 0, 17, …, 119, with no lost units in the 120-step check or the 128-step timing run and no trails in 80 outline pairs each.
+A separate temporary RGB build checked 72 changing views against the old DSP. For i = 0 through 71 use motion step 13i,
+zoom 64 + (47 × 13i mod 193), pad the shorter DSP image to preserve host addresses and save each stream through the `rts`
+and the drawn page. All 2,046,972 stream bytes and 8,847,360 page bytes matched.
+
+**Earlier background comparison**, before the loop changes, 720 faces, the same 128 steps on Hatari `bb1c5b80` with modified `videl.c`.
+Only RGB was checked against the model in this experiment.
 
 | Restored | RGB: pictures/s | A picture, ms | background | VGA: pictures/s | A picture, ms | background |
 |---|---:|---:|---:|---:|---:|---:|
@@ -8833,8 +8866,6 @@ What the background costs, 720 faces, the same 128 steps:
 | the same without the copying (wrong pictures) | 14.6 | 68.6 | 14.5 | 14.0 | 71.6 | 17.6 |
 | the box around the last torus | 14.0 | 71.5 | 27.0 | 12.1 | 82.9 | 34.2 |
 | a fixed black box, no background | 14.2 | 70.6 | 14.0 | 12.7 | 78.6 | 17.7 |
-
-Drawn faces and spans are the model's means of the eight pictures, the link is the units at 2 us. A picture has 22,000 to 23,500 pixels. The rows on VGA were timed but not compared with the model.
 
 - **The 68030 is not what holds the picture up:** 23.5 ms for 23,500 pixels are 16 clocks a pixel with spans of six, palettes and the DMA on the bus (13.1 in 3.22's table without
   them), and it waits for more than a quarter of the time. There is no measured counterpart that fetches texels from ST-RAM for this torus.
@@ -8853,7 +8884,7 @@ Drawn faces and spans are the model's means of the eight pictures, the link is t
   The fastest copy makes the slowest picture. Hatari's source has the reason: its loop runs a whole 68030 instruction, then serves the crossbar's clock, then runs the DSP, so a unit can pass
   only once an instruction. Twelve registers take about 150 clocks, a unit 32. The pieces that are copied now are so short that `move.l` does it. A Falcon's DMA should get the bus between two accesses of a
   `movem.l`; *not measured*, and twelve registers may be the better choice for a large copy there.
-- **The DSP sets the pace, then the link.** By instruction count, *not measured*: 11 cycles a texel, 5 for an instruction of one pixel and 9 for the second pixel of a pair, about
+- **The DSP set the pace, then the link.** Earlier cost model for the two passes, *not measured*: 11 cycles a texel, 5 for an instruction of one pixel and 9 for the second pixel of a pair, about
   75 a span and 700 a face, most of that its four edges. A span's own two units take the link 64, a face's palette 128. The first version took 80 ms: one look at the ring
   a span instead of a face, `(Rn+Nn)` instead of table addresses that are the index itself, and two divisions an edge instead of one were most of the difference.
 - **Pairs** (`move.l`) save close to 30 % of the pixels' instructions: 6,700 of 23,500, 7,000 with `blocks`.
@@ -8867,7 +8898,8 @@ How it works, beyond what 3.22 says:
 - **One picture for all four textures,** 384x96 texels: it repeats after 384 around the ring, and the tube's other half has it moved by 192, so there is no seam. They share a palette, which
   saves few loads (271 instead of 296), as the light changes from face to face.
 - **DSP memory:** textures X:$1800-$2FFF, 1,536 words each; ring of 2,048 units X:$1000; vertices and faces Y:$C00 up, 15 words a face; corners on the screen and a face's edges X:$3000 up.
-  Program P:$40-$2D4, all loops over spans and texels on the chip. At most 755 faces. TOS's loader at X:$3EA9 is left alone.
+  Main program P:$40-$1F5 on chip, including culling, edges, spans and texels. Constants and external code including the infrequent absolute `lea` occupy P:$200-$2C2.
+  At most 755 faces. TOS's loader at X:$3EA9 is left alone.
 - **Host words a picture:** command 3, matrix (rows z, x, y), light in the model's space, two scales, page address, palette address; answer: the units up to the `rts`.
 - **Background:** 256x240 RGB565, 120 KB in the program, painted by `space()` in `tools/make_torus_demo.py` and copied to all three pages at the start.
 - **The outline:** a torus is all balls whose centres lie on the ring. 32 of them are projected as discs (tables by depth for the ring's and the ball's radius, by radius and row for a disc's width). From
@@ -8881,12 +8913,73 @@ How it works, beyond what 3.22 says:
   its reach gets `lea xxx.l,a6` first.
 - **Order:** back to front, 544 buckets of depth. No hidden-surface removal: a torus covers little of itself, and each hidden pixel costs a unit.
 - **Safety:** the 68030 runs a buffer only when the DSP says it is complete, the `rts` is where the count puts it, nops follow, and the DMA has not received more than the flush explains; it empties the
-  instruction cache before each run. The code gets the page's address when it is made, a picture before it is drawn. Units still in the ring are never fewer than 288, more than the DSP can fall
-  behind between two looks, so a `move.w` can still become a `move.l` after it was written.
+  instruction cache before each run. The code gets the page's address when it is made, a picture before it is drawn. During generation the ring check enables
+  transmission only with at least 288 units queued. That margin protects the last slot until the next check, so a `move.w` can still become a `move.l` after it was written.
 - **A trap met on the way:** an edge-on face can send `lea xxx.l` and then have no pixel. If the next face is not told where A6 is now, its `lea d16` goes astray, and the code
   writes over other memory. The model has to count such units, too, or the comparison passes for the wrong reason.
 
 Keys: R and F zoom, Space stops the torus but not the lava, Esc leaves; the pictures a second stand in the corner, a second number appears only if pictures were dropped.
+
+#### 3.23a Shorter SSI stream with pairs of colour indices (2026-12-31)
+
+`make TORUS_STREAM=pairs torus` keeps the same projection, face order, texture sampling, lighting and background.
+The DSP generates offsets into two resident 68030 drawing loops instead of sending the instructions themselves.
+`TORUS_STREAM=native` remains the default for the demo of generated machine code. The two formats are selected at
+build time in both assemblers and the table generator. They share the host command, DMA setup and double buffering.
+
+**Measured** with `make TORUS_STREAM=pairs torus_test`, adding `TORUS_FACES="24 12"` or the other dimensions below.
+Same 128 steps and Hatari `6754f703` as 3.23, cycle-exact 16 MHz, 4 MB, Videl contention, RGB and lava unless specified.
+No physical Falcon results. Times in ms. The host columns overlap transmission and DSP work.
+
+| Stream and mesh | Units/stream | Pictures/s | Frame | Background | Draw | Host wait |
+|---|---:|---:|---:|---:|---:|---:|
+| Native 36 × 20 | 25,870 | 15.5 | 64.5 | 19.8 | 23.1 | 20.9 |
+| Pairs 36 × 20 | 20,987 | 17.3 | 57.9 | 17.9 | 33.2 | 6.4 |
+| Pairs 36 × 20 VGA | 20,987 | 15.5 | 64.3 | 21.6 | 41.6 | 0.5 |
+| Pairs 36 × 20 blocks | 21,026 | 17.3 | 57.9 | 17.9 | 33.2 | 6.2 |
+| Pairs 28 × 16 | 18,957 | 19.6 | 51.1 | 18.8 | 31.1 | 0.7 |
+| Pairs 28 × 14 | 18,403 | 19.9 | 50.2 | 18.9 | 30.2 | 0.5 |
+| Pairs 24 × 16 | 18,453 | 19.9 | 50.2 | 18.9 | 30.2 | 0.5 |
+| Pairs 32 × 12 | 18,326 | 19.7 | 50.7 | 19.7 | 30.0 | 0.5 |
+| Pairs 24 × 12 | 17,344 | 20.3 | 49.3 | 19.4 | 28.9 | 0.4 |
+| Pairs 12 × 8 | 14,416 | 19.9 | 50.2 | 25.2 | 24.1 | 0.3 |
+
+**Where the time went.** At 720 faces, 3,337,268 units became 2,707,268 over 129 streams, down 18.9%.
+At 2 µs per unit the theoretical link floor fell from 51.7 to 42.0 ms. Removing the background in a temporary
+build gave 57.9 ms on RGB with incorrect pictures. For 20 pictures/s at full detail the DSP has to do less work,
+and even the host spent 51.1 ms drawing and restoring. Further compression alone has little room on VGA.
+At 96 faces the native loop still wins. The expense of restoring a coarser outline grows as the mesh shrinks.
+
+The first pair build took 67.7 ms on RGB. The odd and even loops began 246 bytes apart, so their most used
+instructions replaced each other in the 256-byte instruction cache. At 384 bytes apart, with the palette handler
+moved as well, drawing fell from 47.1 to 38.5 ms and the frame to 59.6 ms. Enabling the data cache gave the
+57.9 ms row above. These are whole-build comparisons. The cache placement explanation is an inference from
+the addresses and timings.
+
+**Protocol and ownership.** After the padding word, each command has two 16-bit words. The first is a byte offset
+from `draw_pairs.even`. The host reads the second as an unsigned word. The 68030 saves the ordered palette base
+alongside the page, then copies both to the drawing state before ordering the next frame. The DSP still receives
+both addresses in the 16-word picture request but the pair stream is independent of them.
+
+- A span of n pixels sends `6 * (39 - floor(n/2)) + 384 * (n mod 2)` and the page pixel index `256*y + x`.
+  Each full pair sends one word `left + 16*right`. An odd last pixel sends its index alone. The 68030 uses
+  `move.w (a0)+,d3` and `move.l (a1,d3.l*4),(a6)+` per pair. The odd tail takes only the table entry's high word.
+  A2 holds the page, A4 the palette phase, A5 the loop base. D1 and D3 stay zero-extended.
+- Offset 768 selects a palette. The argument is 128 times the combined texture-palette and light index.
+  A1 becomes A4 plus eight times this argument. Each level holds 256 RGB565 pairs (1,024 bytes).
+  Lava uses 1 MiB for 32 phases, up from 64 KiB. Blocks uses a single 128 KiB phase.
+- Offset 770 returns. Its second word is the existing `$4e75` marker. The sender counts both, then flushes as
+  before. After stopping record DMA the host invalidates the data cache **before** checking the trailer.
+  The length, marker and following nops still gate drawing. The CPU never fetches instructions from the pair buffer.
+- The DSP uses X and Y at $00–$0F for shifted nibbles, Y:$A0–$EE for the 79 length entries addressed through
+  R6+N6, and the same X:$1000 ring and texture memory. R6 holds the first colour during a pair.
+  The main on-chip program ends at P:$1E5 and the external image at P:$2B2. Existing ring checks remain conservative
+  since even a one-pixel span uses at most the old three words.
+
+**Validation.** Every pair row above matched the model at all eight sampled steps with no lost units or trails in
+the outline checks. The 72 zoom views of 3.23 also matched the native pages and the model, with the expected number
+of stream words in every view. The pair benchmark now checks total units including the extra stream against
+the model, since every span length determines its word count regardless of colours.
 
 ## 4. Work already assigned to the DSP
 

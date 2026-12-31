@@ -17,6 +17,12 @@
 ; and rts behind the last one.  The first unit of a picture is padding, FLUSH
 ; units of nop push the rts out of the DMA's FIFO.
 ;
+; PAIR_STREAM instead sends two-word commands to resident 68030 code.
+; A span carries a byte offset into draw_pairs and an absolute pixel index,
+; then colour pairs (left + 16 * right) and a single if the count is odd.
+; PAIR_PAL changes palettes. PAIR_PAL+2 ends with the same $4e75 marker.
+; X:0 and Y:0 hold shifted nibbles, Y:$a0..$ee holds span entry offsets.
+;
 ; Faces come from back to front: buckets of equal depth, no hidden surfaces.
 ;
 ; Commands (first host word):
@@ -28,7 +34,6 @@
 ;
 ; X:0      colour -> move.l (a unit)                Y:0    -> move.w
 ; X:$40    texel column -> word of the row * 96     Y:$40  -> factor for the shift
-;                                                   Y:$b0  colours of a span
 ; X:$200   depth buckets                            Y:$200 = P:$200, the program
 ; X:$800   1/width in 1/16 of a pixel
 ; X:$1000  transmit ring                            Y:$c00 vertices, then faces
@@ -36,8 +41,9 @@
 ; X:$3000  corners on the screen: x, y, z;          texture, palette, u, v)
 ;          edges of a face                          X:$3ea9 TOS's loader: not touched
 ;
-; x is in 1/512 of a pixel, so its upper bits are, 8 bits further up, a distance in
-; bytes; y is in 1/4096.  u and v are in 1/65536 of 160 texels and start at 64, so
+; x is in 1/512 of a pixel with 255 added at projection for rounding. Its upper
+; bits are a byte distance shifted left by 8. y is in 1/4096.
+; u and v are in 1/65536 of 160 texels and start at 64, so
 ; the column is at once its address in the table.
 ; -----------------------------------------------------------------------------
 	include	'ioequ.inc'
@@ -62,7 +68,6 @@ YBASE	equ	$0c00
 YFACE	equ	YBASE+3*NVERT
 RECORD	equ	12
 COLUMN	equ	$40
-ROW	equ	$b0
 
 WAITTX	macro
 	jclr	#m_tde,x:<<m_sr,*
@@ -72,6 +77,25 @@ GETW	macro	dst
 	movep	x:<<m_hrx,dst
 	endm
 
+; Step U/V in R4/R5. On the second sample, use the R2 address delay
+; to fetch the low nibble saved by the first. A1 returns the colour.
+PAIR_TEXEL macro second
+	mpy	x0,y0,a	r5,x1
+	mpy	x1,y0,b	a1,r1
+	add	y1,b	(r5)+n5
+	move	l:(r1),x
+	add	x1,b	(r4)+n4
+	move	b1,r2
+	IF	second
+	move	y:(r6),b		; first colour in bits 8..11
+	ELSE
+	nop
+	ENDIF
+	move	x:(r2),x1
+	mpy	x1,x0,a	n3,x1
+	and	x1,a	r4,x0
+	endm
+
 	org	x:$10
 mat	ds	9			; what the host sends with a picture
 light	ds	3
@@ -79,6 +103,7 @@ kx	ds	1
 ky	ds	1
 page	ds	1
 palette	ds	1
+	org	x:$22			; put kcount just beyond Y:corners
 konst					; constants, from P memory
 k2048	ds	1
 k128	ds	1
@@ -89,8 +114,6 @@ kmask	ds	1
 k511	ds	1
 kwidth	ds	1
 k8192	ds	1
-kcount	ds	1
-kuv	ds	1
 kspan	ds	1
 klevel	ds	1
 kinv	ds	1
@@ -100,11 +123,13 @@ kmargin	ds	1
 kroom	ds	1
 kvert	ds	1
 kedge	ds	1
+kcount	ds	1			; L:kcount = scale, width in 1/512 pixels
 konst_end
-texture	ds	1
+texture	ds	1			; L:texture = texture base, coordinate scale
+disp	ds	1			; L:disp = lea displacement, end x
 last	ds	1			; palette in the registers
-pos	ds	1			; where a6 is, and the row's start: address * 256,
-line	ds	1			; so the upper 16 bits of a difference are d16
+pos	ds	1			; A6 between faces, row start minus A6 within a face
+line	ds	1			; first row, then row past the face (both in bytes * 256)
 seen	ds	1			; row of the last span, as an address in the edges
 pages	ds	1			; page * 256
 
@@ -127,13 +152,17 @@ where	ds	1			; row of a6 * 6
 where0	ds	1
 	org	y:$20
 corners	ds	20			; row, y, x, u, v of each; modulo 20
+count	ds	1
+kuv	ds	1
+ending	ds	1
 top	ds	1
 rows	ds	1
 rows2	ds	1
 dt	ds	1
-ending	ds	1
-count	ds	1
 piece	ds	1
+	IF	kcount-mat!=count-kzoff
+	FAIL	'X and Y span variables must align for L reads'
+	ENDIF
 
 	org	l:$3e
 round	ds	1			; so that a multiplication by 2048 gives the
@@ -223,6 +252,7 @@ ring_low
 	bclr	#14,x:<<m_crb
 	rts
 
+	IF	PAIR_STREAM==0
 ; Address X0 as two units.  Changes a, x, y0.
 address
 	move	x:<k128,y0
@@ -234,6 +264,7 @@ address
 	move	x1,x:(r3)+
 	rts
 
+	ENDIF
 ; ---- A face -----------------------------------------------------------------
 face_next
 	move	y:<node,a
@@ -270,6 +301,19 @@ corner_end
 	move	b1,x0
 	mpy	x0,y0,b	y:(r6)+,x1
 	move	b0,x0
+	IF	PAIR_STREAM
+	move	y:(r6)+,a
+	add	x0,a	x1,x:<texture
+	move	x:<last,x0
+	cmp	x0,a	a1,x:<last
+	jeq	<same_palette
+	move	#>PAIR_PAL*256,x0
+	move	x0,x:(r3)+
+	move	#>256,y1		; level * 64 -> level * 128 in SSI bits 23..8
+	move	a1,x0
+	mpy	x0,y1,a
+	move	a0,x:(r3)+
+	ELSE
 	move	x:<palette,a
 	add	x0,a	x1,x:<texture
 	move	y:(r6)+,x0
@@ -282,6 +326,7 @@ corner_end
 	move	x0,x:(r3)+
 	move	a1,x0
 	jsr	<address
+	ENDIF
 same_palette
 
 	; Texture coordinates of the corners
@@ -337,7 +382,7 @@ same_palette
 	tlt	y0,b
 	sub	a,b	y:<kmost,x1
 	cmp	x1,b	y:<rows,y0
-	jgt	<face_next		; no room for it in Y:ROW
+	jgt	<face_next		; outside the bound used for pieces
 	move	y:<kleast,x0
 	add	x0,b	y:<kpiece,x0
 	move	b,x1
@@ -412,14 +457,13 @@ edge_part
 	move	y:(r4)+n4,y1
 	sub	y1,a	b,x1
 	move	a,y1
+	move	#dt,r5			; fetch the step beside the last MAC
 	move	y:(r4)+,a
 	do	y:<rows2,edge_rows
 	mac	x0,y0,a	y:(r4)+,b
 	mac	x1,y0,b	a,x:(r0)+	y:(r4)+n4,a
-	mac	y1,y0,a	b,x:(r0)+
-	tfr	y0,b	a,x:(r0)+n0	y:(r4)+,a
-	move	y:<dt,y0
-	add	y0,b
+	mac	y1,y0,a	b,x:(r0)+	y:(r5),b
+	add	y0,b	a,x:(r0)+n0	y:(r4)+,a
 	move	b,y0
 edge_rows
 edge_next
@@ -429,6 +473,12 @@ edge_end
 	move	#>-1,m1
 	move	m1,m2
 
+	IF	PAIR_STREAM
+	move	y:<top,x0
+	move	#>$8000,y0		; row * 256 pixels, shifted for SSI
+	mpy	x0,y0,a
+	move	a0,x:<line
+	ELSE
 	; ---- Spans.  Each begins with lea d16(a6),a6.  If some row of the face may
 	; be out of its reach, lea xxx.l,a6 to the face's first row goes before.
 	move	y:<top,x0
@@ -453,18 +503,29 @@ edge_end
 	move	x1,x:<seen
 	jgt	<face_far
 face_near
+	; Carry the distance from A6 to this row, in bytes * 256.  Save the
+	; address just past the rows to recover absolute A6 once per face.
+	move	x:<line,b
+	move	x:<pos,x0
+	sub	x0,b	y:<rows,x0
+	move	b1,x:<pos
+	move	#$01,y0
+	mpy	x0,y0,a	x:<line,b
+	move	a0,x1
+	add	x1,b
+	move	b1,x:<line
+	ENDIF
 	move	#3,n0
 	move	x:<kedge,r0
 piece_next
 	jsr	<ring_wait
 	do	y:<piece,row_end
-	move	x:<k255,y1
 	move	x:(r0)+n0,a
-	add	y1,a	x:(r0)-n0,b
-	add	y1,b	a,x0
 	move	x:<kmask,y0
-	and	y0,a	b,y1
-	and	y0,b	a1,x1		; X1 first pixel, ending the one after the
+	and	y0,a	a1,x0
+	move	x:(r0)-n0,b
+	and	y0,b	b1,y1
+	move	a1,x1			; X1 first pixel, ending the one after the
 	sub	x1,b	b1,y:<ending	; last, * 512
 	jle	<row_none
 	move	b1,y:<count
@@ -474,20 +535,25 @@ piece_next
 	move	x:<kinv,b
 	mac	x0,y1,b	x:<k511,x0
 	add	x0,a	b1,r2
-	move	x:<line,b
-	add	x1,b	x:<pos,x0
-	sub	x0,b	x:<klea,x1
+	IF	PAIR_STREAM
+	move	x1,b
+	lsr	b	x:<line,x0	; first x * 512 -> pixel index << 8
+	add	x0,b
+	move	b1,x:<disp
+	ELSE
+	move	x:<pos,b
+	add	x1,b	x:<klea,x1
 	move	x1,x:(r3)+		; lea d16(a6),a6
-	move	b1,x:(r3)+
-	move	x:<line,b
-	move	y:<ending,x0
-	add	x0,b	x:(r2),y0	; Y0 = 1/width
-	move	b1,x:<pos
+	move	b1,x:<disp		; displacement, emitted by the first pixel
+	ENDIF
+	move	x:(r2),y0		; Y0 = 1/width
 	move	a1,x0
 	move	x:<k8192,y1
 	mpy	x0,y1,a	(r0)+
 	move	a0,y1			; Y1 = from the edge to the first centre
+	IF	PAIR_STREAM==0
 	move	r0,x:<seen
+	ENDIF
 	move	x:(r0)+n0,x0
 	move	x:(r0)-,a
 	sub	x0,a	(r0)-
@@ -504,57 +570,88 @@ piece_next
 	tfr	x0,b	a1,x1
 	mac	x1,y1,b	x1,n5
 	move	b1,r5			; v
-	move	y:<count,x0
-	move	x:<kcount,y1
-	mpy	x0,y1,a	x:<kuv,y0
-	move	a1,y:<count		; pixels
-
-	; Colours of the span.  The multiplication brings the texel down to bits
-	; 0 to 3; for the first of a word it is one by -1, so that lies negated.
-	move	#ROW,r6
-	move	x:<texture,y1
-	move	r4,x0
-	do	a1,texel_end
-	mpy	x0,y0,a	r5,x1
-	mpy	x1,y0,b	a1,r1
-	add	y1,b	(r5)+n5
-	move	l:(r1),x
-	add	x1,b	(r4)+n4
-	move	b1,r2
+	move	l:<kcount,x
+	mpy	x0,x1,a	l:<texture,y
+	IF	PAIR_STREAM
+	move	a1,r6
+	lsr	a	r4,x0		; full pairs. A span of one must skip DO
+	move	y:(r6+n6),x1
+	move	x1,x:(r3)+
+	move	x:<disp,x1
+	move	x1,x:(r3)+
+	jeq	<odd_tail
+	do	a1,pair_end
+	PAIR_TEXEL	0
+	move	a1,r6
+	PAIR_TEXEL	1
+	move	a1,r1
 	nop
-	move	x:(r2),x1
-	mpy	x1,x0,a	n3,x1
-	and	x1,a	r4,x0
-	move	a1,y:(r6)+
-texel_end
-
-	; Instructions.  A second pixel of the same colour turns the last move.w
-	; into a move.l; the ring's margin keeps that one from being sent yet.
-	move	#ROW,r5
-	move	#$ff,a			; no colour
-	move	y:(r5)+,y0
-	do	y:<count,pixel_end
-	cmp	y0,a	y0,r2
-	jeq	<pixel_pair
-	tfr	y0,a	y:(r2),x1
-pixel_put
-	move	x1,x:(r3)+	y:(r5)+,y0
-pixel_end
+	move	x:(r1),x1		; second colour in bits 12..15
+	add	x1,b
+	move	b1,x:(r3)+
+pair_end
+	jclr	#9,y:<count,row_next	; count is still in units of 1/512
+odd_tail
+	PAIR_TEXEL	0		; the final increments never feed another fetch
+	move	a1,r1
+	nop
+	move	y:(r1),x1
+	move	x1,x:(r3)+
 row_next
 	move	x:<line,a
-	move	#$02,x0			; $020000: 512 bytes
+	move	#$01,x0
 	add	x0,a
 	move	a1,x:<line
+	ELSE
+	move	l:<disp,b		; B0 = end x > 0, so even a displacement of
+					; $3cc0 cannot compare equal to a move.w
+	move	r4,x0
+
+	; Each pixel writes the pending word, starting with the lea displacement.
+	; Keep its slot in R6.  L:colour gives both opcodes: if B already holds
+	; this move.w, replace it in the same slot with move.l.  A third equal
+	; pixel cannot match the long.  The ring margin protects that last slot.
+	do	a1,pixel_end
+	mpy	x0,y0,a	r5,x1
+	tfr	y1,a	a1,r1
+	mac	x1,y0,a	(r5)+n5
+	move	l:(r1),x		; X1 = column offset, X0 = shift factor
+	add	x1,a	(r4)+n4
+	move	a1,r2
+	move	r3,r6
+	move	x:(r2),x1
+	mpy	x1,x0,a	n3,x1		; low nibble (first texel stored negated)
+	and	x1,a
+	move	a1,r1
+	move	b1,x:(r3)+
+	move	l:(r1),x
+	cmp	x0,b	x0,b		; compare old B, default to the new move.w
+	teq	x1,b	r6,r3		; select move.l and rewind together
+	move	r4,x0
+pixel_end
+	move	b1,x:(r3)+
+	move	y:<ending,x0
+	move	#$02,a			; 512 bytes to the next row, less the end x
+	sub	x0,a
+row_next
+	move	a1,x:<pos
+	ENDIF
 row_end
 	move	y:<rows,a
 	move	y:<piece,x0
 	sub	x0,a
 	jgt	<piece_more
+	IF	PAIR_STREAM==0
+	move	x:<line,b
+	move	x:<pos,x0
+	sub	x0,b
+	move	b1,x:<pos
 	move	x:<seen,a		; the row a6 is in, if there was any
 	tst	a	y:<where0,x0
 	jeq	<face_next
 	add	x0,a
 	move	a1,y:<where
+	ENDIF
 	jmp	<face_next
 
 piece_more
@@ -563,14 +660,16 @@ piece_more
 	tlt	a,b
 	move	b1,y:<piece
 	jmp	<piece_next
-pixel_pair
-	move	x:(r2),x1
-	move	#$ff,a
-	move	(r3)-
-	jmp	<pixel_put
 row_none
+	IF	PAIR_STREAM
 	move	(r0)+n0
 	move	(r0)+n0
+	ELSE
+	move	x:<pos,a
+	move	#$02,x0
+	add	x0,a	(r0)+n0
+	move	(r0)+n0
+	ENDIF
 	jmp	<row_next
 edge_one				; an edge of one row
 	tfr	x1,a
@@ -579,21 +678,49 @@ edge_one				; an edge of one row
 	div	y0,a
 	move	a0,y0
 	jmp	<edge_part
-face_far
-	move	#>$4df900,x1		; lea xxx.l,a6
-	move	x1,x:(r3)+
-	move	x:<k128,y0
-	mpy	x0,y0,a	x:<page,b
-	asl	a	x:<line,x1
-	move	a0,x0
-	add	x0,b	x1,x:<pos
-	move	x:<kedge,x1		; a6 is in the first row now, even if the face
-	move	x1,x:<seen		; turns out to have no pixel
-	move	b1,x0
-	jsr	<address
-	jmp	<face_near
 face_last
 	jmp	>picture_end
+
+; Keep the cull loop on chip: each corner needs several external reads.
+cull_faces
+	do	#NFACE,cull_end
+	move	y:(r6)+,r0
+	move	y:(r6)+,r1
+	move	y:(r6)+,r2
+	move	y:(r6)+n6,r5
+	move	x:(r2)+n2,a
+	move	x:(r0)+n0,x0
+	sub	x0,a	x:(r5)+n5,b
+	move	x:(r1)+n1,x0
+	sub	x0,b	a,y0
+	move	b,y1
+	move	x:(r2)+n2,a
+	move	x:(r0)+n0,x0
+	sub	x0,a	x:(r5),b
+	move	x:(r1),x0
+	sub	x0,b	a,x0
+	move	b,x1
+	mpy	x1,y0,a
+	mac	-x0,y1,a
+	jle	<cull_next
+	move	x:(r0),a		; the depth of two opposite corners
+	move	x:(r2),x0
+	add	x0,a	y:<k1024,y0
+	asr	a	#>XHEAD,b
+	move	a1,x0
+	mac	x0,y0,b
+	move	b1,r4
+	nop
+	move	x:(r4),x0
+	move	r3,x:(r4)
+	move	x0,y:(r3)
+cull_next
+	move	(r3)+n3
+cull_end
+	rts
+	IF	*-main>$1c0
+	FAIL	'on-chip program overflow'
+	ENDIF
 
 ; =============================================================================
 ; The rest lies in external memory, where a fetch and a data access take turns
@@ -603,13 +730,12 @@ constants
 	dc	2048,128,32,3,255,$fffe00,511
 	dc	$040000			; width -> 1/16 of a pixel
 	dc	8192
-	dc	16384			; 1/512 -> pixels
-	dc	160*128			; u, v -> column and row
 	dc	LEVEL_SPAN,LEVEL_MIN
 	dc	XINV,$4dee00,RING-1,MARGIN,RING-24-ROOM,NVERT,XEDGE
+	dc	16384			; 1/512 -> pixels
 constantsy
 	dc	K_Z,K_NEAR
-	dc	128*512,120*4096	; the middle
+	dc	128*512+255,120*4096	; bias every x once for rounding at pixel centres
 	dc	1024
 	dc	6*FAR+1			; (see where: one more than the row * 6)
 	dc	PIECE*1024,2048,(MOST-1)*512
@@ -631,6 +757,8 @@ konst_copied
 	movem	p:(r4)+,x0
 	move	x0,y:(r0)+
 konsty_copied
+	move	#>160*128,x0		; u, v -> column and row
+	move	x0,y:<kuv
 	clr	a	#>$7ff000,x0
 	move	a,x:<round
 	move	x0,y:<round
@@ -690,40 +818,7 @@ corners_end
 	move	n0,n1
 	move	n0,n2
 	move	n0,n5
-	do	#NFACE,cull_end
-	move	y:(r6)+,r0
-	move	y:(r6)+,r1
-	move	y:(r6)+,r2
-	move	y:(r6)+n6,r5
-	move	x:(r2)+n2,a
-	move	x:(r0)+n0,x0
-	sub	x0,a	x:(r5)+n5,b
-	move	x:(r1)+n1,x0
-	sub	x0,b	a,y0
-	move	b,y1
-	move	x:(r2)+n2,a
-	move	x:(r0)+n0,x0
-	sub	x0,a	x:(r5),b
-	move	x:(r1),x0
-	sub	x0,b	a,x0
-	move	b,x1
-	mpy	x1,y0,a
-	mac	-x0,y1,a
-	jle	<cull_next
-	move	x:(r0),a		; the depth of two opposite corners
-	move	x:(r2),x0
-	add	x0,a	y:<k1024,y0
-	asr	a	#>XHEAD,b
-	move	a1,x0
-	mac	x0,y0,b
-	move	b1,r4
-	nop
-	move	x:(r4),x0
-	move	r3,x:(r4)
-	move	x0,y:(r3)
-cull_next
-	move	(r3)+n3
-cull_end
+	jsr	<cull_faces
 
 	; One chain out of all, farthest first
 	clr	a	#>node,r5
@@ -750,9 +845,13 @@ chain_end
 	move	#>RING-1,m3
 	move	m3,m7
 	move	#15,n3
+	IF	PAIR_STREAM
+	move	#>$a0,n6		; span length -> byte offset from .even
+	ENDIF
 	clr	a	#>1,x0
 	move	x0,y:<total		; the padding
 	move	a,x:<last
+	IF	PAIR_STREAM==0
 	move	a,x:<pos
 	move	#>-10000,x0
 	move	x0,y:<where		; far from anything
@@ -760,15 +859,36 @@ chain_end
 	move	x:<k128,y0
 	mpy	x0,y0,a
 	move	a0,x:<pages
+	ENDIF
 	WAITTX
 	movep	#0,x:<<m_tx
 	jmp	<face_next
 
+	IF	PAIR_STREAM==0
+face_far
+	move	#>$4df900,x1		; lea xxx.l,a6
+	move	x1,x:(r3)+
+	move	x:<k128,y0
+	mpy	x0,y0,a	x:<page,b
+	asl	a	x:<line,x1
+	move	a0,x0
+	add	x0,b	x1,x:<pos
+	move	x:<kedge,x1		; a6 is in the first row now, even if the face
+	move	x1,x:<seen		; turns out to have no pixel
+	move	b1,x0
+	jsr	<address
+	jmp	<face_near
+	ENDIF
+
 picture_end
 	jsr	<ring_wait
+	IF	PAIR_STREAM
+	move	#>(PAIR_PAL+2)*256,x0
+	move	x0,x:(r3)+
+	ENDIF
 	move	#>$4e7500,x0		; rts
 	move	x0,x:(r3)+
-	move	#>1,x0
+	move	#>1+PAIR_STREAM,x0
 	move	y:<total,a
 	add	x0,a	#>$4e7100,x0	; nop
 	move	a1,x1

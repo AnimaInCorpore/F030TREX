@@ -7,6 +7,9 @@
 ; colours are in d0-d7/a0-a5, so a pixel is one move.w Rn,(a6)+ and two equal
 ; ones are one move.l.  OPTIMIZATION.md section 3.23 has the results.
 ;
+; With TORUS_STREAM=pairs the DSP sends offsets into draw_pairs and two
+; palette indices per word. Only resident instructions run in this mode.
+;
 ; The DSP works one picture ahead: its code goes to one buffer while the 68030
 ; runs the code in the other.  Code only runs when it is complete, when no unit
 ; was lost on the way, and after the instruction cache was emptied: the DMA
@@ -98,7 +101,11 @@ start
 	bsr	keys_open
 	movec	cacr,d0
 	move.l	d0,old_cache
+	if	PAIR_STREAM
+	ori.w	#$0900,d0			; enable and clear the data cache
+	else
 	bclr	#8,d0				; the DMA writes past the data cache
+	endc
 	movec	d0,cacr
 	bsr	run
 	move.l	old_cache,d0
@@ -254,6 +261,11 @@ run
 	tst.l	d0
 	bmi	.dead
 	bsr	record_stop
+	if	PAIR_STREAM
+	movec	cacr,d1				; invalidate after DMA, before take reads the trailer
+	ori.w	#$0800,d1
+	movec	d1,cacr
+	endc
 	bsr	take
 	TICKS	wait_ticks,d7
 	ifd	BENCH
@@ -270,11 +282,15 @@ run
 	bne.s	.skip
 	move.l	a5,-(sp)
 	move.l	d7,-(sp)
+	if	PAIR_STREAM
+	bsr	draw_pairs
+	else
 	move.l	draw_code,a0
 	movec	cacr,d0
 	ori.w	#$0008,d0			; empty the instruction cache
 	movec	d0,cacr
 	jsr	2(a0)				; the first unit is padding
+	endc
 	move.l	(sp)+,d7
 	move.l	(sp)+,a5
 .skip	TICKS	code_ticks,d7
@@ -302,6 +318,47 @@ run
 	rts
 .dead	st	dead
 	bra	record_stop
+
+	if	PAIR_STREAM
+; Each command starts with a byte offset from .even, then an unsigned
+; page pixel index, palette offset in units of 8 bytes, or $4e75.
+; D1 and D3 stay zero-extended. A2, A4 refer to this completed picture.
+NEXT_PAIR macro
+	move.w	(a0)+,d0
+	move.w	(a0)+,d1
+	lea	(a2,d1.l*2),a6
+	jmp	(a5,d0.w)
+	endm
+draw_pairs
+	move.l	draw_code,a0
+	addq.l	#2,a0
+	move.l	draw_page,a2
+	move.l	draw_palette,a4
+	lea	.even(pc),a5
+	moveq	#0,d1
+	moveq	#0,d3
+	NEXT_PAIR
+	cnop	0,4
+.even	rept	MOST/2
+	move.w	(a0)+,d3
+	move.l	(a1,d3.l*4),(a6)+
+	endr
+	NEXT_PAIR
+	; Do not close this gap. It keeps both short tails resident.
+	ds.b	PAIR_ODD-(*-.even)
+.odd	rept	MOST/2
+	move.w	(a0)+,d3
+	move.l	(a1,d3.l*4),(a6)+
+	endr
+	move.w	(a0)+,d3
+	move.w	(a1,d3.l*4),(a6)+
+	NEXT_PAIR
+	ds.b	PAIR_PAL-(*-.even)
+	bra.s	.pal
+	rts					; PAIR_PAL+2, terminal command
+.pal	lea	(a4,d1.l*8),a1
+	NEXT_PAIR
+	endc
 
 ; Have the DSP make a picture for the next page, into the other buffer.
 order
@@ -346,9 +403,16 @@ order
 	bsr	dsp_send
 	move.l	order_base,d0
 	bsr	dsp_send
+	ifeq	PHASES-1		; blocks has a single 128 KiB pair palette
+	move.l	#data+TD_PAL,d0
+	else
 	move.w	phase,d0			; the lava flows by changing palettes
 	mulu.w	#PHASE_BYTES,d0
 	add.l	#data+TD_PAL,d0
+	endc
+	if	PAIR_STREAM
+	move.l	d0,order_palette
+	endc
 	bra	dsp_send
 
 ; What the DSP has sent becomes what is drawn.  d0 = units it has sent, up to and
@@ -360,6 +424,9 @@ take
 	move.l	order_code,a0
 	move.l	a0,draw_code
 	move.l	order_base,draw_page
+	if	PAIR_STREAM
+	move.l	order_palette,draw_palette
+	endc
 	move.w	order_page,draw_index
 	move.w	order_zoom,draw_zoom
 	move.l	order_ring,draw_ring
@@ -1154,6 +1221,9 @@ dsp_loads
 	dc.l	2,$40,96,data+TD_COLY
 	dc.l	1,0,16,data+TD_OPX
 	dc.l	2,0,16,data+TD_OPY
+	if	PAIR_STREAM
+	dc.l	2,$a0,MOST+1,data+TD_DISP
+	endc
 	dc.l	1,$800,2048,data+TD_INV
 	dc.l	1,$1800,4*1536,data+TD_TEX
 	dc.l	2,$c00,NVERT*3,data+TD_BASE
@@ -1209,6 +1279,10 @@ order_page	ds.w	1
 draw_page	ds.l	1			; and the 68030
 draw_code	ds.l	1
 draw_index	ds.w	1
+	if	PAIR_STREAM
+order_palette	ds.l	1
+draw_palette	ds.l	1
+	endc
 order_zoom	ds.w	1
 order_ring	ds.w	6			; the ring's plane in x, y, z of the camera
 draw_zoom	ds.w	1

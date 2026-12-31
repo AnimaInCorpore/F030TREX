@@ -83,7 +83,10 @@ Hatari's real-time tour. V switches between rows and columns, rows only and the 
 Not tried on a Falcon yet ([section 1.7](OPTIMIZATION.md#17-which-processor-sets-the-pace-and-what-an-optimization-can-bring-2026-12-29)).
 
 **A torus drawn by code the DSP writes.** `make torus` builds `TREX/torus/build/TORUS.TOS` (any Falcon with 4 MB, RGB or VGA): 720 faces of
-rock and flowing lava before stars and a nebula. The 16-colour textures lie in the DSP, which sends the 68030 the instructions that draw each picture, about 14.6 a second on RGB and 13.8 on VGA in cycle-exact Hatari.
+rock and flowing lava before stars and a nebula. The 16-colour textures lie in the DSP, which sends the 68030 the instructions that draw each picture, about 15.5 a second on RGB and 14.0 on VGA in cycle-exact Hatari `6754f703`.
+`make TORUS_STREAM=pairs torus` sends shorter commands and pairs of colour indices to drawing loops on the 68030.
+The same 720 faces reach 17.3 pictures/s on RGB and 15.5 on VGA in that emulator.
+`make TORUS_STREAM=pairs TORUS_FACES="24 12" torus` reaches 20.3 on RGB with a coarser mesh.
 `make torus_run` starts it there, `TORUS_FACES="24 12"` sets another number of faces along the ring and around the tube,
 `TORUS_TEXTURE=blocks` the first textures. R and F zoom, Space stops the torus, Esc leaves. Not tried on a Falcon yet
 ([section 3.23](OPTIMIZATION.md#323-the-torus-demo-322-as-a-program-2026-12-31)).

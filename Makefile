@@ -1043,11 +1043,13 @@ trex_ps1_hires_bench: create_dirs $(VASM) $(VLINK) $(PS1_HI_DEPS) ./TREX/m68030/
 #   make torus                         TORUS.TOS; any Falcon, RGB or VGA
 #   make TORUS_FACES="24 12" torus     faces along the ring (a multiple of 4, at least
 #                                      12) and around the tube (even, at least 8)
+#   make TORUS_STREAM=pairs torus      send offsets into resident code and pairs of palette indices
 #   make TORUS_TEXTURE=blocks torus    bricks, planks, steel and tiles instead of lava
 #   make HATARI=... torus_run          TORUS.TOS on an emulated Falcon with 4 MB
 #   make HATARI=... torus_test         its pictures against the model, and its speed
 TORUS_FACES=36 20
 TORUS_TEXTURE=lava
+TORUS_STREAM=native
 TORUS_DIR=./TREX/torus/build
 TORUS_DEPS=./TREX/torus/torus.s $(TORUS_DIR)/torus_data.i $(TORUS_DIR)/torus_dsp.bin ./src/xbios.s
 TORUS_VASM=$(VASM) ./TREX/torus/torus.s -quiet -Felf -m68030 -I. -I$(TORUS_DIR)
@@ -1055,10 +1057,10 @@ TORUS_LINK=$(VLINK) $(1) ./TREX/m68030/build/ssi_dma4.o -tos-fastload -b atarito
 .PHONY: torus torus_run torus_test torus_faces
 torus: create_dirs $(VASM) $(VLINK) $(TORUS_DIR)/TORUS.TOS
 torus_faces:
-	@mkdir -p $(TORUS_DIR); echo "$(TORUS_FACES) $(TORUS_TEXTURE)" | cmp -s - $(TORUS_DIR)/faces.stamp || echo "$(TORUS_FACES) $(TORUS_TEXTURE)" > $(TORUS_DIR)/faces.stamp
+	@mkdir -p $(TORUS_DIR); echo "$(TORUS_FACES) $(TORUS_TEXTURE) $(TORUS_STREAM)" | cmp -s - $(TORUS_DIR)/faces.stamp || echo "$(TORUS_FACES) $(TORUS_TEXTURE) $(TORUS_STREAM)" > $(TORUS_DIR)/faces.stamp
 $(TORUS_DIR)/faces.stamp: torus_faces ;
 $(TORUS_DIR)/torus_data.i: ./tools/make_torus_demo.py $(TORUS_DIR)/faces.stamp
-	python3 ./tools/make_torus_demo.py data $(TORUS_DIR) $(TORUS_FACES) $(TORUS_TEXTURE)
+	python3 ./tools/make_torus_demo.py data $(TORUS_DIR) $(TORUS_FACES) $(TORUS_TEXTURE) $(TORUS_STREAM)
 $(TORUS_DIR)/torus_dsp.bin: ./TREX/torus/torus_dsp.asm ./src/ioequ.inc $(TORUS_DIR)/torus_data.i
 	mkdir -p $(TORUS_DIR)/dsp
 	cp ./TREX/torus/torus_dsp.asm $(TORUS_DIR)/dsp/torus.asm

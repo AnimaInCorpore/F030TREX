@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Tables of the torus demo (TREX/torus) and a model of its DSP program.
 
-  make_torus_demo.py data DIR [NU NT [lava|blocks]]   DIR/torus_data.bin, torus_data.i, torus.inc
+  make_torus_demo.py data DIR [NU NT [lava|blocks [native|pairs]]]   DIR/torus_data.bin, torus_data.i, torus.inc
   make_torus_demo.py dsp LOD DIR           DIR/torus_dsp.bin, torus_dsp.i
   make_torus_demo.py test DIR STEP HATARI [OPTION...]    run DIR/check and DIR/bench,
                                            compare every STEP-th picture with the model
@@ -29,6 +29,10 @@ TEX, COLOURS, LEVELS = 96, 14, 32
 TEXTURES = 4
 PHASES = 32                     # palettes of the lava, one after the other
 SETS = ("lava", "blocks")
+STREAMS = ("native", "pairs")
+# Byte offsets in draw_pairs. The common ends of the loops are 128 bytes
+# apart modulo the 68030's 256-byte instruction cache.
+PAIR_ODD, PAIR_PAL = 384, 768
 W, H = 256, 240
 NEAR, ZOFF = .4, .7
 KY = .357                       # rows: X/Z*NEAR*KY*2^23 in 1/4096 of a pixel
@@ -362,7 +366,10 @@ def quantize(pixels):
 
 # ---- tables -----------------------------------------------------------------
 class Tables:
-    def __init__(self, nu=NU, nt=NT, name=SETS[0]):
+    def __init__(self, nu=NU, nt=NT, name=SETS[0], stream=STREAMS[0]):
+        if stream not in STREAMS:
+            raise SystemExit("TORUS_STREAM must be native or pairs")
+        self.pairs = stream == "pairs"
         if nu % PATCH_U or nt % PATCH_T:
             raise SystemExit("faces along the ring: a multiple of %d, around the tube: of %d" % (PATCH_U, PATCH_T))
         self.nu, self.nt = nu, nt
@@ -385,8 +392,6 @@ class Tables:
         self.colx = [c // 6 * TEX for c in range(TEX)]
         self.coly = [1 << 23 >> 4 * (c % 6) for c in range(TEX)]
         self.inv = [min(M24 >> 1, int((1 << 23) / max(1, (i + 1) / 16))) for i in range(2048)]
-        self.opx = [(0x2CC0 + n) << 8 for n in range(16)]       # move.l Rn,(a6)+
-        self.opy = [(0x3CC0 + n) << 8 for n in range(16)]       # move.w Rn,(a6)+
         self.base = []
         for i in range(nu):
             for j in range(nt):
@@ -452,15 +457,28 @@ class Tables:
         add("TD_COLX", "L", self.colx)
         add("TD_COLY", "L", self.coly)
         add("TD_INV", "L", self.inv)
-        add("TD_OPX", "L", self.opx)
-        add("TD_OPY", "L", self.opy)
+        if self.pairs:
+            # SSI takes bits 23..8. First colour in the low nibble, second above it.
+            add("TD_OPX", "L", [n << 12 for n in range(16)])
+            add("TD_OPY", "L", [n << 8 for n in range(16)])
+            # A six-byte move.w / move.l sequence for each full pair.
+            add("TD_DISP", "L", [((MAX_COUNT // 2 - n // 2) * 6 + (n & 1) * PAIR_ODD) << 8
+                                 for n in range(MAX_COUNT + 1)])
+        else:
+            add("TD_OPX", "L", [(0x2CC0 + n) << 8 for n in range(16)])  # move.l Rn,(a6)+
+            add("TD_OPY", "L", [(0x3CC0 + n) << 8 for n in range(16)])  # move.w Rn,(a6)+
         add("TD_BASE", "L", word(c for v in self.base for c in v))
         rec = []
         for v, n, t, u0, v0 in self.faces:
             rec += [0] + [XSV + i for i in v] + n + [XTEX + t * TEX * TEX // 6 - UV0, self.palette_of[t] * LEVELS * 64, u0, v0]
         add("TD_FACES", "L", word(rec))
         add("TD_TEX", "L", [w for t in range(TEXTURES) for w in self.texture_words(t)])
-        add("TD_PAL", "L", self.pals)
+        if self.pairs:
+            # The first pixel is the high word on the 68030, including odd tails.
+            add("TD_PAL", "L", [(self.pals[i + a] & 0xffff0000) | (self.pals[i + b] & 0xffff)
+                                for i in range(0, len(self.pals), 16) for b in range(16) for a in range(16)])
+        else:
+            add("TD_PAL", "L", self.pals)
         add("TD_BACK", "H", self.back)
         add("TD_SIN", "h", self.sin)
         add("TD_BALL", "H", [v for pair in self.ball_tables[0] for v in pair])
@@ -471,10 +489,12 @@ class Tables:
             blob.append(0)
         open(where + "/torus_data.bin", "wb").write(blob)
         numbers = [("NVERT", self.nv), ("NFACE", self.nf), ("TILE_U", self.du), ("TILE_V", self.dv)]
+        numbers += [("PAIR_STREAM", int(self.pairs)), ("PAIR_ODD", PAIR_ODD), ("PAIR_PAL", PAIR_PAL),
+                    ("MOST", MAX_COUNT)]
         q = lambda n, v: "%-15s equ\t%d\n" % (n, v)
         open(where + "/torus.inc", "w").write("; Written by tools/make_torus_demo.py\n" + "".join(
             q(*n) for n in numbers + [("FACES_U", self.nu), ("FACES_T", self.nt), ("K_Z", frac(ZOFF)), ("K_NEAR", frac(NEAR)), ("LEVEL_SPAN", LEVEL_SPAN),
-                                      ("LEVEL_MIN", LEVEL_MIN), ("MOST", MAX_COUNT),
+                                      ("LEVEL_MIN", LEVEL_MIN),
                                       ("TEXTURE_SET", self.set)]))
         open(where + "/torus_data.i", "w").write(
             "; Written by tools/make_torus_demo.py\n" + "".join(q(*n) for n in names + numbers)
@@ -482,7 +502,7 @@ class Tables:
             + "".join(q("LIGHT_" + a, round(v * 16384)) for a, v in zip("XYZ", self.light()))
             + "".join(q("STEP_%d" % i, v) for i, v in enumerate(STEP_ANGLES))
             + q("BALLS", BALLS) + "".join(map(q, ("SHRINK", "GROW"), self.margins()))
-            + q("PHASES", self.phases) + q("PHASE_BYTES", (max(self.palette_of) + 1) * LEVELS * 64))
+            + q("PHASES", self.phases) + q("PHASE_BYTES", (max(self.palette_of) + 1) * LEVELS * (1024 if self.pairs else 64)))
         print("%d faces, %d bytes of tables; a texture is %d words" % (self.nf, len(blob), TEX * TEX // 6))
 
     @staticmethod
@@ -589,6 +609,9 @@ class Tables:
             heads.setdefault((p[0][2] + p[2][2] >> 1) >> 13, []).append(n)
         page = self.back[:]
         st = {"faces": 0, "spans": 0, "pixels": 0, "units": 2, "palettes": 0, "pairs": 0, "far": 0}
+        if self.pairs:
+            st["units"] += 1  # two-word end command
+            st["tails"] = 0
         last, where = None, -9999
         pals = self.pals
         now = step % self.phases * (max(self.palette_of) + 1) * LEVELS * 16
@@ -623,12 +646,12 @@ class Tables:
                         tt += dt
                 top, rows = min(f), max(f) - min(f)
                 if (t, level) != last:
-                    st["units"] += 4
+                    st["units"] += 2 if self.pairs else 4
                     st["palettes"] += 1
                     last = t, level
                 if rows == 0:
                     continue
-                if (top + rows - where if top >= where else where - top) > FAR:
+                if not self.pairs and (top + rows - where if top >= where else where - top) > FAR:
                     st["units"] += 3
                     st["far"] += 1
                     where = top
@@ -645,6 +668,10 @@ class Tables:
                     u, w = (2 * part * du >> 24) + ul, (2 * part * dv >> 24) + vl
                     st["units"] += 2
                     here, where = r * W + first, r
+                    if self.pairs:
+                        st["pairs"] += count // 2
+                        st["tails"] += count & 1
+                        st["units"] += (count + 1) // 2
                     if cover:                   # only where it is
                         page[here:here + count] = [None] * count
                         continue
@@ -653,10 +680,10 @@ class Tables:
                         assert -INSET < u - u0 < self.du + INSET and -INSET < w - v0 < self.dv + INSET
                         col = px[((w * UV >> 16) - UV0) * TEX + (u * UV >> 16) - UV0]
                         page[here + x] = pals[now + (t * LEVELS + level) * 16 + col] & 65535
-                        if col == held:
+                        if not self.pairs and col == held:
                             st["pairs"] += 1
                             held = None
-                        else:
+                        elif not self.pairs:
                             st["units"] += 1
                             held = col
                         u += du
@@ -715,7 +742,7 @@ def dsp(lod, where):
 def sizes(where):
     found = dict(line.split("equ") for line in open(where + "/torus.inc") if "equ" in line)
     found = {k.strip(): int(v) for k, v in found.items()}
-    return found["FACES_U"], found["FACES_T"], SETS[found["TEXTURE_SET"]]
+    return found["FACES_U"], found["FACES_T"], SETS[found["TEXTURE_SET"]], STREAMS[found["PAIR_STREAM"]]
 
 
 def trails(job):
@@ -785,8 +812,15 @@ def test(t, where, step, hatari):
         bad += errors
         if name == "bench":
             ms = lambda v: v * 5 / n
-            print("  %.1f pictures/s: %.1f ms each; %.0f units; background %.1f, running the code %.1f, waiting for the DSP %.1f ms"
-                  % (1000 / ms(ticks), ms(ticks), units / n, ms(back), ms(code), ms(wait)))
+            # run calls take before the BENCH stop test, including the final
+            # lookahead stream. Keep elapsed time per displayed picture.
+            print("  %.1f pictures/s: %.1f ms each; %.0f units/stream; background %.1f, running the code %.1f, waiting for the DSP %.1f ms"
+                  % (1000 / ms(ticks), ms(ticks), units / (n + 1), ms(back), ms(code), ms(wait)))
+            if t.pairs:
+                # The compact length depends only on spans and palette changes.
+                expected = sum(t.picture(i, cover=True)[1]["units"] for i in range(n + 1))
+                print("  %d units received over %d streams, model expects %d" % (units, n + 1, expected))
+                bad += units != expected
     shots = sorted(f for f in os.listdir(where + "/check") if f.startswith("SHOT"))
     total = {}
     for i, f in enumerate(shots):
@@ -813,7 +847,7 @@ def main():
         raise SystemExit(__doc__)
     where = sys.argv[2]
     if sys.argv[1] == "data":
-        Tables(*map(int, sys.argv[3:5]), *sys.argv[5:6]).write(where)
+        Tables(*map(int, sys.argv[3:5]), *sys.argv[5:7]).write(where)
         return
     if sys.argv[1] == "dsp":
         dsp(sys.argv[2], sys.argv[3])
