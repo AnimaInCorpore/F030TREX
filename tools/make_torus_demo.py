@@ -24,8 +24,9 @@ import time
 import zlib
 
 if __package__:
-    from . import spaceship
+    from . import nebula, spaceship
 else:
+    import nebula
     import spaceship
 
 NU, NT = 36, 20                 # faces along the ring and around the tube
@@ -288,7 +289,7 @@ def lava_colours(phase, level):
 
 # ---- space --------------------------------------------------------------------
 def space():
-    """The background, RGB565: a nebula across the screen, with filaments that glow like
+    """The torus's background, RGB565: a nebula across the screen, with filaments that glow like
     the lava, some cold gas beside it, and stars."""
     r = random.Random(30)
 
@@ -325,7 +326,7 @@ def space():
     light = []
     for y in range(H):
         for x in range(W):
-            px, py = x * 320 / W / 62, y / 62       # the page is 320 rows wide
+            px, py = x * 1.25 / 62, y / 62          # 256 columns are 320 rows wide
             wx, wy = cloud(0, px + 9, py, 3) - .5, cloud(3, px, py + 9, 3) - .5
             qx, qy = px + 1.3 * wx, py + 1.3 * wy
             across = (px - 2.58) * .55 + (py - 1.94) * .835 + .9 * wx
@@ -340,14 +341,13 @@ def space():
                           3 + 20 * warm + 118 * hot + 34 * cold,
                           9 + 26 * warm + 22 * hot + 92 * cold])
 
-    def glow(x, y, c, v):                       # x of 256; a star is about square
-        for i in range(y * W + x * W // 256, y * W + x * W // 256 + W // 256):
-            if 0 <= x < 256 and 0 <= y < H:
-                light[i] = [a + b * v for a, b in zip(light[i], c)]
+    def glow(x, y, c, v):
+        if 0 <= x < W and 0 <= y < H:
+            light[y * W + x] = [a + b * v for a, b in zip(light[y * W + x], c)]
 
     kinds = ((255, 236, 214), (214, 226, 255), (255, 206, 150), (255, 255, 255), (255, 170, 110))
     for n in range(430):
-        x, y, c = r.randrange(256), r.randrange(H), r.choice(kinds)
+        x, y, c = r.randrange(W), r.randrange(H), r.choice(kinds)
         glow(x, y, c, .12 + .75 * r.random() ** 4)
         if n < 26:                              # bright ones, with rays
             v = .55 + .45 * r.random()
@@ -419,7 +419,7 @@ class Tables:
             self.textures, self.block_colours = zip(*blocks())
             self.phases, self.palette_of = 1, range(TEXTURES)
         self.pals = self.palettes()
-        self.back = space()
+        self.back = nebula.picture(W, H) if self.ship else space()
         if not self.ship:
             self.ball_tables = self.balls()
         self.sin = [round(math.sin(i * math.pi / 512) * 16384) for i in range(1024 + 256)]

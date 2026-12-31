@@ -1071,7 +1071,7 @@ torus: create_dirs $(VASM) $(VLINK) $(TORUS_DIR)/TORUS.TOS
 torus_faces:
 	@mkdir -p $(TORUS_DIR); echo "$(TORUS_FACES) $(TORUS_TEXTURE) $(TORUS_STREAM) $(TORUS_WIDTH)" | cmp -s - $(TORUS_DIR)/faces.stamp || echo "$(TORUS_FACES) $(TORUS_TEXTURE) $(TORUS_STREAM) $(TORUS_WIDTH)" > $(TORUS_DIR)/faces.stamp
 $(TORUS_DIR)/faces.stamp: torus_faces ;
-$(TORUS_DIR)/torus_data.i: ./tools/make_torus_demo.py ./tools/spaceship.py $(TORUS_DIR)/faces.stamp
+$(TORUS_DIR)/torus_data.i: ./tools/make_torus_demo.py ./tools/spaceship.py ./tools/nebula.py $(TORUS_DIR)/faces.stamp
 	python3 ./tools/make_torus_demo.py data $(TORUS_DIR) $(TORUS_FACES) $(TORUS_TEXTURE) $(TORUS_STREAM) $(TORUS_WIDTH)
 $(TORUS_DIR)/torus_dsp.bin: ./TREX/torus/torus_dsp.asm ./src/ioequ.inc $(TORUS_DIR)/torus_data.i
 	mkdir -p $(TORUS_DIR)/dsp

@@ -9207,8 +9207,12 @@ picture covers anyway. In the flight the ship is smaller, and the 68030 still wa
 | x in TD_FLIGHT | 1/256 of a pixel | 1/64, or it would not fit 16 bits (`X_SHIFT`) |
 | DSP program | P:$1FF, P:$2A6 | P:$1F6, P:$2D3 |
 
-Everything is under `HIRES` in both assemblers. The generator takes the columns as its last argument (`TORUS_WIDTH`), and `WIDTH` comes from the tables. The background is painted at
-640 columns, its stars two pixels wide. Tables, meshes and vertex limit are the same, as the edges of a face go by rows.
+Everything is under `HIRES` in both assemblers. The generator takes the columns as its last argument (`TORUS_WIDTH`), and `WIDTH` comes from the tables. Tables, meshes and vertex limit are the same, as the edges of a face go by rows.
+
+**The background of both** is a nebula of its own (`tools/nebula.py`); the torus keeps the one of 3.23. It is painted at 640 columns, and 256 columns are its average by area, so both
+pages show the same picture. Stars are set after that, as wide as a pixel of 256 columns (two of 640) so that they stay sharp. Error diffusion with a little noise hides the steps of RGB565. It is
+bright only in teal, rose and blue, which the orange ship stands out from. It costs the demo nothing: a page of 122,880 or 307,200 bytes as before, and both spins above were measured again with it, to the
+same tenth of a millisecond. The flight was measured before with the older background.
 
 **Checked:** `make spaceship_hires_test`: eight pages with all row bounds and 2,903,732 units equal the model's, none lost. Of the whole flight, 84 pages and, with the zoom at its least,
 42 pages equal. The tables and DSP programs of the ship at 256 columns and of both torus streams did not change by a byte; in `SHIP.TOS` one instruction differs (`lsl.l #1` for `add.l`).

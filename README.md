@@ -90,6 +90,7 @@ Not tried on a Falcon yet ([section 1.7](OPTIMIZATION.md#17-which-processor-sets
 **A 768-face spaceship.** `make spaceship` builds `TREX/torus/build/SHIP.TOS` for a 4 MB Falcon.
 `make spaceship_run` starts it and `make spaceship_test` checks it. The orange interceptor flies a path of 30 seconds: its nose
 follows the path and it banks as its turns need. It comes alongside, breaks away, returns for a roll close by and leaves.
+Behind it is a teal, rose and blue nebula, painted at 640 columns for both versions.
 R and F zoom, Space pauses the flight and Esc exits.
 In cycle-exact Hatari `6754f703`, the flight averaged 41.7 pictures/s on RGB and 42.6 on VGA.
 The full-size 128-frame spin averaged 23.4 and 23.3 respectively.
