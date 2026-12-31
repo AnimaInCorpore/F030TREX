@@ -107,11 +107,11 @@ No physical Falcon measurements yet ([section 3.23b](OPTIMIZATION.md#323b-projec
 ([section 3.23e](OPTIMIZATION.md#323e-the-chases-x-wing-on-the-interceptors-flight-2026-12-31)).
 
 **The X-wing in an asteroid field.** `make asteroids` builds `TREX/torus/build/ASTEROID.TOS`, `make asteroids_run` starts it, `make asteroids_test` checks it.
-Eight shots with cameras that chase, pan and get overtaken, 46 seconds in all, before the chase's sky with its ringed planet: up to 25 textured rocks and the ship of 578 faces, 256x240, RGB or VGA, 4 MB.
-Space stops the film, the right arrow goes to the next shot, Esc exits. In cycle-exact Hatari `6754f703` 26.1 pictures/s on both monitors, between 19 and 33 by shot. Not tried on a Falcon yet.
+Eight shots, 53 seconds in all, before the chase's sky with its ringed planet: the ship of 578 faces swings round great asteroids, loops close above one, flies an eight round two and goes on edge through a gap. The rocks are 24 mixtures of four forms, shaped by the DSP. 256x240, RGB or VGA, 4 MB.
+Space stops the film, the right arrow goes to the next shot, Esc exits. In cycle-exact Hatari `bb1c5b80` 27.1 pictures/s on RGB and on VGA. Not tried on a Falcon yet.
 It needs the same local model as `make xwing`
 ([section 3.23f](OPTIMIZATION.md#323f-an-x-wing-in-an-asteroid-field-many-objects-a-camera-that-moves-and-pans-2026-12-31)).
-`make asteroids_hires` (`_run`, `_test`) builds `ASTERHI.TOS`, the same film with 640x240 pixels, for RGB or TV: 16.5 pictures/s, between 10 and 24 by shot, with short stops at some cuts.
+`make asteroids_hires` (`_run`, `_test`) builds `ASTERHI.TOS`, the same film with 640x240 pixels, for RGB or TV: 15.7 pictures/s, between 9 and 21 by shot, with short stops at some cuts.
 4 MB are enough if little else is resident
 ([section 3.23g](OPTIMIZATION.md#323g-the-asteroid-field-at-640-x-240-2026-12-31)).
 

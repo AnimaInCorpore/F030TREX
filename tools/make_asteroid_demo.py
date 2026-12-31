@@ -39,11 +39,12 @@ LOD_AT = (9000, 2600)               # sizes from which a rock has more faces
 XHEADS, BUNCH, YHIGH = 0x200, 34, 0xC00         # as in asteroids_dsp.asm
 PAGE = 640                          # pixels a row of a page
 REACH = 65536//PAGE                 # rows that a pixel index covers
+TWO_15THS = (1 << 24)//15 + 1       # two words a face from fifteen, rounded up
 
 
 def display(width):
     """The window has 256 or 640 columns; the view is the same."""
-    global W, SKY, FX, FY, KX, KY, SCALE_X, SCALE_Y, SHIFT_X, PIXELS_X, PIXELS_Y, MOST, INV_BITS, PAIR_ODD, PAIR_PAL, PAIR_BASE, PAIR_ROWS, PAIR_END
+    global W, SKY, FX, FY, KX, KY, SCALE_X, SCALE_Y, SHIFT_X, PIXELS_X, PIXELS_Y, MOST, INV_BITS, PAIR_ODD, PAIR_PAL, PAIR_BASE, PAIR_ROWS, PAIR_END, STREAM
     m.display(width, "xwing")
     W, SKY = width, width*5//2                  # columns of the window and of the sky
     FX, FY = m.NEAR*m.KX*2048, m.NEAR*m.KY*2048     # pixels of a unit at a distance of 1
@@ -53,6 +54,7 @@ def display(width):
     assert SCALE_X < 32768 and KX < 1 << 23
     PIXELS_X, PIXELS_Y = math.ceil(FX), math.ceil(FY)
     MOST, INV_BITS = m.MAX_COUNT, 3
+    STREAM = (64 if width == 256 else 80)*512 - 33  # units that fit into a buffer of asteroids.s before the flushing ones
     # Byte offsets in draw_pairs: the usual short spans, what is between them and the ends of both
     # loops do not meet in the 68030's 256-byte instruction cache.
     PAIR_ODD, PAIR_PAL = (384, 640) if width == 256 else (m.PAIR_ODD, m.PAIR_PAL)
@@ -71,21 +73,58 @@ class Mesh:
         self.base = [[frac(c/1000) for c in v] for v in vertices]
         self.faces, self.shift, self.offsets = faces, shift, offsets or [0]*len(faces)
 
+    def body(self, shape):
+        """Its corners."""
+        return self.base
+
+    def normal(self, n, shape, light):
+        """What the DSP multiplies with the light, and the light."""
+        return self.faces[n][1], light
+
+
+class Rock(Mesh):
+    """Directions, and over them the heights of all forms: two a word, 12 bits each. The normals of a
+    face, one for each form, are a word each, 8 bits for x, y and z."""
+    def __init__(self, lod):
+        corners, panels = asteroids.MESHES[lod]
+        count, faces = asteroids.LODS[lod], []
+        for v, side, i, j in panels:
+            (u, du), (w, dw) = tile(side % 3*asteroids.SIDE_U, asteroids.SIDE_U), tile(side//3*asteroids.SIDE_V, asteroids.SIDE_V)
+            a, b, c, d = u + du*i//count, u + du*(i+1)//count, w + dw*j//count, w + dw*(j+1)//count
+            faces.append((v, (0, 0, 0), SHEETS, a, c, b-a, d-c, b))
+        super().__init__([], faces, 4)
+        self.directions = [[frac(c) for c in d] for d in corners]
+        high = [[int(2047*h) for h in form] for form in asteroids.HEIGHTS[lod]]
+        self.heights = [[p << 12 | q for p, q in zip(high[i], high[i+1])] for i in (0, 2)]
+        self.normals = [[sum((max(-128, min(127, math.floor(128*c))) & 255) << 16-8*k for k, c in enumerate(n)) for n in form]
+                        for form in asteroids.NORMALS[lod]]
+        self.bodies = {}
+
+    def body(self, shape):
+        if shape not in self.bodies:
+            weights, out = SHAPES[shape][:4], []
+            for d, *pairs in zip(self.directions, *self.heights):
+                s = sum(2*part*w for part, w in zip([p for pair in pairs for p in (pair, pair << 12 & M24)], weights)) >> 24
+                out.append([2*s*c >> 24 for c in d])
+            self.bodies[shape] = out
+        return self.bodies[shape]
+
+    def normal(self, n, shape, light):
+        total = 0
+        for form, w in zip(self.normals, SHAPES[shape][4:]):
+            for k, c in enumerate(light):
+                total += 2*s24(form[n] << 8*k)*(2*c*w >> 24)
+        return (max(-1 << 23, min(M24 >> 1, 2*total >> 24)), 0, 0), (M24 >> 1, 0, 0)
+
+
+# Factors of the heights and, halved, of the normals
+SHAPES = [[frac(w) for w in heights] + [frac(w/2) for w in lights] for heights, lights in asteroids.SHAPES]
+
 
 def tile(texel, texels):
     start = m.UV0*65536//m.UV + 1 + m.INSET
     first, size = start + texel*65536//m.UV, texels*65536//m.UV - 2*m.INSET
     return first, size
-
-
-def rock(count):
-    vertices, panels = asteroids.rock_mesh(count)
-    faces = []
-    for v, n, side, i, j in panels:
-        (u, du), (w, dw) = tile(side % 3*asteroids.SIDE_U, asteroids.SIDE_U), tile(side//3*asteroids.SIDE_V, asteroids.SIDE_V)
-        a, b, c, d = u + du*i//count, u + du*(i+1)//count, w + dw*j//count, w + dw*(j+1)//count
-        faces.append((v, [frac(x) for x in n], SHEETS, a, c, b-a, d-c, b))
-    return Mesh(vertices, faces, 4), asteroids.inner(vertices, panels)
 
 
 def ship():
@@ -107,9 +146,7 @@ class Field:
     def __init__(self, shots, sky=True, order=True):
         self.shots = shots
         body, sheets = ship()
-        rocks = [rock(n) for n in asteroids.LODS]
-        self.inner = min(i for _, i in rocks)
-        self.meshes = [body] + [r for r, _ in rocks]
+        self.meshes = [body] + [Rock(lod) for lod in range(len(asteroids.LODS))]
         colours, numbers = xwing.quantize(asteroids.rock_sheet(m.TEX), 16)
         self.textures, self.rock_colours = sheets + [numbers], colours
         self.sky = chase_sky.picture(SKY, ROWS, FX, FY, W//256) if sky else [0x0841]*(SKY*ROWS)
@@ -147,7 +184,7 @@ class Field:
                                     + [max(0, min(16*(SKY-W), round(16*((SKY-W)/2 + FX*x)))), max(0, min(16*(ROWS-H), round(16*((ROWS-H)/2 + FY*y))))])
         self.ticks = tick
         size = lambda r: round(r/asteroids.ROCK*m.ZOFF*ONE)
-        self.rocks = [[([round(c*ONE) for c in p], size(r), round(r*256), kind, phase, rate) for p, r, kind, phase, rate in shot.rocks]
+        self.rocks = [[([round(c*ONE) for c in p], size(r), round(r*256), kind, phase, rate, shape) for p, r, kind, phase, rate, shape in shot.rocks]
                       for shot in self.shots]
         self.ship_size = round(m.ZOFF*ONE)
 
@@ -165,7 +202,7 @@ class Field:
         light = [round(16384*c) for c in asteroids.LIGHT]
         lit = [max(-16384, min(16384, sum(matrix[3*r+c]*light[r] for r in range(3)) >> 14)) for c in range(3)]
         out = []
-        for number, (place, size, radius, kind, phase, rate) in enumerate([(now[3:6], self.ship_size, 64, -1, 0, 0)] + self.rocks[n]):
+        for number, (place, size, radius, kind, phase, rate, shape) in enumerate([(now[3:6], self.ship_size, 64, -1, 0, 0, 0)] + self.rocks[n]):
             dx, dy, dz = (p-e for p, e in zip(place, eye))
             if dz <= size >> 1 or abs(dx) >= 2*dz or abs(dy) >= 2*dz:
                 continue
@@ -202,7 +239,7 @@ class Field:
                 far = sum((d >> 8)**2 for d in (dx, dy, dz)) - radius*radius
                 out.append((-far, len(out), dict(
                     mesh=mesh, matrix=rows, light=[min(M24 >> 1, v << 9) for v in lamp], kx=KX*q >> 15, ky=KY*q >> 15,
-                    cx=cx, cy=cy, palette=palette, clear=clear, number=number, q=q)))
+                    cx=cx, cy=cy, palette=palette, clear=clear, number=number, q=q, shape=shape)))
         assert len(out) <= MOST_OBJECTS, "%d objects at tick %d" % (len(out), tick)
         out.sort(key=lambda o: o[:2])
         return (wx, wy), [o[2] for o in out]
@@ -213,7 +250,7 @@ class Field:
         rz, rx, ry = (o["matrix"][i:i+3] for i in (0, 3, 6))
         zoff, near, sv = frac(m.ZOFF)*(1 << 24), frac(m.NEAR), []
         kx, ky, cx, cy = o["kx"], o["ky"], (o["cx"]+255) << 24, o["cy"]*16 << 24
-        for a, b, c in self.meshes[o["mesh"]].base:
+        for a, b, c in self.meshes[o["mesh"]].body(o["shape"]):
             z = zoff + 2*(rz[0]*a + rz[1]*b + rz[2]*c) >> 24
             assert near < z < 1 << 23
             inv = m.div(near, z)
@@ -248,8 +285,8 @@ class Field:
         for key in sorted(heads, reverse=True):
             for n in reversed(heads[key]):
                 st["faces"] += 1
-                v, normal, t, u0, v0, size_u, size_v, last_u = mesh.faces[n]
-                lit = min(M24 >> 1, max(0, sum(2*a*b for a, b in zip(o["light"], normal)) >> 24))
+                v, _, t, u0, v0, size_u, size_v, last_u = mesh.faces[n]
+                lit = min(M24 >> 1, max(0, sum(2*a*b for a, b in zip(*mesh.normal(n, o["shape"], o["light"]))) >> 24))
                 level = (2*lit*m.LEVEL_SPAN >> 24) + m.LEVEL_MIN
                 px, u1, v1 = self.textures[t], u0+size_u, v0+size_v
                 c = [(sv[i][0], sv[i][1], a, b) for i, a, b in zip(v, (u0, u0, u1, last_u), (v1, v0, v0, v1))]
@@ -352,35 +389,52 @@ class Field:
         words("TD_OPX", [n << 12 for n in range(16)])
         words("TD_OPY", [n << 8 for n in range(16)])
         words("TD_DISP", [((MOST//2 - n//2)*6 + (n & 1)*PAIR_ODD) << 8 for n in range(MOST+1)])
-        most = max(len(mesh.base) for mesh in self.meshes)
-        corners, faces = [], []
+        ship, rocks = self.meshes[0], self.meshes[1:]
+        most = len(ship.base)
+        faces = []
         for mesh in self.meshes:
-            corners.append([c for v in mesh.base for c in v])
             faces.append([])
-            for (v, n, t, u, w, du, dw, last_u), offset in zip(mesh.faces, mesh.offsets):
-                faces[-1] += [0] + [m.XSV+c for c in v] + [XHEADS-mesh.first+offset] + n
+            for k, ((v, n, t, u, w, du, dw, last_u), offset) in enumerate(zip(mesh.faces, mesh.offsets)):
+                if mesh is not ship:        # the DSP puts the cosine first; the light of the others is 0 then
+                    n = [0, mesh.normals[0][k], mesh.normals[1][k]]
+                faces[-1] += [0] + [m.XSV+c for c in v] + [XHEADS-mesh.first+offset] + list(n)
                 faces[-1] += [m.XTEX + t*m.TEX*m.TEX//6 - m.UV0, u, w, du, dw, last_u]
-        # The ship and the faces of the largest rock from YHIGH on, the rest just below it.
-        high, low, table = [corners[0], faces[0], faces[1]], [corners[1], corners[2], faces[2], corners[3], faces[3]], {}
+        # The ship and the largest rock from YHIGH on, the rest just below it.  The rocks' corners
+        # come into one place when they are needed.
+        body, work, shapes = [c for v in ship.base for c in v], [0]*(3*len(rocks[0].directions)), [w for shape in SHAPES for w in shape]
+        more = [[w for pair in zip(*mesh.normals[2:]) for w in pair] for mesh in rocks]
+        high, low, table = [body, faces[0], faces[1], more[0], more[1]], [work, faces[2], faces[3], more[2], shapes], {}
         low_room = YHIGH - sum(map(len, low))
         for at, parts in (YHIGH, high), (low_room, low):
             for part in parts:
                 table[id(part)] = at
                 at += len(part)
             assert at <= (0x4000 if parts is high else YHIGH), "%d words too many" % (at-0x4000)
+        # What the rocks are made of lies in X memory, behind the edges of a face.
+        forms, form_rows, form_room = [], [], m.XSV + 3*most + 6*REACH
+        for k, mesh in enumerate(rocks):
+            at = [form_room+len(forms)]
+            forms += [c for d in mesh.directions for c in d]
+            at.append(form_room+len(forms))
+            forms += [w for pair in zip(*mesh.heights) for w in pair]
+            # The place of a face -> that of its two other normals: 2/15 of the way
+            start = (table[id(more[k])] << 24) - 2*table[id(faces[k+1])]*TWO_15THS
+            form_rows.append(at + [len(mesh.directions), start >> 24 & M24, start & M24])
+        assert form_room+len(forms) <= 0x3ea9, "%d words too many for the forms" % (form_room+len(forms)-0x3ea9)
         words("TD_HIGH", [v for part in high for v in part])
         words("TD_LOW", [v for part in low for v in part])
+        words("TD_FORMS", forms)
         words("TD_TEX", [w for t in range(m.TEXTURES) for w in m.Tables.texture_words(self, t)])
         add("TD_PAL", "%dL" % (256*m.LEVELS*len(self.palettes)),
             [c[a] << 16 | c[b] for p in self.palettes for c in p for b in range(16) for a in range(16)])
         add("TD_BACK", "%dH" % len(self.sky), self.sky)
         turns = add("TD_TURNS", "12h", *(row for kind in self.turns for row in kind))
         film = add("TD_FILM", "6l11h", *self.records)
-        rocks = add("TD_ROCKS", "5lLHhHH", *((*p, size, radius*radius, turns + kind*asteroids.TURNS*24, phase, rate, 8+asteroids.KINDS[kind][2], 0)
-                                            for shot in self.rocks for p, size, radius, kind, phase, rate in shot))
+        stones = add("TD_ROCKS", "5lLHhHH", *((*p, size, radius*radius, turns + kind*asteroids.TURNS*24, phase, rate, 8+asteroids.KINDS[kind][2], shape << 11)
+                                            for shot in self.rocks for p, size, radius, kind, phase, rate, shape in shot))
         shots, before = [], 0
         for (start, first), rows in zip(self.starts, self.rocks):
-            shots.append((start, film+46*first, rocks+32*before, len(rows), 0))
+            shots.append((start, film+46*first, stones+32*before, len(rows), 0))
             before += len(rows)
         add("TD_SHOTS", "3L2H", *shots, (self.ticks, 0, 0, 0, 0))
         add("TD_FONT", "70B7B7B", [int(m.FONT[c][y*5:y*5+5], 2) << 3 for c in "0123456789. " for y in range(7)])
@@ -393,12 +447,14 @@ class Field:
                 ("PAIR_BASE", PAIR_BASE), ("PAIR_ROWS", PAIR_ROWS), ("PAIR_END", PAIR_END), ("LOW_ROOM", low_room)]
         text = "; Written by tools/make_asteroid_demo.py\n"
         open(where + "/torus.inc", "w").write(text + "".join(q(*n) for n in both + [
-            ("K_Z", frac(m.ZOFF)), ("K_NEAR", frac(m.NEAR)), ("LEVEL_SPAN", m.LEVEL_SPAN), ("LEVEL_MIN", m.LEVEL_MIN)])
-            + "MESH_TABLE macro\n" + "".join("\tdc\t%d,%d,%d,%d,%d,%d,%d,0\n" % (
-                table[id(corners[k])], len(mesh.base), table[id(faces[k])], len(mesh.faces), 1024 >> mesh.shift,
-                XHEADS + BUNCH*mesh.bunches - 1, mesh.bunches) for k, mesh in enumerate(self.meshes)) + "\tendm\n")
+            ("K_Z", frac(m.ZOFF)), ("K_NEAR", frac(m.NEAR)), ("LEVEL_SPAN", m.LEVEL_SPAN), ("LEVEL_MIN", m.LEVEL_MIN),
+            ("YWORK", table[id(work)]), ("YSHAPES", table[id(shapes)]), ("TWO_15THS", TWO_15THS)])
+            + "MESH_TABLE macro\n" + "".join("\tdc\t%d,%d,%d,%d,%d,%d,%d,%s\n" % (
+                table[id(work if k else body)], len(rocks[k-1].directions) if k else most, table[id(faces[k])], len(mesh.faces), 1024 >> mesh.shift,
+                XHEADS + BUNCH*mesh.bunches - 1, mesh.bunches, "forms+%d" % (5*(k-1)) if k else "0") for k, mesh in enumerate(self.meshes)) + "\tendm\n"
+            + "FORM_TABLE macro\n" + "".join("\tdc\t%d,%d,%d,%d,%d\n" % tuple(row) for row in form_rows) + "\tendm\n")
         open(where + "/torus_data.i", "w").write(text + "".join(q(*n) for n in names + both + [
-            ("SKY", SKY), ("SKY_ROWS", ROWS), ("LOW_WORDS", sum(map(len, low))), ("HIGH_WORDS", sum(map(len, high))), ("MOST_OBJECTS", MOST_OBJECTS),
+            ("SKY", SKY), ("SKY_ROWS", ROWS), ("LOW_WORDS", sum(map(len, low))), ("HIGH_WORDS", sum(map(len, high))), ("XFORMS", form_room), ("FORM_WORDS", len(forms)), ("MOST_OBJECTS", MOST_OBJECTS),
             ("K_X", KX), ("K_Y", KY), ("SCALE_X", SCALE_X), ("SHIFT_X", SHIFT_X), ("SCALE_Y", SCALE_Y), ("PIXELS_X", PIXELS_X), ("PIXELS_Y", PIXELS_Y),
             ("Q_LEAST", Q_LEAST), ("LOD_1", LOD_AT[0]), ("LOD_2", LOD_AT[1]), ("SHIP_SIZE", self.ship_size), ("SHIP_SQUARE", 64*64),
             ("FILM_TICKS", self.ticks), ("CHECK_TICKS", check_ticks(self)), ("BENCH_TICKS", bench_ticks(self))]
@@ -525,6 +581,9 @@ def test(where, hatari):
         pictures = pool.map(shown, jobs, chunksize=1)
         units = [[g[0] for g in pool.map(shown, s, chunksize=4)] for s in streams]
     bad = report(film)
+    most = max(st["units"] for model in units for st in model)
+    print("longest stream looked at: %d units of %d" % (most, STREAM))
+    bad += most > STREAM
     for name, model in zip(("bench", "check"), units):
         if name not in results:
             print("%s: no result, see %s/%s/hatari.log" % (name, where, name))

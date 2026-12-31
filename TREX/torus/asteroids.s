@@ -70,6 +70,7 @@ R_TURNS		equ	20			; matrix and light for each step of a turn, from data on
 R_PHASE		equ	24			; 65536 a turn
 R_RATE		equ	26			; a tick
 R_PALETTE	equ	28
+R_SHAPE		equ	30			; * 2048
 R_BYTES		equ	32
 
 HOST		equ	$ffffa202		; status; data long at HOST+2
@@ -873,6 +874,7 @@ look
 	move.l	d0,(a6)+
 	moveq	#0,d0
 	move.w	d6,d0
+	or.w	R_SHAPE(a3),d0
 	move.l	d0,(a6)+
 
 	; Into the row, before what is nearer
@@ -1478,6 +1480,7 @@ dsp_loads
 	dc.l	1,$1800,4*1536,data+TD_TEX
 	dc.l	2,LOW_ROOM,LOW_WORDS,data+TD_LOW	; meshes
 	dc.l	2,$c00,HIGH_WORDS,data+TD_HIGH
+	dc.l	1,XFORMS,FORM_WORDS,data+TD_FORMS	; what the rocks are mixed from
 	dc.l	0
 eye		dc.l	0,0,0				; the scene, from the film
 ship_rock	dc.l	0,0,0				; its place comes next there
