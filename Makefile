@@ -1069,6 +1069,39 @@ xwing_hires xwing_hires_run xwing_hires_test:
 	$(MAKE) TORUS_DIR=./TREX/torus/build/xwing_hires TORUS_FACES="36 20" TORUS_STREAM=pairs TORUS_TEXTURE=xwing TORUS_WIDTH=640 $(subst xwing_hires,torus,$@)
 	@cp ./TREX/torus/build/xwing_hires/TORUS.TOS ./TREX/torus/build/XWINGHI.TOS
 
+# The X-wing in an asteroid field, in shots with cameras that move and pan before the chase's
+# sky: ASTEROID.TOS, 256x240, RGB or VGA, 4 MB. Needs the same two local files.
+#   make DOSBOX=... asteroids               build it
+#   make HATARI=... asteroids_run           on an emulated Falcon
+#   make HATARI=... asteroids_test          its pictures against the model, and its speed
+ASTEROIDS=./TREX/torus/build/asteroids
+ASTEROIDS_VASM=$(VASM) ./TREX/torus/asteroids.s -quiet -Felf -m68030 -I. -I$(ASTEROIDS)
+.PHONY: asteroids asteroids_run asteroids_test
+asteroids: create_dirs $(VASM) $(VLINK) $(ASTEROIDS)/TORUS.TOS
+	@cp $(ASTEROIDS)/TORUS.TOS ./TREX/torus/build/ASTEROID.TOS
+$(ASTEROIDS)/torus_data.i: ./tools/make_asteroid_demo.py ./tools/asteroids.py ./tools/chase_sky.py ./tools/make_torus_demo.py ./tools/spaceship.py ./tools/xwing.py ./tools/nebula.py $(wildcard ./blender/swbf/space/xwing_fine.*)
+	mkdir -p $(ASTEROIDS)/dsp
+	python3 ./tools/make_asteroid_demo.py data $(ASTEROIDS)
+$(ASTEROIDS)/torus_dsp.bin: ./TREX/torus/asteroids_dsp.asm ./src/ioequ.inc $(ASTEROIDS)/torus_data.i
+	cp ./TREX/torus/asteroids_dsp.asm $(ASTEROIDS)/dsp/torus.asm
+	cp $(ASTEROIDS)/torus.inc ./src/ioequ.inc ./tools/asm56k/ASM56000.EXE ./tools/asm56k/CLDLOD.EXE ./tools/asm56k/DOS4GW.EXE $(ASTEROIDS)/dsp/
+	printf 'ASM56000.EXE -q -a -btorus.cld -z -ltorus.lst torus.asm > asm.txt\r\nCLDLOD.EXE torus.cld > torus.lod\r\nexit\r\n' > $(ASTEROIDS)/dsp/BUILD.BAT
+	SDL_VIDEODRIVER=dummy "$(DOSBOX)" $(DOSBOX_FLAGS) -exit $(ASTEROIDS)/dsp/BUILD.BAT
+	cat $(ASTEROIDS)/dsp/[Aa][Ss][Mm].[Tt][Xx][Tt]
+	python3 ./tools/make_asteroid_demo.py dsp $(ASTEROIDS)/dsp/[Tt][Oo][Rr][Uu][Ss].[Ll][Oo][Dd] $(ASTEROIDS)
+$(ASTEROIDS)/TORUS.TOS: ./TREX/torus/asteroids.s $(ASTEROIDS)/torus_dsp.bin ./src/xbios.s ./TREX/m68030/build/ssi_dma4.o
+	$(ASTEROIDS_VASM) -o $(ASTEROIDS)/torus.o -L $(ASTEROIDS)/torus.lst
+	$(call TORUS_LINK,$(ASTEROIDS)/torus.o,$@)
+asteroids_run: asteroids
+	cd $(ASTEROIDS) && "$(abspath $(HATARI))" $(TORUS_HATARI) --harddrive . --auto 'C:\TORUS.TOS'
+asteroids_test: asteroids
+	mkdir -p $(ASTEROIDS)/check $(ASTEROIDS)/bench
+	$(ASTEROIDS_VASM) -DBENCH=120 -DCHECK=10 -DFLY_STEP=CHECK_TICKS -o $(ASTEROIDS)/check/torus.o
+	$(call TORUS_LINK,$(ASTEROIDS)/check/torus.o,$(ASTEROIDS)/check/TORUS.TOS)
+	$(ASTEROIDS_VASM) -DBENCH=128 -DFLY_STEP=BENCH_TICKS -o $(ASTEROIDS)/bench/torus.o
+	$(call TORUS_LINK,$(ASTEROIDS)/bench/torus.o,$(ASTEROIDS)/bench/TORUS.TOS)
+	python3 ./tools/make_asteroid_demo.py test $(ASTEROIDS) "$(abspath $(HATARI))" $(TORUS_HATARI)
+
 TORUS_FACES=36 20
 TORUS_TEXTURE=lava
 TORUS_STREAM=native

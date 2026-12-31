@@ -106,6 +106,12 @@ No physical Falcon measurements yet ([section 3.23b](OPTIMIZATION.md#323b-projec
 ([how to make it](docs/asset-conversion.md#models-of-the-films)), so neither it nor the programs are in this repository
 ([section 3.23e](OPTIMIZATION.md#323e-the-chases-x-wing-on-the-interceptors-flight-2026-12-31)).
 
+**The X-wing in an asteroid field.** `make asteroids` builds `TREX/torus/build/ASTEROID.TOS`, `make asteroids_run` starts it, `make asteroids_test` checks it.
+Eight shots with cameras that chase, pan and get overtaken, 46 seconds in all, before the chase's sky with its ringed planet: up to 25 textured rocks and the ship of 578 faces, 256x240, RGB or VGA, 4 MB.
+Space stops the film, the right arrow goes to the next shot, Esc exits. In cycle-exact Hatari `6754f703` 26.1 pictures/s on both monitors, between 19 and 33 by shot. Not tried on a Falcon yet.
+It needs the same local model as `make xwing`
+([section 3.23f](OPTIMIZATION.md#323f-an-x-wing-in-an-asteroid-field-many-objects-a-camera-that-moves-and-pans-2026-12-31)).
+
 **A torus drawn by code the DSP writes.** `make torus` builds `TREX/torus/build/TORUS.TOS` (any Falcon with 4 MB, RGB or VGA): 720 faces of
 rock and flowing lava before stars and a nebula. The 16-colour textures lie in the DSP, which sends the 68030 the instructions that draw each picture, about 15.5 a second on RGB and 14.0 on VGA in cycle-exact Hatari `6754f703`.
 `make TORUS_STREAM=pairs torus` sends shorter commands and pairs of colour indices to drawing loops on the 68030.

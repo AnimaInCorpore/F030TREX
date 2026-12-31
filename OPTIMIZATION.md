@@ -9329,6 +9329,52 @@ Everything is under `RECORD==15`: the interceptor's and the torus's programs are
 **Checked:** `make xwing_test` and `xwing_hires_test`, on RGB: eight pages each with all row bounds, and 1,546,758 and 2,672,096 units, equal to the model's. Of the whole flight 50 pages at each width and 25 zoomed out equal, and all units over 201 streams. No unit lost in any run.
 The model asserts for every pixel that it stays in its tile.
 
+#### 3.23f An X-wing in an asteroid field: many objects, a camera that moves and pans (2026-12-31)
+
+`make asteroids` builds `TREX/torus/build/ASTEROID.TOS` (256 x 240, RGB or VGA, 4 MB), `asteroids_run` starts it, `asteroids_test` checks it. Eight shots, 45.9 s, then again from the start: behind the ship on a slalom; out of the
+depth past the camera; beside it with a sweep over the whole sky and a roll; ahead of it, looking back; it overtakes the camera; round a giant rock; three quarters from ahead; on edge through a gap. 257 rocks.
+Space stops the film, the right arrow goes to the next shot (also while it is stopped), Esc leaves. It needs the X-wing's two local files, as 3.23e does.
+Programs of its own, `TREX/torus/asteroids.s` and `asteroids_dsp.asm`, made from 3.23e's; `torus.s`, `torus_dsp.asm` and `make_torus_demo.py` are unchanged, and the six programs built from them (native and pair torus, interceptor and X-wing at both widths) came out the same to the byte.
+
+**Measured in cycle-exact Hatari `6754f703`, 16 MHz, 4 MB, Videl contention.** No physical Falcon. Times in ms.
+
+| | Pictures/s | Frame | Background | Draw | Host wait |
+|---|---:|---:|---:|---:|---:|
+| Live by the clock, RGB: 1,199 in 9,188 ticks | **26.1** | 38.3 | 6.3 | 10.8 | 14.2 |
+| Live, VGA: 1,199 in 9,191 | **26.1** | 38.3 | 7.8 | 13.3 | 9.0 |
+| 128 pictures at equal intervals of the film, RGB | 24.2 | 41.4 | 6.6 | 11.7 | 15.5 |
+
+| Pictures/s in shot | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| RGB | 20.7 | 25.6 | 32.0 | 26.3 | 33.0 | 25.4 | 25.7 | 19.3 |
+| VGA | 20.7 | 25.6 | 31.9 | 26.4 | 32.5 | 26.0 | 25.6 | 19.2 |
+
+95 % of the pictures take 55 ms or less, the longest 70 (VGA 75), in the last shot, where the slowest second has 15 pictures. The picture at equal intervals has on average 548 faces, 1,607 spans, 7,044 pixels with overdraw and 8,710 units in 18 objects, 3 of them with clipping (model).
+RGB and VGA are equally fast although VGA draws slower, and the 68030 waits in both: the DSP and its link set the pace (inferred from the waits, not profiled).
+
+**The camera moves but never turns; what turns is a window.** A page is 640 x 360 pixels and holds the whole sky (`tools/chase_sky.py`, the chase's own sky for this size). The screen shows 256 x 240 of it: the Videl's base address and the words it
+skips after a line (`$ffff820e` = 384). Panning so costs nothing and moves no pixel of the sky. It is right in perspective, as the page is the picture plane of a camera that looks straight ahead: objects at its edge are stretched as a wide lens does it. The window's middle
+reaches 39 degrees to the side and 12 up or down. The price is memory, 460,800 bytes a page, 1.38 MB for three.
+
+**Restoring the sky.** Only what was drawn is restored, row by row, as in the demos above. But each page has a window of its own, and there are many objects. The DSP sends the row bounds of each object in the stream, behind its spans (`PAIR_ROWS`). They are not copied: the stream stays where it is until its page is drawn
+again, and only pointers are kept (`lists`). That takes `PAGES + 2` = 5 stream buffers of 64 KB.
+
+**Objects.** The 68030 has the film in records every 4 ticks and works out for each rock and the ship: distance, size, what lies off the window, whether it needs clipping, mesh, matrix, light. 18 words each go to the DSP, at most 26 objects, farthest first.
+
+- *Order:* by d^2 - r^2, the squared length of the tangent from the eye to the object's ball. For balls that do not touch each other this order is always right, whatever their sizes; the distance of the middles is not (a small rock before a giant one). The generator keeps all balls apart.
+- *Matrix:* the row for x is x - tan * z of the direction to the object's middle, so the DSP projects around the place given and needs no translation. Such rows can be longer than 1: x comes as a quarter, y as a half.
+- *Rocks:* cubes blown up to a relief, 150, 54 or 24 faces by size on the screen, one texture sheet with six sides, four shapes by stretching, three tints as palettes. Light is worked out in the stretched rock's space.
+- *Clipping* at the four sides of the window, per face (left and right with new texture coordinates per span), only for objects marked so. There is none at the near plane: the generator places no rock that would be on the window when the lens is too near, also between two steps, and `test` looks at every 7th tick.
+- *Between objects* the SSI goes on: sorting and projecting go in pieces of 150 corners or faces and 34 buckets, and `ring_keep` between them starts or stops the transmitter by what the ring holds, without waiting.
+
+**DSP memory.** Program P:$1DB on chip and to P:$40B outside, up to $4AF is free. Three texture sheets for the ship (278 tiles, 15.4 texels a metre) and one for the rocks. Y:$4B0 small rocks, Y:$C00 ship (651 corners, 578 faces) and largest rock. X:$420 objects, X:$600 row bounds, X:$3000 projected corners.
+Program file 1,139,533 bytes, 352 KB of it the palettes' pair tables.
+
+**Light.** The chase's sun stands behind the scene as this camera sees it, so all would show its dark side. `LIGHT` stands on the camera's side of it. From ahead the ship still showed mostly its shaded belly, black before a black sky: `FILL` = .3 lifts its darkest level by that part of the way to the brightest. Palettes only, no time.
+
+**Checked:** 12 pages on RGB with `make asteroids_test` and 50 others at every 172nd tick are equal to the model's, and so are the 1,123,608 and 1,055,565 units of the test's two runs. No unit lost in any run, on RGB or VGA. Every 7th tick of the film (1,312): no object that should be seen or clipped and is not,
+faces of at most 70 rows (102 fit), spans of 59 pixels (78). The keys, and the desktop after Esc, on both monitors by Hatari's screenshots.
+
 ## 4. Work already assigned to the DSP
 
 The current DSP program keeps the static vertex mesh, the packed triangle
