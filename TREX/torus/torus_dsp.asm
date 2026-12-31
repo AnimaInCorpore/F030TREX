@@ -24,8 +24,7 @@
 ;   1 LOADX addr,count,words    2 LOADY addr,count,words
 ;   3 PICTURE  9 matrix words (rows z, x, y), 3 of the light in the model's
 ;              space, 2 scales, address of the page, address of the palettes;
-;              the code over the SSI, then -> its units, FLUSH not counted, and what
-;              the faces cover: left and right end * 512, first row, last one + 1
+;              the code over the SSI, then -> its units, FLUSH not counted
 ;
 ; X:0      colour -> move.l (a unit)                Y:0    -> move.w
 ; X:$40    texel column -> word of the row * 96     Y:$40  -> factor for the shift
@@ -126,8 +125,6 @@ mark	ds	1			; ring_wait: units counted up to here
 total	ds	1
 where	ds	1			; row of a6 * 6
 where0	ds	1
-left	ds	1			; of all faces drawn: 1/512 of a pixel
-right	ds	1
 	org	y:$20
 corners	ds	20			; row, y, x, u, v of each; modulo 20
 top	ds	1
@@ -137,8 +134,6 @@ dt	ds	1
 ending	ds	1
 count	ds	1
 piece	ds	1
-upper	ds	1			; and rows
-lower	ds	1
 
 	org	l:$3e
 round	ds	1			; so that a multiplication by 2048 gives the
@@ -320,16 +315,7 @@ same_palette
 	tgt	y0,a
 	cmp	y0,b
 	tlt	y0,b
-	move	y:<upper,x0
-	cmp	x0,a	y:<lower,x1
-	jge	<not_upper
-	move	a1,y:<upper
-not_upper
-	cmp	x1,b	a1,y:<top
-	jle	<not_lower
-	move	b1,y:<lower
-not_lower
-	sub	a,b
+	sub	a,b	a1,y:<top
 	jeq	<face_next
 	move	b1,y:<rows
 
@@ -349,15 +335,6 @@ not_lower
 	tgt	y0,a
 	cmp	y0,b
 	tlt	y0,b
-	move	y:<left,x0
-	cmp	x0,a	y:<right,x1
-	jge	<not_left
-	move	a1,y:<left
-not_left
-	cmp	x1,b
-	jle	<not_right
-	move	b1,y:<right
-not_right
 	sub	a,b	y:<kmost,x1
 	cmp	x1,b	y:<rows,y0
 	jgt	<face_next		; no room for it in Y:ROW
@@ -777,11 +754,6 @@ chain_end
 	move	x0,y:<total		; the padding
 	move	a,x:<last
 	move	a,x:<pos
-	move	a,y:<right
-	move	a,y:<lower
-	move	#>$7fffff,x0
-	move	x0,y:<left
-	move	x0,y:<upper
 	move	#>-10000,x0
 	move	x0,y:<where		; far from anything
 	move	x:<page,x0
@@ -812,14 +784,6 @@ picture_drain
 	WAITTX
 	jclr	#m_htde,x:<<m_hsr,*
 	movep	x1,x:<<m_htx		; units, with the padding and the rts
-	jclr	#m_htde,x:<<m_hsr,*
-	movep	y:<left,x:<<m_htx
-	jclr	#m_htde,x:<<m_hsr,*
-	movep	y:<right,x:<<m_htx
-	jclr	#m_htde,x:<<m_hsr,*
-	movep	y:<upper,x:<<m_htx
-	jclr	#m_htde,x:<<m_hsr,*
-	movep	y:<lower,x:<<m_htx
 	jmp	<main_loop
 
 	end

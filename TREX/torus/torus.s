@@ -93,6 +93,7 @@ start
 	clr.b	d0
 	move.l	d0,page_base
 	bsr	fill_pages
+	bsr	empty_records
 	bsr	video_open
 	bsr	keys_open
 	movec	cacr,d0
@@ -252,13 +253,6 @@ run
 	bsr	dsp_answer			; one is complete
 	tst.l	d0
 	bmi	.dead
-	move.l	d0,d2
-	lea	draw_box,a0
-	moveq	#4-1,d3
-.box	bsr	dsp_answer
-	move.l	d0,(a0)+
-	dbra	d3,.box
-	move.l	d2,d0
 	bsr	record_stop
 	bsr	take
 	TICKS	wait_ticks,d7
@@ -300,9 +294,7 @@ run
 	addq.l	#1,pictures
 	tst.b	leave
 	beq	.picture
-	moveq	#5-1,d3
-.last	bsr	dsp_answer
-	dbra	d3,.last
+	bsr	dsp_answer
 	bsr	record_stop
 .done	move.l	HZ200.w,d0
 	sub.l	start_ticks,d0
@@ -340,6 +332,10 @@ order
 	dbra	d2,.word
 	moveq	#0,d1
 	move.w	zoom,d1
+	move.w	d1,order_zoom
+	move.l	matrix,order_ring		; two of a row's three
+	move.l	matrix+6,order_ring+4
+	move.l	matrix+12,order_ring+8
 	move.l	#K_X,d0
 	mulu.l	d1,d0
 	lsr.l	#8,d0
@@ -365,6 +361,10 @@ take
 	move.l	a0,draw_code
 	move.l	order_base,draw_page
 	move.w	order_page,draw_index
+	move.w	order_zoom,draw_zoom
+	move.l	order_ring,draw_ring
+	move.l	order_ring+4,draw_ring+4
+	move.l	order_ring+8,draw_ring+8
 	moveq	#0,d1
 	move.b	$ffff8909.w,d1
 	swap	d1
@@ -594,62 +594,316 @@ record_stop				; keeps d0
 ; -----------------------------------------------------------------------------
 ; Pages
 ; -----------------------------------------------------------------------------
-; The background again where the page's last picture was drawn, 8 pixels at a time.
-; Four registers and not twelve: see OPTIMIZATION.md section 3.23.
-BLOCKS	equ	24				; 192 pixels; the torus has 184 at most
+; The background again where the page's last torus was and the next one will not be;
+; what the next one covers it draws over anyway.
+;
+; A torus is all balls whose centres lie on the ring.  From its top to its bottom the
+; ring has two sides, and in each row the balls of one side cover one piece without a
+; gap: two pieces a row, and what lies between them is the hole.  The balls are SHRINK
+; smaller than the torus, so all they cover will be drawn; what was drawn before lies at
+; most GROW pixels beyond them.  make_torus_demo.py has the numbers and checks them.
+;
+; bands: a row's left and right end on one side of the ring and on the other, in 1/16
+; of a pixel.  A record of a page: left end, hole from, hole to, right end in pixels.
+NOWHERE	equ	30000
+OLD	macro					; field, register, branch if it is better: the
+	move.w	\1(a2),\2			; best of the rows GROW above and below, and
+	cmp.w	2*GROW*8+\1(a2),\2		; of the row itself if a small torus of few
+	\3.s	.one\@				; faces may lie between those two
+	move.w	2*GROW*8+\1(a2),\2
+.one\@
+	ifgt	GROW-5
+	cmp.w	GROW*8+\1(a2),\2
+	\3.s	.two\@
+	move.w	GROW*8+\1(a2),\2
+.two\@
+	endc
+	endm
+RECORD_ROWS	equ	HEIGHT+2*GROW
 restore_page
-	lea	page_boxes,a1
-	move.w	draw_index,d0
-	lsl.w	#4,d0
-	adda.w	d0,a1
-	lea	draw_box,a2
-	movem.l	(a1),d0-d3			; left, right, first row, last one + 1
-	move.l	(a2)+,(a1)+
-	move.l	(a2)+,(a1)+
-	move.l	(a2)+,(a1)+
-	move.l	(a2)+,(a1)+
-	sub.l	d2,d3
-	ble	.none
-	subq.w	#1,d3
-	move.w	d3,d4				; rows - 1
-	moveq	#9,d3
-	lsr.l	d3,d0
-	andi.w	#$fffe,d0			; left pixel, an even one
-	lsr.l	d3,d1
-	sub.l	d0,d1
-	addq.l	#1+7,d1
-	lsr.l	#3,d1				; blocks of 8 pixels
-	mulu.w	#LINE_BYTES,d2
-	add.l	d0,d2
-	add.l	d0,d2
-	move.l	draw_page,a6
-	lea	-16(a6,d2.l),a6			; the last block is at BLOCKS*16(a6)
-	lea	data+TD_BACK,a0
-	add.l	d2,a0
-	move.l	#LINE_BYTES,d5
-	move.l	d1,d0
-	lsl.l	#4,d0
-	sub.l	d0,d5				; to the next row in the background
-	moveq	#BLOCKS,d0
-	sub.l	d1,d0
-	bmi	.none
-	move.l	d0,d1
-	lsl.l	#4,d1
-	sub.l	d1,a6				; the blocks left out
-	mulu.w	#10,d0
-	lea	.blocks(pc,d0.w),a4
-.row	jmp	(a4)
-.blocks
-block_at	set	16
-	rept	BLOCKS
-	movem.l	(a0)+,d0-d3
-	movem.l	d0-d3,block_at(a6)
-block_at	set	block_at+16
+	movem.l	d7/a5,-(sp)
+	lea	bands,a0
+	move.l	#NOWHERE<<16+(-NOWHERE&$ffff),d0
+	move.w	#HEIGHT/4-1,d1
+.empty	rept	8
+	move.l	d0,(a0)+
 	endr
+	dbra	d1,.empty
+	tst.b	draw_bad			; then nothing will be drawn
+	bne	.rows
+
+	; The balls: x in 1/16 of a pixel, y and radius in half rows
+	lea	data+TD_SIN,a0
+	lea	draw_ring,a1
+	lea	data+TD_BALL,a2
+	lea	balls,a3
+	moveq	#14,d7
+	move.w	#NOWHERE,top_y
+	move.w	#-NOWHERE,bottom_y
+.ball	move.w	512(a0),d5			; cos
+	move.w	(a0),d6				; sin
+	lea	2*1024/BALLS(a0),a0
+	move.w	8(a1),d0			; depth
+	muls.w	d5,d0
+	move.w	10(a1),d1
+	muls.w	d6,d1
+	add.l	d1,d0
+	asr.l	d7,d0
+	addi.l	#16384,d0
+	bpl.s	.not_under
+	moveq	#0,d0
+.not_under
+	lsr.l	#7,d0
+	cmpi.w	#256,d0
+	ble.s	.not_over
+	move.w	#256,d0
+.not_over
+	move.w	(a2,d0.w*4),d3			; what the ring's radius is there, in rows
+	mulu.w	draw_zoom,d3
+	lsr.l	#8,d3
+	move.w	2(a2,d0.w*4),d4			; and the ball's
+	mulu.w	draw_zoom,d4
+	lsr.l	#8,d4
+	subi.w	#SHRINK,d4
+	asr.w	#7,d4
+	move.w	(a1),d0
+	muls.w	d5,d0
+	move.w	2(a1),d1
+	muls.w	d6,d1
+	add.l	d1,d0
+	asr.l	d7,d0
+	muls.w	d3,d0
+	asr.l	d7,d0
+	muls.w	#13107,d0			; 0.8, a pixel is wider than high
+	asr.l	d7,d0
+	asr.l	#4,d0
+	addi.w	#WIDTH/2*16,d0
+	move.w	d0,(a3)+
+	move.w	4(a1),d0
+	muls.w	d5,d0
+	move.w	6(a1),d1
+	muls.w	d6,d1
+	add.l	d1,d0
+	asr.l	d7,d0
+	muls.w	d3,d0
+	asr.l	d7,d0
+	subi.l	#64,d0
+	asr.l	#7,d0
+	move.w	d0,(a3)+
+	move.w	d4,(a3)+
+	addq.l	#2,a3
+	cmp.w	top_y,d0
+	bge.s	.not_top
+	move.w	d0,top_y
+	lea	-8(a3),a4
+.not_top
+	cmp.w	bottom_y,d0
+	ble.s	.not_bottom
+	move.w	d0,bottom_y
+	lea	-8(a3),a5
+.not_bottom
+	cmpa.l	#balls+8*BALLS,a3
+	blo	.ball
+
+	; One side from the top to the bottom, the other one back to the top
+	move.l	a4,d6
+	move.l	a5,d7
+	move.l	a4,a3
+	lea	bands+HEIGHT/2*8,a4
+	bsr	.side
+	move.l	d7,a3
+	move.l	d6,d7
+	lea	bands+HEIGHT/2*8+4,a4
+	bsr	.side
+
+	; Row by row: what the torus covers, and what remains of the last one
+.rows	move.w	draw_index,d0
+	lea	page_record,a0
+	lea	(a0,d0.w*4),a0
+	move.l	(a0),a2				; the page's record becomes the spare one
+	move.l	spare_record,a1
+	move.l	a1,(a0)
+	move.l	a2,spare_record
+	lea	GROW*8(a1),a1
+	lea	bands,a0
+	move.l	draw_page,a6
+	move.l	#data+TD_BACK,d0
+	sub.l	a6,d0
+	move.l	d0,to_back
+.row	movem.w	(a0)+,d0-d3
+	cmp.w	d2,d0
+	ble.s	.left
+	exg	d0,d2
+.left	cmp.w	d3,d1
+	ble.s	.right
+	exg	d1,d3
+.right	cmpi.w	#NOWHERE,d2			; one side has nothing here
+	beq.s	.closed
+	cmp.w	d2,d1
+	bge.s	.closed
+	addq.w	#8,d1
+	asr.w	#4,d1
+	addq.w	#7,d2
+	asr.w	#4,d2
+	bra.s	.ends
+.closed	move.w	#NOWHERE/16,d1
+	move.w	#-NOWHERE/16,d2
+.ends	addq.w	#7,d0
+	asr.w	#4,d0
+	addq.w	#8,d3
+	asr.w	#4,d3
+	move.w	d0,(a1)+
+	move.w	d1,(a1)+
+	move.w	d2,(a1)+
+	move.w	d3,(a1)+
+
+	OLD	0,d4,ble			; the last one, GROW larger
+	subi.w	#GROW,d4
+	OLD	6,d5,bge
+	addi.w	#GROW,d5
+	cmp.w	d5,d4
+	bge	.next
+	cmp.w	d3,d0
+	bge	.all				; the next one is not in this row
+
+	cmp.w	d0,d4				; left of it
+	bge	.no_left
+	move.w	d4,d6
+	move.w	d0,d7
+	cmp.w	d5,d7
+	ble.s	.left_end
+	move.w	d5,d7
+.left_end
+	bsr	.copy
+.no_left
+	cmp.w	d3,d5				; right of it
+	ble	.no_right
+	move.w	d3,d6
+	cmp.w	d4,d6
+	bge.s	.right_start
+	move.w	d4,d6
+.right_start
+	move.w	d5,d7
+	bsr	.copy
+.no_right
+	cmp.w	d2,d1				; and in its hole
+	bge	.next
+	OLD	2,d4,bge
+	addi.w	#GROW,d4
+	OLD	4,d5,ble
+	subi.w	#GROW,d5
+	cmp.w	d5,d4
+	bge	.hole				; the last one had none here
+	cmp.w	d4,d1
+	bge	.no_from
+	move.w	d1,d6
+	move.w	d4,d7
+	cmp.w	d2,d7
+	ble.s	.from_end
+	move.w	d2,d7
+.from_end
+	bsr	.copy
+.no_from
+	cmp.w	d2,d5
+	bge	.next
+	move.w	d5,d6
+	cmp.w	d1,d6
+	bge.s	.to_start
+	move.w	d1,d6
+.to_start
+	move.w	d2,d7
+	bsr	.copy
+	bra	.next
+.hole	move.w	d1,d6
+	move.w	d2,d7
+	bsr	.copy
+	bra	.next
+.all	move.w	d4,d6
+	move.w	d5,d7
+	bsr	.copy
+.next	addq.l	#8,a2
 	lea	LINE_BYTES(a6),a6
-	adda.l	d5,a0
-	dbra	d4,.row
-.none	rts
+	cmpa.l	#bands+HEIGHT*8,a0
+	blo	.row
+	movem.l	(sp)+,d7/a5
+	rts
+
+.copy					; pixels D6 to D7 - 1 of the row at A6
+	andi.w	#$fffe,d6
+	sub.w	d6,d7
+	subq.w	#1,d7
+	lsr.w	#1,d7				; pairs - 1
+	lea	(a6,d6.w*2),a5
+	move.l	a5,a3
+	adda.l	to_back,a3
+.pair	move.l	(a3)+,(a5)+
+	dbra	d7,.pair
+	rts
+
+.side					; balls from A3 to D7, A4 = middle row
+	move.w	4(a3),d3			; radius
+	move.w	2(a3),d1
+	move.w	d1,d2
+	andi.w	#1,d2				; the centre is between two rows
+	move.w	d3,d4
+	sub.w	d2,d4
+	addq.w	#1,d4
+	asr.w	#1,d4				; rows on each side of it
+	subq.w	#1,d4
+	bmi.s	.nothing
+	lea	data+TD_WIDTH_AT,a0
+	add.w	d3,d3
+	add.w	d2,d3
+	move.w	(a0,d3.w*2),d3
+	lea	data+TD_WIDTH,a0
+	adda.w	d3,a0
+	sub.w	d2,d1
+	ext.l	d1
+	lsl.l	#2,d1
+	lea	(a4,d1.l),a2			; the row above the centre or in it
+	lsl.w	#3,d2
+	lea	(a2,d2.w),a1			; and the one below
+	move.w	(a3),d0
+.line	move.w	(a0)+,d1
+	move.w	d0,d2
+	sub.w	d1,d2				; left end
+	add.w	d0,d1				; right end
+	cmp.w	(a1),d2
+	bge.s	.a
+	move.w	d2,(a1)
+.a	cmp.w	2(a1),d1
+	ble.s	.b
+	move.w	d1,2(a1)
+.b	cmp.w	(a2),d2
+	bge.s	.c
+	move.w	d2,(a2)
+.c	cmp.w	2(a2),d1
+	ble.s	.d
+	move.w	d1,2(a2)
+.d	addq.l	#8,a1
+	subq.l	#8,a2
+	dbra	d4,.line
+.nothing
+	cmp.l	a3,d7
+	beq.s	.around
+	addq.l	#8,a3
+	cmpa.l	#balls+8*BALLS,a3
+	blo	.side
+	lea	balls,a3
+	bra	.side
+.around	rts
+
+empty_records				; the pages have no torus yet
+	lea	records,a0
+	lea	page_record,a1			; spare_record is the last one
+	moveq	#PAGES+1-1,d1
+.record	move.l	a0,(a1)+
+	move.w	#RECORD_ROWS-1,d0
+.row	move.l	#(NOWHERE/16)<<16+NOWHERE/16,(a0)+
+	move.l	#(-NOWHERE/16&$ffff)<<16+(-NOWHERE/16&$ffff),(a0)+
+	dbra	d0,.row
+	dbra	d1,.record
+	rts
 
 fill_pages				; the background on all of them
 	move.l	page_base,a1
@@ -955,8 +1209,16 @@ order_page	ds.w	1
 draw_page	ds.l	1			; and the 68030
 draw_code	ds.l	1
 draw_index	ds.w	1
-draw_box	ds.l	4			; what the picture covers, from the DSP,
-page_boxes	ds.l	4*PAGES			; and what is on the pages
+order_zoom	ds.w	1
+order_ring	ds.w	6			; the ring's plane in x, y, z of the camera
+draw_zoom	ds.w	1
+draw_ring	ds.w	6
+top_y		ds.w	1
+bottom_y	ds.w	1
+	even
+to_back		ds.l	1			; from a page to the background
+page_record	ds.l	PAGES			; what is on them
+spare_record	ds.l	1
 flip_blank	ds.l	1
 zoom		ds.w	1
 angles		ds.w	3
@@ -986,5 +1248,8 @@ bad_units	ds.l	1			; what the DSP says it has sent, and
 bad_flush	ds.l	1			; what the DMA has got beyond it
 results_end
 	cnop	0,4
+balls		ds.w	4*BALLS
+bands		ds.w	4*HEIGHT
+records		ds.w	4*RECORD_ROWS*(PAGES+1)
 code_memory	ds.b	2*CODE_BYTES
 page_memory	ds.b	PAGES*PAGE_BYTES+256

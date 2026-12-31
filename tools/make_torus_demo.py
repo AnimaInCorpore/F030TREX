@@ -13,6 +13,7 @@ here needs more than Python itself.
 """
 
 import math
+import multiprocessing
 import os
 import random
 import struct
@@ -41,6 +42,7 @@ FAR = 61                        # rows, as in torus_dsp.asm
 XTEX, XSV = 0x1800, 0x3000      # X addresses, as in torus_dsp.asm
 YBASE = 0x0C00
 RECORD = 12
+BALLS = 32                      # on the ring, for the outline that torus.s makes
 STEP_ANGLES = (7, 5, 3)         # of 1024, a step of the benchmark
 M24 = (1 << 24) - 1
 
@@ -376,6 +378,7 @@ class Tables:
             self.phases, self.palette_of = 1, range(TEXTURES)
         self.pals = self.palettes()
         self.back = space()
+        self.ball_tables = self.balls()
         self.sin = [round(math.sin(i * math.pi / 512) * 16384) for i in range(1024 + 256)]
         # texel column -> word of the row * 96 and the factor that brings the
         # texel down to bits 0..3; 2^23 is -1.0, so those texels lie negated
@@ -460,6 +463,9 @@ class Tables:
         add("TD_PAL", "L", self.pals)
         add("TD_BACK", "H", self.back)
         add("TD_SIN", "h", self.sin)
+        add("TD_BALL", "H", [v for pair in self.ball_tables[0] for v in pair])
+        add("TD_WIDTH_AT", "H", self.ball_tables[1])
+        add("TD_WIDTH", "H", self.ball_tables[2])
         add("TD_FONT", "B", [int(FONT[c][y * 5:y * 5 + 5], 2) << 3 for c in "0123456789. " for y in range(7)])
         while len(blob) & 3:
             blob.append(0)
@@ -475,6 +481,7 @@ class Tables:
             + "".join(q(n, v & M24) for n, v in (("K_X", frac(KX / 8)), ("K_Y", frac(KY))))
             + "".join(q("LIGHT_" + a, round(v * 16384)) for a, v in zip("XYZ", self.light()))
             + "".join(q("STEP_%d" % i, v) for i, v in enumerate(STEP_ANGLES))
+            + q("BALLS", BALLS) + "".join(map(q, ("SHRINK", "GROW"), self.margins()))
             + q("PHASES", self.phases) + q("PHASE_BYTES", (max(self.palette_of) + 1) * LEVELS * 64))
         print("%d faces, %d bytes of tables; a texture is %d words" % (self.nf, len(blob), TEX * TEX // 6))
 
@@ -492,7 +499,76 @@ class Tables:
         rx = lambda a: [[16384, 0, 0], [0, c(a), -s(a)], [0, s(a), c(a)]]
         return mul(rz(angles[2]), mul(rx(angles[1]), rz(angles[0])))
 
-    def picture(self, step, zoom=256):
+    # ---- what torus.s restores of the background, with its arithmetic ----------
+    def balls(self):
+        """By depth: the ring's radius and a ball's on the screen, in 1/256 of a row; and
+        half the width of a circle in 1/16 of a pixel, by radius and row in half rows."""
+        ring, tube = RING_R * (1 + math.cos(math.pi / self.nu)) / 2, TUBE_R * (1 + math.cos(math.pi / self.nt)) / 2
+        f, table = NEAR * KY * 2048, []
+        for i in range(257):
+            e = (i * 128 + 64 - 16384) / 16384
+            z, far = ZOFF + ring * e, ring ** 2 + ZOFF ** 2 + 2 * ZOFF * ring * e
+            q = f / (z * z - tube * tube) * 256
+            table.append((int(q * ring * z), int(q * tube * math.sqrt(far - tube * tube))))
+        at, width = [], []
+        for r in range((max(b for a, b in table) >> 7) + 1):
+            for odd in (0, 1):
+                at.append(2 * len(width))
+                width += [int(math.sqrt(r * r - d * d) / 2 * .8 * 16) for d in range(odd, r, 2)]
+        return table, at, width
+
+    def margins(self):
+        """How far the faces are from a round torus, in rows -> SHRINK in 1/256, GROW."""
+        ring, tube = (r * (1 - math.cos(math.pi / n)) * NEAR * KY * 2048 / ZOFF for r, n in ((RING_R, self.nu), (TUBE_R, self.nt)))
+        return round((1.05 + ring + .65 * tube) * 256), math.ceil(2 + 1.3 * (ring + tube))
+
+    def record(self, step, zoom):
+        """For each row: left end, hole from, hole to, right end."""
+        m = self.matrix([step * a for a in STEP_ANGLES])
+        (table, at, width), (shrink, _), balls = self.ball_tables, self.margins(), []
+        for i in range(0, 1024, 1024 // BALLS):
+            x, y, z = ((r[0] * self.sin[i + 256] + r[1] * self.sin[i]) >> 14 for r in m)
+            ring, ball = (v * zoom >> 8 for v in table[max(0, min(256, z + 16384 >> 7))])
+            balls.append((((x * ring >> 14) * 13107 >> 14 >> 4) + W // 2 * 16, (y * ring >> 14) - 64 >> 7, ball - shrink >> 7))
+        top, bottom = (f(range(BALLS), key=lambda i: balls[i][1]) for f in (min, max))
+        rows = [[30000, -30000, 30000, -30000] for _ in range(H)]
+        for side, i, last in ((0, top, bottom), (2, bottom, top)):
+            while True:
+                x, y, r = balls[i]
+                odd = y & 1
+                for k in range(r - odd + 1 >> 1):
+                    w = width[at[2 * r + odd] // 2 + k]
+                    for row in (rows[H // 2 + (y - odd) // 2 - k], rows[H // 2 + (y + odd) // 2 + k]):
+                        row[side], row[side + 1] = min(row[side], x - w), max(row[side + 1], x + w)
+                if i == last:
+                    break
+                i = (i + 1) % BALLS
+        out = []
+        for a, b, c, d in rows:
+            start, stop, left, right = min(b, d), max(a, c), min(a, c) + 7 >> 4, max(b, d) + 8 >> 4
+            hole = (start + 8 >> 4, stop + 7 >> 4) if stop < 30000 and start < stop else (1875, -1875)
+            out.append((left, *hole, right))
+        return out
+
+    def restored(self, old, new):
+        """The pieces of rows that get the background again."""
+        grow, none, out = self.margins()[1], (1875, 1875, -1875, -1875), []
+        for y, (left, start, stop, right) in enumerate(new):
+            near = [old[k] if 0 <= k < H else none for k in ((y - grow, y + grow) + ((y,) if grow > 5 else ()))]
+            first, end = min(a[0] for a in near) - grow, max(a[3] for a in near) + grow
+            if first >= end:
+                continue
+            if left >= right:
+                out.append((y, first, end))
+                continue
+            here = [(first, min(left, end)), (max(right, first), end)]
+            if start < stop:
+                p, q = max(a[1] for a in near) + grow, min(a[2] for a in near) - grow
+                here += [(start, min(p, stop)), (max(q, start), stop)] if p < q else [(start, stop)]
+            out += [(y, p, q) for p, q in here if p < q]
+        return out
+
+    def picture(self, step, zoom=256, cover=False):
         m = self.matrix([step * a for a in STEP_ANGLES])
         q23 = lambda v: min(v << 9, M24 >> 1)
         light = [q23(sum(m[i][j] * round(l * 16384) for i, l in enumerate(self.light())) >> 14) for j in range(3)]
@@ -569,6 +645,9 @@ class Tables:
                     u, w = (2 * part * du >> 24) + ul, (2 * part * dv >> 24) + vl
                     st["units"] += 2
                     here, where = r * W + first, r
+                    if cover:                   # only where it is
+                        page[here:here + count] = [None] * count
+                        continue
                     held = None
                     for x in range(count):
                         assert -INSET < u - u0 < self.du + INSET and -INSET < w - v0 < self.dv + INSET
@@ -639,6 +718,33 @@ def sizes(where):
     return found["FACES_U"], found["FACES_T"], SETS[found["TEXTURE_SET"]]
 
 
+def trails(job):
+    """One torus after another on the same page: pixels that would stay, copied, needed."""
+    t, a, b = job
+    old, new = ([p is None for p in t.picture(*s, cover=True)[0]] for s in (a, b))
+    done, pieces = bytearray(W * H), t.restored(t.record(*a), t.record(*b))
+    for y, p, q in pieces:
+        assert 0 <= p < q <= W
+        p, q = p & ~1, q + 1 & ~1
+        done[y * W + p:y * W + q] = b"\1" * (q - p)
+    need = [i for i, v in enumerate(old) if v and not new[i]]
+    return sum(1 for i in need if not done[i]), sum(done), len(need), len(pieces)
+
+
+def outline(t, count):
+    """Do SHRINK and GROW hold?  Half the pairs at full size, the rest zoom, too."""
+    r, jobs = random.Random(1), []
+    for i in range(count):
+        s, z = r.randrange(1024), 256 if 2 * i < count else r.randrange(64, 257)
+        jobs.append((t, (s, z), (s + 3, z if 4 * i < 3 * count else r.randrange(64, 257))))
+    with multiprocessing.Pool(min(6, os.cpu_count() or 1)) as pool:
+        got = pool.map(trails, jobs, chunksize=4)
+    full = got[:count // 2]
+    print("outline: %d pairs of pictures, %d with a trail; at full size %d pixels copied in %d pieces, %d needed"
+          % (count, sum(g[0] > 0 for g in got), *(sum(g[k] for g in full) // len(full) for k in (1, 3, 2))))
+    return sum(g[0] for g in got)
+
+
 def test(t, where, step, hatari):
     """The check and the bench build side by side, without a window."""
     runs = {}
@@ -667,7 +773,7 @@ def test(t, where, step, hatari):
     for p in runs.values():
         p.terminate()
         p.wait()
-    bad = 0
+    bad = outline(t, 80)
     for name in ("check", "bench"):
         if name not in results:
             print("%s: no result, see %s/%s/hatari.log" % (name, where, name))
