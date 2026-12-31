@@ -41,7 +41,8 @@ STREAMS = ("native", "pairs")
 # apart modulo the 68030's 256-byte instruction cache.
 PAIR_ODD, PAIR_PAL, PAIR_BASE = 384, 768, 772
 W, H = 256, 240
-NEAR, ZOFF = .4, .7
+NEAR, ZOFF = .4, .7             # full size is at ZOFF; the ship comes nearer, see display()
+TORUS_ZOFF = ZOFF
 KY = .357                       # rows: X/Z*NEAR*KY*2^23 in 1/4096 of a pixel
 KX = KY * .8                    # 256 columns on a 4:3 screen, sent in 1/512
 LIGHT = (-.42, -.58, -.70)      # to the light: left, up, to the viewer
@@ -54,21 +55,35 @@ INV_BITS, X_SHIFT = 4, 1        # 1/16 of a pixel in the table of widths; TD_FLI
 REACH = 0                       # hi-res: rows that a 16-bit pixel index covers
 XTEX, XSV = 0x1800, 0x3000      # X addresses, as in torus_dsp.asm
 YBASE = 0x0C00
-RECORD = 12
+RECORD = 12                     # words of a face; the ship's have no palette, but a tile's size
 BALLS = 32                      # on the ring, for the outline that torus.s makes
 STEP_ANGLES = (7, 5, 3)         # of 1024, a step of the benchmark
 M24 = (1 << 24) - 1
 
 
-def columns(width):
+def display(width, ship):
     """640 columns for the ship: 2.5 to one of the usual 256, the same rows."""
-    global W, KX, MAX_COUNT, PAIR_ODD, PAIR_PAL, PAIR_BASE, INV_BITS, X_SHIFT, REACH
+    global W, NEAR, ZOFF, KX, KY, MAX_COUNT, PAIR_ODD, PAIR_PAL, PAIR_BASE, INV_BITS, X_SHIFT, REACH, RECORD
+    if ship and ZOFF == TORUS_ZOFF:
+        # Its radius is .25, and all of it lies beyond NEAR. The same lens as for the torus.
+        KX, KY = (k * NEAR / .15 for k in (KX, KY))
+        NEAR, ZOFF, RECORD = .15, .4, 13
     if width == 640 != W:
-        W, KX, MAX_COUNT, INV_BITS, X_SHIFT = 640, KX * 2.5, 128, 3, 3
-        PAIR_ODD, PAIR_PAL, PAIR_BASE = 640, 1056, 1060
+        W, KX, MAX_COUNT, INV_BITS, X_SHIFT = 640, KX * 2.5, 144, 3, 3
+        PAIR_ODD, PAIR_PAL, PAIR_BASE = 640, 1104, 1108
         REACH = 65536 // W
     elif width != W:
         raise SystemExit("256 or 640 columns")
+
+
+def first_bucket():
+    """The DSP sorts by depth in 1/1024. Its HEADS = 544 buckets hold a radius of .25."""
+    return int(ZOFF * 1024) - 268
+
+
+def spin_scale():
+    """The timed spin stays where the torus turns, whatever full size is."""
+    return round(1024 * ZOFF / TORUS_ZOFF)
 
 
 def base_row(middle):
@@ -432,20 +447,21 @@ class Tables:
         if self.ship:
             self.nv, self.nf = len(vertices), len(panels)
             assert XSV + 3*self.nv + 6*H <= 0x3EA9 and YBASE + 3*self.nv + RECORD*self.nf <= 0x4000
-            # Inset each tile separately. The next tile may be unrelated.
-            self.du = self.dv = spaceship.TILE * 65536 // UV - 2 * INSET
 
-            def origin(tile):
-                first = start + tile * spaceship.TILE * 65536 // UV
+            def along(texel, texels):
+                """Where a tile starts and its size. Inset each: the next tile may be unrelated."""
+                first, size = start + texel * 65536 // UV, texels * 65536 // UV - 2 * INSET
                 # Check both extremes of the same error range as picture().
                 lo = ((first - INSET + 1) * UV >> 16) - UV0
-                hi = ((first + self.du + INSET - 1) * UV >> 16) - UV0
-                assert (lo, hi) == (tile * spaceship.TILE, (tile + 1) * spaceship.TILE - 1)
-                return first
+                hi = ((first + size + INSET - 1) * UV >> 16) - UV0
+                assert (lo, hi) == (texel, texel + texels - 1)
+                return first, size
 
             self.base = [[frac(c / 1000) for c in v] for v in vertices]
-            self.faces = [(v, [frac(c) for c in n], t, origin(i), origin(j))
-                          for v, n, t, i, j in panels]
+            self.faces = []
+            for v, n, t, i, j, texels, flipped in panels:
+                (u0, du), (v0, dv) = along(i, texels), along(j, texels)
+                self.faces.append((v, [frac(c) for c in n], t, u0, v0 + dv if flipped else v0, du, -dv if flipped else dv))
             return
         self.base = []
         for i in range(nu):
@@ -465,16 +481,24 @@ class Tables:
                 # clockwise from outside, on a screen whose rows go down
                 self.faces.append(([v(i, j), v(i, j + 1), v(i + 1, j + 1), v(i + 1, j)],
                                    [frac(c) for c in n], t,
-                                   start + i % fu * self.du, start + (ft - 1 - j % ft) * self.dv))
+                                   start + i % fu * self.du, start + (ft - 1 - j % ft) * self.dv, self.du, self.dv))
 
     def span_limit(self):
-        """Conservative maximum projected width at full zoom, in whole pixels."""
+        """Maximum projected width of a face, in whole pixels: a bound for all views at the
+        torus's distance, and for the ship what its flight shows, too."""
         # For a radius .25 mesh the largest horizontal scale is at the
         # nearest point (519.92 pixels/unit at 256 columns). Allow for fixed-point rounding.
         diameter = max(math.dist(self.base[a], self.base[b])
                        for v, *_ in self.faces for a in v for b in v) / (1 << 23)
-        scale = NEAR * KX * 2048 / (ZOFF - .25)
+        scale = NEAR * KX * 2048 / (TORUS_ZOFF - .25)
         width = math.ceil(scale * 1.02 * diameter) + 1
+        for tick in range(0, spaceship.TICKS, 10) if self.ship else ():
+            sv = self.corners(*self.view(tick, flight=True)[1:])
+            for v, *_ in self.faces:
+                a, b, c, d = (sv[i] for i in v)
+                if (c[0] - a[0]) * (d[1] - b[1]) - (c[1] - a[1]) * (d[0] - b[0]) > 0:
+                    xs = a[0], b[0], c[0], d[0]
+                    width = max(width, math.ceil((max(xs) - min(xs)) / 512 * 1.02) + 1)
         if width > MAX_COUNT:
             raise ValueError("mesh exceeds the resident span loops")
         return width
@@ -537,8 +561,9 @@ class Tables:
             add("TD_OPY", "L", [(0x3CC0 + n) << 8 for n in range(16)])  # move.w Rn,(a6)+
         add("TD_BASE", "L", word(c for v in self.base for c in v))
         rec = []
-        for v, n, t, u0, v0 in self.faces:
-            rec += [0] + [XSV + i for i in v] + n + [XTEX + t * TEX * TEX // 6 - UV0, self.palette_of[t] * LEVELS * 64, u0, v0]
+        for v, n, t, u0, v0, du, dv in self.faces:
+            rec += [0] + [XSV + i for i in v] + n + [XTEX + t * TEX * TEX // 6 - UV0]
+            rec += [u0, v0, du, dv] if self.ship else [self.palette_of[t] * LEVELS * 64, u0, v0]
         add("TD_FACES", "L", word(rec))
         add("TD_TEX", "L", [w for t in range(TEXTURES) for w in self.texture_words(t)])
         if self.pairs:
@@ -559,10 +584,13 @@ class Tables:
         while len(blob) & 3:
             blob.append(0)
         open(where + "/torus_data.bin", "wb").write(blob)
-        numbers = [("NVERT", self.nv), ("NFACE", self.nf), ("TILE_U", self.du), ("TILE_V", self.dv)]
+        numbers = [("NVERT", self.nv), ("NFACE", self.nf), ("RECORD", RECORD)]
+        if not self.ship:
+            numbers += [("TILE_U", self.du), ("TILE_V", self.dv)]
         numbers += [("PAIR_STREAM", int(self.pairs)), ("PAIR_ODD", PAIR_ODD), ("PAIR_PAL", PAIR_PAL),
                     ("PAIR_BASE", PAIR_BASE), ("WIDTH", W), ("HIRES", int(REACH > 0)), ("REACH", REACH), ("X_SHIFT", X_SHIFT),
-                    ("MOST", MAX_COUNT), ("SHIP", int(self.ship)), ("SPAN_LIMIT", self.span_limit())]
+                    ("HEAD0", first_bucket()), ("MOST", MAX_COUNT), ("SHIP", int(self.ship)), ("SPAN_LIMIT", self.span_limit())]
+        assert frac(KX / 8) < 1 << 22 and KY < 1    # torus.s multiplies K_X by up to 1024
         q = lambda n, v: "%-15s equ\t%d\n" % (n, v)
         open(where + "/torus.inc", "w").write("; Written by tools/make_torus_demo.py\n" + "".join(
             q(*n) for n in numbers + [("FACES_U", self.nu), ("FACES_T", self.nt), ("K_Z", frac(ZOFF)), ("K_NEAR", frac(NEAR)), ("LEVEL_SPAN", LEVEL_SPAN),
@@ -573,7 +601,7 @@ class Tables:
             + "".join(q(n, v & M24) for n, v in (("K_X", frac(KX / 8)), ("K_Y", frac(KY))))
             + "".join(q("LIGHT_" + a, round(v * 16384)) for a, v in zip("XYZ", self.light()))
             + "".join(q("STEP_%d" % i, v) for i, v in enumerate(STEP_ANGLES))
-            + (q("FLIGHT_TICKS", spaceship.TICKS) + q("CHECK_TICKS", spaceship.CHECK_TICKS)
+            + (q("SPIN_SCALE", spin_scale()) + q("FLIGHT_TICKS", spaceship.TICKS) + q("CHECK_TICKS", spaceship.CHECK_TICKS)
                if self.ship else q("BALLS", BALLS) + "".join(map(q, ("SHRINK", "GROW"), self.margins())))
             + q("PHASES", self.phases) + q("PHASE_BYTES", (max(self.palette_of) + 1) * LEVELS * (1024 if self.pairs else 64)))
         print("%d faces, %d bytes of tables; a texture is %d words" % (self.nf, len(blob), TEX * TEX // 6))
@@ -661,33 +689,45 @@ class Tables:
             out += [(y, p, q) for p, q in here if p < q]
         return out
 
-    def picture(self, step, zoom=256, cover=False, flight=False):
+    def view(self, step, zoom=256, flight=False):
+        """The step of the palettes, then what the DSP gets: matrix, scale, centre; the light."""
         if flight:
             *m, scale, cx, cy = self.flight[step % spaceship.TICKS]
             m = [m[i:i + 3] for i in (0, 3, 6)]
             step >>= 3
         else:
-            scale, cx, cy = 1024, W * 256 >> X_SHIFT, H * 128
+            scale, cx, cy = spin_scale() if self.ship else 1024, W * 256 >> X_SHIFT, H * 128
             m = self.matrix([step * a for a in STEP_ANGLES])
         q23 = lambda v: min(v << 9, M24 >> 1)
         light = [q23(sum(m[i][j] * round(l * 16384) for i, l in enumerate(self.light())) >> 14) for j in range(3)]
         # Depth shrinks with the distance as well: true perspective, not a zoomed picture.
         m = [[q23(v) for v in r] for r in m[:2]] + [[min(v * scale >> 1, M24 >> 1) for v in m[2]]]
-        zoom = max(64, zoom * scale >> 8)
+        return step, m, max(64, zoom * scale >> 8), cx, cy, light
+
+    def corners(self, m, zoom, cx, cy, _light):
+        """x in 1/512, y in 1/4096 of a pixel, and the depth of each vertex."""
         kx, ky = frac(KX / 8) * zoom >> 10, frac(KY) * zoom >> 10
         sv = []
         for v in self.base:
             dot = lambda r, start: start * (1 << 24) + sum(2 * a * b for a, b in zip(r, v)) >> 24
             z = dot(m[2], frac(ZOFF))
+            assert frac(NEAR) < z
             inv = div(frac(NEAR), z)
             at = lambda r, k, middle: middle * (1 << 24) + 2 * (2 * dot(r, 0) * inv >> 24) * k >> 24
             sv.append((at(m[0], kx, cx << X_SHIFT), at(m[1], ky, cy * 16), z))
+        return sv
+
+    def picture(self, step, zoom=256, cover=False, flight=False):
+        step, *seen = self.view(step, zoom, flight)
+        cy, light = seen[3:]
+        sv = self.corners(*seen)
         heads = {}
         for n, (v, *_rest) in enumerate(self.faces):
             p = [sv[i] for i in v]
             if (p[2][0] - p[0][0]) * (p[3][1] - p[1][1]) - (p[2][1] - p[0][1]) * (p[3][0] - p[1][0]) <= 0:
                 continue
             heads.setdefault((p[0][2] + p[2][2] >> 1) >> 13, []).append(n)
+        assert all(0 <= key - first_bucket() < 544 for key in heads)
         page = self.back[:]
         st = {"faces": 0, "spans": 0, "pixels": 0, "units": 2, "palettes": 0, "pairs": 0, "far": 0}
         if self.pairs:
@@ -704,11 +744,12 @@ class Tables:
         for key in sorted(heads, reverse=True):
             for n in reversed(heads[key]):
                 st["faces"] += 1
-                v, normal, t, u0, v0 = self.faces[n]
+                v, normal, t, u0, v0, size_u, size_v = self.faces[n]
                 lit = min(M24 >> 1, max(0, sum(2 * a * b for a, b in zip(light, normal)) >> 24))
                 level = (2 * lit * LEVEL_SPAN >> 24) + LEVEL_MIN
                 px, t = self.textures[t], self.palette_of[t]
-                u1, v1 = u0 + self.du, v0 + self.dv
+                u1, v1 = u0 + size_u, v0 + size_v
+                low, high = min(v0, v1) - INSET, max(v0, v1) + INSET
                 c = [(sv[i][0], sv[i][1], a, b) for i, a, b in zip(v, (u0, u0, u1, u1), (v1, v0, v0, v1))]
                 f = [p[1] + 2047 >> 12 for p in c]
                 side = {0: {}, 1: {}}
@@ -752,7 +793,7 @@ class Tables:
                     count = end - first
                     if count <= 0:
                         continue
-                    assert count <= MAX_COUNT
+                    assert count <= MAX_COUNT and 0 <= first and end <= W and 0 <= r < H
                     part = (first << 9) + 256 - xl << 14
                     inv = self.inv[xr - xl >> 9 - INV_BITS]
                     du, dv = 2 * (ur - ul) * inv >> 24, 2 * (vr - vl) * inv >> 24
@@ -770,7 +811,7 @@ class Tables:
                         continue
                     held = None
                     for x in range(count):
-                        assert -INSET < u - u0 < self.du + INSET and -INSET < w - v0 < self.dv + INSET
+                        assert -INSET < u - u0 < size_u + INSET and low < w < high
                         col = px[((w * UV >> 16) - UV0) * TEX + (u * UV >> 16) - UV0]
                         page[here + x] = pals[now + (t * LEVELS + level) * 16 + col] & 65535
                         if not self.pairs and col == held:
@@ -835,7 +876,7 @@ def dsp(lod, where):
 def sizes(where):
     found = dict(line.split("equ") for line in open(where + "/torus.inc") if "equ" in line)
     found = {k.strip(): int(v) for k, v in found.items()}
-    columns(found["WIDTH"])
+    display(found["WIDTH"], found["SHIP"])
     return found["FACES_U"], found["FACES_T"], SETS[found["TEXTURE_SET"]], STREAMS[found["PAIR_STREAM"]]
 
 
@@ -961,7 +1002,7 @@ def main():
         raise SystemExit(__doc__)
     where = sys.argv[2]
     if sys.argv[1] == "data":
-        columns(int(sys.argv[7]) if len(sys.argv) > 7 else W)
+        display(int(sys.argv[7]) if len(sys.argv) > 7 else W, "ship" in sys.argv[5:6])
         Tables(*map(int, sys.argv[3:5]), *sys.argv[5:7]).write(where)
         return
     if sys.argv[1] == "dsp":

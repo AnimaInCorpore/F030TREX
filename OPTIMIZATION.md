@@ -9037,7 +9037,7 @@ the outline checks. The 72 zoom views of 3.23 also matched the native pages and 
 of stream words in every view. The pair benchmark now checks total units including the extra stream against
 the model, since every span length determines its word count regardless of colours.
 
-#### 3.23b Projection on chip and a 768-face interceptor (2026-12-31)
+#### 3.23b Projection on chip and a textured interceptor (2026-12-31)
 
 `make spaceship` builds `TREX/torus/build/SHIP.TOS` in a separate build from the torus.
 `make spaceship_run` starts it and `make spaceship_test` checks it. R and F zoom, Space pauses the flight
@@ -9056,26 +9056,28 @@ Use `make torus_test` with `TORUS_STREAM=pairs` for the torus pair rows.
 | Torus 720, pairs, VGA | 20,987 | 15.6 | 64.2 | 21.5 | 41.4 | 0.5 |
 | Torus 24 × 12, pairs, RGB | 17,344 | 20.3 | 49.3 | 19.7 | 28.4 | 0.4 |
 | Torus 12 × 8, blocks, pairs, RGB | 14,422 | 19.7 | 50.7 | 25.9 | 23.7 | 0.3 |
-| Ship 768, pairs, RGB | 13,209 | 23.4 | 42.8 | 7.3 | 17.7 | 17.3 |
-| Ship 768, pairs, VGA | 13,209 | 23.3 | 42.9 | 8.8 | 22.1 | 11.4 |
+| Ship 754, pairs, RGB | 11,116 | 26.1 | 38.3 | 6.6 | 14.5 | 16.6 |
+| Ship 754, pairs, VGA | 11,116 | 26.0 | 38.4 | 8.8 | 18.5 | 10.4 |
 
 The same 720-face torus pair stream went from 57.9 to 55.2 ms on RGB. It still costs the host 51.3 ms
 to restore and draw. **The ship reaches 20 FPS with more faces because it covers fewer pixels.**
-At full size on steps 0, 17, …, 119 the ship model averages 348 front faces, 2,755 spans and 11,690 pixels
-including overdraw, against about 320, 3,849 and 23,500 for the torus. The two earlier 768-face ships used
-14,936 and 13,895 units per stream and measured 21.3 and 22.5 pictures/s on RGB. Face count alone is a poor
+The ship's rows are its timed spin, which stays at the torus's distance (`SPIN_SCALE`); its flight is nearer and slower, see below.
+In the spin, on steps 0, 17, …, 119 the ship model averages 341 front faces, 2,377 spans and 9,160 pixels
+including overdraw, against about 320, 3,849 and 23,500 for the torus. The three earlier ships, of 768 faces each, used
+14,936, 13,895 and 13,204 units per stream and measured 21.3, 22.5 and 23.3 pictures/s on RGB. Face count alone is a poor
 predictor of frame time.
 
 **DSP changes.** The generator finds the largest distance between any two corners of a single face.
-For these meshes inside radius 0.25, the maximum horizontal projection scale is at the nearest point,
-`NEAR * KX * 2048 / (ZOFF - 0.25)` ≈ 520 pixels per model unit. Allow 2% for arithmetic and one extra
-pixel for rounding. Reject a bound above the 78-pixel loops. Each pair piece can now have up to
-`floor(256 / (2 + ceil(SPAN_LIMIT/2)))` rows, 15 for the 720-face torus and 9 for the ship.
+For these meshes inside radius 0.25, the maximum horizontal projection scale at the torus's distance is at the nearest point,
+`NEAR * KX * 2048 / (0.7 - 0.25)` ≈ 520 pixels per model unit. Allow 2% for arithmetic and one extra
+pixel for rounding. For the ship, which comes nearer, it also projects all front faces at every tenth tick of the flight and takes
+the widest, with the same allowance. Reject a bound above the 78-pixel loops. Each pair piece can now have up to
+`floor(256 / (2 + ceil(SPAN_LIMIT/2)))` rows, 15 for the 720-face torus and 8 for the ship (`SPAN_LIMIT` 56).
 This replaces a per-face width scan and makes room to run vertex projection from internal P memory.
 The span header is emitted while its pixel index is still in B. R6 keeps the count until the UV
 steps are ready, then holds the first colour as before. Both formats fetch the left V beside the U
 multiply. The 2,048-word ring, interrupt and 288-word margin are unchanged. The native image ends at
-P:$1F3 and P:$2C2, the torus pair image at P:$1ED and P:$294, the ship at P:$1FF and P:$2A6.
+P:$1F3 and P:$2C2, the torus pair image at P:$1ED and P:$294, the ship at P:$1FC and P:$2A6.
 The boot image must still contain the loader for the external P words.
 
 **Lighting.** A rounded dot product of two unit vectors can reach or exceed +1. After `tmi b,a`
@@ -9084,45 +9086,70 @@ Reading A1 directly let a negative value reach the palette calculation. At spin 
 the ship selected palette 497 and drew 14 incorrect pixels despite the right stream length. The
 replacement costs no extra program words and applies to both formats. The model clips at the same point.
 
-**Geometry and memory.** `tools/spaceship.py` joins successive cross sections, sharing vertices and
-repeating a pole in a quad record for triangular caps. The chisel nose, framed canopy and grey spine, rails, engine
-blocks, guns on their mounts, swept wings, canards, fin and nozzles use 770 vertices and 768 face records. **Vertices are
-the limit, not faces**: 771 fit. Projected vertices start at X:$3000, edge scratch at X:$3906 and the last reserved word
-is X:$3EA5. Source vertices start at Y:$C00 and face records span Y:$1506–$3905. The canopy is part of the hull's own
-section, so the two cannot be sorted wrongly. Depth buckets still allow overdraw and approximate ordering at intersections.
+**Geometry and memory.** `tools/spaceship.py` joins successive cross sections and repeats a pole in a quad record for triangular caps. Points at the same place are one vertex, also of two parts.
+The ship has 755 vertices and 754 faces. **Vertices are the limit, not faces**: 771 fit. Projected vertices start at X:$3000, edge scratch at X:$38D9 and the last reserved word
+is X:$3E78. Source vertices start at Y:$C00 and face records, 13 words each, span Y:$14D9–$3B22.
+
+**Mesh without hidden parts (2026-12-31).** The DSP has no depth buffer, it draws by the depth of a face's middle. The mesh before had 23 separate parts that ran into each other, and their hidden ends often came out in
+front. Now the hull with canopy, hood and foot of the fin, the engine blocks and the covers on them are one closed skin with shared vertices. Canards, wings, mounts, skids, nozzles, fin and beacon end on the surface
+that carries them, 0.3 to 1.4 units (of a radius of 250) inside; the guns end on the front of their mount.
+
+| Counted in the model, 100 views of the flight at 256 columns | Before | Now |
+|---|---:|---:|
+| Pixels of the ship that show another face than a depth buffer would | 205 (1.43 %), at most 514 | 37.5 (0.26 %), at most 78 |
+| Pixels where one looks at the back of a face, a hole | 2.4 | 0.0 |
+| Faces that hardly any or no view shows, of 360 from all sides | 35 | 0 |
+| Pixels drawn with overdraw | 24,200 | 18,400 |
+
+- Real faults were among them: the beacon was wound the wrong way round, so that one saw its far walls from inside, the foot of the fin stuck out behind the hull and was open below, the edge of the bow crossed itself, and the skids hung free at the back.
+- `loft` asserts for each part that its faces point outwards, and `mesh` that no directed edge occurs twice. Both cost nothing at run time.
+- What is left are mostly single pixels along edges, and the root of the canards from some sides (7 a picture).
+- **It is also faster**, by 14 % of the picture's time in the flight at 256 columns and 16 % at 640, because the hidden ends were drawn as well.
 
 **Ship textures.** The four 96 × 96 sheets share a 16-colour palette with 32 light levels and eight
-phases, 256 KiB of pair colours on the host. Each face has 8 × 8 texels. Tiles that look the same are stored once:
-large calm surfaces leave 140 different ones in 576 slots (516 when every panel had its own).
-Each tile has its own UV inset of 102 units on both ends and U and V steps of 3,072.
-The generator verifies the extreme texel indices even with rounding.
+phases, 256 KiB of pair colours on the host. A face has 16 × 16 texels if it takes much room on the page (`LARGE`, 304 of the 754; chosen by the visible
+pixels of each panel over the flight), else 8 × 8. When such a panel is in view it is some 20 rows high, so finer tiles would show little more.
 
-**Flight.** Until 2026-12-31 the flight interpolated screen position, size and three angles independently of each
-other. The nose was off the direction of travel by 32 degrees in the median and by 98 at worst. Now the ship flies a path:
+- **The tile's size is part of the face record.** The ship has a single palette, so its records have none; the last two of 13 words are the signed steps from
+  the first corner's u and v to the opposite one. The torus keeps its 12 words, its two constants and, to the byte, its DSP programs. For the ship this is shorter by three words of
+  program and not slower.
+- **A negative step in v flips the tile**, so port and starboard share one. Together with storing equal tiles once that leaves 134 large and 38 small ones, which fill the 144 places of 16 × 16 but for two small ones.
+  The digits on the rails and engines are the exception, they have a tile for each side.
+- Each tile has its own inset of 102 units at both ends; the steps are 3,072 and 6,349. The generator verifies the extreme texel indices even with rounding, and the model
+  asserts for every pixel that it stays in its tile.
+- The paint functions get the middle of a texel in panel units and its size, so the same function paints both sizes. What a large tile has in addition (bolts, vents, soot, worn edges, the canopy's
+  reflections) comes from a fixed hash, not from a file.
 
-- `COURSE` has 36 control points of a closed quintic B-spline in the space before the camera. An optimizer outside the
-  repository rounded it off: even speed, little jerk, always enough lift, inside the page. The speed stays within 0.91 to 1.02 units/s.
-- The nose follows the velocity, up to 8 degrees ahead of it in a turn. The top follows the acceleration plus a constant
-  weight, smoothed over 0.3 s, so each turn has the bank it needs. One roll of 2.4 s comes on top.
-  **Lift near zero flips the ship over within a few pictures** (2,328 degrees/s in a draft); the generator asserts a least lift.
-- Near a camera that stands still, a ship that has to stay on the page can only turn away and shows its belly.
-  So twice the camera flies along (`ALONGSIDE`). The stars are at infinity and rightly do not move.
+**Flight (as near as possible since 2026-12-31).** The first flight interpolated screen position, size and three angles independently of each
+other: the nose was off the direction of travel by 32 degrees in the median. The second flew a path before a camera that stood still most of the time, on average 1.5 units away. Now the camera flies along all the time
+and the ship fills the page:
+
+- `COURSE` has 24 directions of flight, equally far apart in time, as a closed quintic B-spline: heading and climb. One loop is a full circle with two S-turns.
+- The nose follows the velocity, a little ahead of it in a turn. The top follows the acceleration plus a constant weight, smoothed over 0.3 s, so each turn has the bank it
+  needs. One roll of 2.4 s comes on top. **Lift near zero flips the ship over within a few pictures**; the generator asserts a least lift.
+- **The distance is computed, not chosen** (`places`). For each attitude it finds the nearest one at which all outer vertices are on the page, then a calm curve
+  (Gaussian, 0.45 s) that touches these needs from above and never goes below. The middle of the ship's box is kept in the page's middle; half of the room that is left goes to the side towards which it flies.
+  It is 0.40 to 0.62 units, 0.48 on average, and changes by 0.17 a second at most.
+- The camera does not turn, and the stars are at infinity, so they rightly do not move.
 - The matrix is what the camera sees along the line of sight to the ship, since the DSP projects the ship straight ahead
   and only shifts the picture.
-- The DSP does not clip. The generator projects the outermost vertices at every fifth tick and asserts 3 free pixels at the
-  sides and the bottom, 12 at the top.
+- The DSP does not clip. The margins are 3 pixels of 256 at the sides and the bottom, 12 at the top; the generator asserts them at every fifth tick, and the model that no span leaves the page.
+
+**Nearer than the torus.** Full size was the distance 0.7 (`ZOFF`), at which any attitude fits. For the ship it is 0.4 (`display`), with `NEAR` at 0.15, since the nearest vertex must lie beyond it, and the scales `KX` and `KY`
+raised by 0.4/0.15, so the lens is the same. That moves the depth buckets (`HEAD0`, now from the generator: 448 for the torus, 141 for the ship) and
+**needs a 64-bit product on the 68030:** `K_Y` times a scale of 1,024 no longer fits 32 bits. `mulu.l` with a 32-bit result drew a ship of half the height, without any other sign of an error; the comparison with the model showed it.
 
 TD_FLIGHT has 6,000 records of 12 words: nine matrix elements (1 = 16384), the scale (1024 = full) and the centre x and y in
-1/256 of a pixel. The angles before had 1,024 steps a turn and the centre whole pixels, which shows in slow motion. The table
-is 144,000 bytes and the host table image 611,752 bytes. The 68030 takes the elapsed unpaused 200 Hz ticks modulo 6,000, a
+1/256 of a pixel. The table
+is 144,000 bytes and the host table image 613,916 bytes. The 68030 takes the elapsed unpaused 200 Hz ticks modulo 6,000, a
 30-second loop, and turns no matrices for the flight; `make_matrix` is left to the timed spin.
-R and F multiply the scale by the manual zoom, with a final minimum of 64/1024. Engine phases follow the clock
+R and F multiply the scale by the manual zoom, with a final minimum of 64/1024: F makes the ship smaller and the pictures faster. Engine phases follow the clock
 even while paused.
 
 **True perspective without a change in the DSP.** `K_Z` is constant, so a scaled picture of a distant ship had the strong
 perspective of a near one. The host now multiplies the matrix's depth row by the flight's scale q as well:
 `q*x / (K_Z + q*z)` is the projection at the distance `K_Z/q`. The light still uses the unscaled matrix. A distant ship
-gets proportionally fewer depth buckets; no wrong order was seen in the close and middle views looked at.
+gets proportionally fewer depth buckets; for what the order still gets wrong see the mesh above.
 
 Only the ship changes the last two words of the PICTURE request. The host sends `x * 512 + 255`
 at X:$1E and `y * 4096` at X:$1F, x and y in pixels with eight binary places. PROJECT_VERTICES reads these instead of the two constant centres.
@@ -9141,26 +9168,23 @@ A rejected picture erases the previous view and leaves empty records. This also 
 
 **Validation.** `make spaceship_test` drives 120 views at 50 ticks per frame (`FLY_STEP=CHECK_TICKS`).
 On RGB and VGA, the eight pages sampled every 17 frames and all 240 row bounds per page matched
-the model. The 128-frame timed run keeps the same full-size spin as the torus. All 1,704,015 units over
-129 receipts matched the model on both displays. The native and pair 720-face torus checks also passed
-on RGB. All runs had zero lost units.
+the model. The 128-frame timed run keeps the spin at the torus's distance. All 1,434,016 units over
+129 receipts matched the model on both displays. All runs had zero lost units. The 720-face torus, native and pairs, had passed before;
+its `TORUS.TOS` of both streams is still the same to the byte. In the model alone 200 views of the flight at 256 columns, 100 at 640 and 26 zoomed ones kept all bounds.
 
 Temporary builds in the same Hatari, flight and ship as above:
 
-- `BENCH=500` with `FLY_STEP=12` samples the whole flight at equal time intervals: 25.2 ms per frame (39.7 pictures/s) on
-  RGB, 25.1 on VGA. All 2,521,005 units over 501 streams matched the model, and so did all 100 pages of a run that
-  kept every fifth one.
-- The same with the manual zoom at its minimum of 64: 50 of 50 pages matched, down to a scale of 64/1024.
+| 256 columns, the whole flight | Pictures/s | Frame | Background | Draw | Host wait |
+|---|---:|---:|---:|---:|---:|
+| 200 at equal time intervals, RGB | 18.8 | 53.1 | 12.5 | 25.8 | 14.3 |
+| The same, zoomed out with F as far as it goes | 48.4 | 20.6 | 1.5 | 3.6 | 11.9 |
+| Live by the clock, RGB: 577 pictures in 6,019 ticks | 19.2 | 52.2 | 12.4 | 25.6 | 13.4 |
+| Live by the clock, VGA: 570 in 6,015 | 19.0 | 52.8 | 16.3 | 31.9 | 3.5 |
 
-With the ship and flight before, a zoom trace over the 72 zoom views of §3.23 and a full-size spin of 1,024 frames
-(44.47 ms per frame) had passed as well; they were not repeated.
-
-**Live flight in cycle-exact Hatari.** A temporary build keeps the release clock, zoom and rate display, stops after `take`
-when `moved >= FLIGHT_TICKS` and writes the usual result file. It delivered 1,253 frames in 6,004 ticks on RGB (41.7 FPS)
-and 1,278 in 6,005 ticks on VGA (42.6 FPS), with zero lost units. The flight before had 34.6 and 34.5. The new one is not
-faster code: the ship is smaller on the average (scale 0.46), and only at full size do the two ships compare (first table).
-These are averages; distant passes allow more frames per second, so the live loop samples them more often
-than the fixed-step test. These results do not establish a minimum frame rate or hardware timing.
+All 3,650,740 units over 201 streams matched the model, and so did all 50 pages of a run that kept every fourth one and all 25 of a zoomed-out run. No unit was lost.
+The largest picture has 24,900 units. With the mesh before it was 16.1 pictures/s at equal intervals and 16.4 live. **The flight before that gave 41.7, with a ship a third as large on average:** 5,032 units a picture against 18,160 now.
+The live runs keep the release clock, zoom and rate display, stop after `take`
+when `moved >= FLIGHT_TICKS` and write the usual result file. These are averages and do not establish a minimum frame rate or hardware timing.
 
 #### 3.23c The interceptor at 640 x 240 (2026-12-31)
 
@@ -9169,19 +9193,22 @@ columns, in the T-Rex's 640 x 240 mode: RGB or TV, not interlaced, 4 MB. The Vid
 More rows were not chosen: 480 would need an interlaced picture, and the DSP's work for each row would double, while more columns only make its spans longer.
 
 **Measured in cycle-exact Hatari `6754f703`, 16 MHz, 4 MB, RGB, Videl contention.** No physical Falcon. The contention at 1,280 bytes a line is extrapolated (1.6). Times in ms.
-Spin = 128 steps at full size as in 3.23b; flight = 500 (256 columns) and 250 (640) pictures at equal time intervals over the whole loop.
+Spin = 128 steps at the torus's distance as in 3.23b; flight = 200 pictures at equal time intervals over the whole loop, with the ship as near as it fits.
 
 | | Units/stream | Pictures/s | Frame | Background | Draw | Host wait |
 |---|---:|---:|---:|---:|---:|---:|
-| Spin, 256 columns | 13,209 | 23.4 | 42.8 | 7.3 | 17.7 | 17.3 |
-| **Spin, 640 columns** | 22,510 | 14.8 | 67.4 | 21.4 | 43.8 | 1.8 |
-| Flight, 256 columns | 5,032 | 39.7 | 25.2 | 2.1 | 6.0 | 13.3 |
-| **Flight, 640 columns** | 7,581 | 32.7 | 30.6 | 5.0 | 13.2 | 11.1 |
+| Spin, 256 columns | 11,116 | 26.1 | 38.3 | 6.6 | 14.5 | 16.6 |
+| **Spin, 640 columns** | 18,533 | 17.0 | 58.9 | 21.3 | 35.3 | 1.5 |
+| Flight, 256 columns | 18,163 | 18.8 | 53.1 | 12.5 | 25.8 | 14.3 |
+| **Flight, 640 columns** | 32,622 | 9.3 | 107.2 | 40.7 | 65.5 | 0.7 |
+| Flight, 640, zoomed out with F as far as it goes | 4,413 | 43.5 | 23.0 | 3.0 | 6.8 | 11.3 |
 
-Live, by the clock, one loop of the flight: 1,102 pictures in 6,007 ticks, 36.7 a second (41.7 at 256 columns), no lost unit.
+Live, by the clock, one loop of the flight: 288 pictures in 6,046 ticks, 9.5 a second (19.2 at 256 columns), no lost unit. With the mesh that still had hidden parts it was 8.1, and 36.7 in the flight before, whose ship was a third as large.
 
-At full size the DSP sets the pace at 256 columns and the 68030 at 640. There it draws 29,000 pixels instead of 11,600, and restores the whole interval of each row, much of which the new
-picture covers anyway. In the flight the ship is smaller, and the 68030 still waits for the DSP a third of the time. Restoring only what it will not cover would need a second, solid interval per row from the DSP; not built.
+In the flight the DSP sets the pace at 256 columns and the 68030 at 640. There it draws 46,000 pixels a picture with overdraw (70,000 at most, 46,600 units), and restores the whole interval of each row,
+more than a third of the time, though the new ship covers most of it again. **Next step, not built:** restore only what it will not cover, which needs a second, solid interval per row from the DSP.
+Counted in the model for 59 pictures with pages 60 ticks apart (30 at 256 columns), leaving out the longest solid run of each row: 9,350 instead of 38,700 pixels at 640, 3,080 instead of 15,450 at 256.
+*Estimate:* about 30 ms less at 640, 12 to 13 instead of 9 pictures a second, if the DSP keeps up; its link alone takes 66 ms for these units.
 
 **What a pixel costs the pair loops** (*fit*, not measured by itself: drawing time against the model's means over 16 of the 128 steps, 50 to 60 clocks assumed for a palette):
 
@@ -9189,33 +9216,33 @@ picture covers anyway. In the flight the ship is smaller, and the 68030 still wa
 |---|---:|---:|---:|---:|---:|
 | Torus 24 x 12, 256 columns | 23,080 | 2,477 | 28.4 | 45 | 14.6 |
 | Torus 36 x 20, 256 columns | 23,405 | 3,870 | 33.2 | 45 | 14.7 |
-| Ship, 256 columns | 11,607 | 2,752 | 17.7 | 45 | 12.5 |
-| Ship, 640 columns | 29,018 | 2,946 | 43.8 | 60 (assumed) | 17.5 |
+| Ship (mesh before), 256 columns | 11,607 | 2,752 | 17.7 | 45 | 12.5 |
+| Ship (mesh before), 640 columns | 29,018 | 2,946 | 43.8 | 60 (assumed) | 17.5 |
 
 **More pixels than 16 bits count.** A span's second word is a pixel index, and 640 x 240 are 153,600. So the index counts from a base row, of which it reaches 102 (`REACH`):
 
 - Offset `PAIR_BASE` is a third command. Its argument is the base row times 160; the 68030 sets A2 = page + 8 times that (A3 keeps the page). No span costs it anything more.
 - The DSP sends one at the start of each picture, centred on the ship's middle row, and another only if a face does not lie within the window, then centred on that face.
-  In the flight that makes 1.5 more a picture on average and 66 at most, 42 in the spin at full size.
+  In the flight that makes 63 more a picture on average and 134 at most.
 - Rows are clamped so that the window stays on the page. `face_base` and `base_move` lie in external memory, once a face.
 
 | | 256 | 640 |
 |---|---|---|
-| Pixels of a span at most (`MOST`), entries at Y:$A0 | 78, to Y:$EE | 128, to Y:$120: from $100 on external memory, where P: has its on-chip part |
-| `PAIR_ODD`, `PAIR_PAL`, `PAIR_BASE` | 384, 768, - | 640, 1,056, 1,060; again the ends of both loops and the commands do not displace each other in the cache |
+| Pixels of a span at most (`MOST`), entries at Y:$A0 | 78, to Y:$EE | 144, to Y:$130: from $100 on external memory, where P: has its on-chip part |
+| Widest face (`SPAN_LIMIT`), rows of a piece | 56, 8 | 137, 3 |
+| `PAIR_ODD`, `PAIR_PAL`, `PAIR_BASE` | 384, 768, - | 640, 1,104, 1,108; again the ends of both loops and the commands do not displace each other in the cache |
 | 1/width table, 2,048 entries | 1/16 of a pixel | 1/8, so that it reaches 256 pixels |
 | x in TD_FLIGHT | 1/256 of a pixel | 1/64, or it would not fit 16 bits (`X_SHIFT`) |
-| DSP program | P:$1FF, P:$2A6 | P:$1F6, P:$2D3 |
+| DSP program | P:$1FC, P:$2A6 | P:$1F3, P:$2D3 |
 
 Everything is under `HIRES` in both assemblers. The generator takes the columns as its last argument (`TORUS_WIDTH`), and `WIDTH` comes from the tables. Tables, meshes and vertex limit are the same, as the edges of a face go by rows.
 
 **The background of both** is a nebula of its own (`tools/nebula.py`); the torus keeps the one of 3.23. It is painted at 640 columns, and 256 columns are its average by area, so both
 pages show the same picture. Stars are set after that, as wide as a pixel of 256 columns (two of 640) so that they stay sharp. Error diffusion with a little noise hides the steps of RGB565. It is
-bright only in teal, rose and blue, which the orange ship stands out from. It costs the demo nothing: a page of 122,880 or 307,200 bytes as before, and both spins above were measured again with it, to the
-same tenth of a millisecond. The flight was measured before with the older background.
+bright only in teal, rose and blue, which the orange ship stands out from. It costs the demo nothing: a page of 122,880 or 307,200 bytes as before.
 
-**Checked:** `make spaceship_hires_test`: eight pages with all row bounds and 2,903,732 units equal the model's, none lost. Of the whole flight, 84 pages and, with the zoom at its least,
-42 pages equal. The tables and DSP programs of the ship at 256 columns and of both torus streams did not change by a byte; in `SHIP.TOS` one instruction differs (`lsl.l #1` for `add.l`).
+**Checked:** `make spaceship_hires_test`: eight pages with all row bounds and 2,390,800 units equal the model's, none lost. Of the whole flight, 50 pages and, with the zoom at its least,
+25 pages equal, and all 6,557,087 units over 201 streams.
 
 #### 3.23d Would the chase gain from this renderer? (2026-12-31)
 

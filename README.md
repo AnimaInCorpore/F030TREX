@@ -87,16 +87,17 @@ display shows only what the model reaches, which gives 5.63 instead of 4.92 pict
 Hatari's real-time tour. V switches between rows and columns, rows only and the whole page.
 Not tried on a Falcon yet ([section 1.7](OPTIMIZATION.md#17-which-processor-sets-the-pace-and-what-an-optimization-can-bring-2026-12-29)).
 
-**A 768-face spaceship.** `make spaceship` builds `TREX/torus/build/SHIP.TOS` for a 4 MB Falcon.
-`make spaceship_run` starts it and `make spaceship_test` checks it. The orange interceptor flies a path of 30 seconds: its nose
-follows the path and it banks as its turns need. It comes alongside, breaks away, returns for a roll close by and leaves.
+**A textured spaceship of 754 faces.** `make spaceship` builds `TREX/torus/build/SHIP.TOS` for a 4 MB Falcon.
+`make spaceship_run` starts it and `make spaceship_test` checks it. The orange interceptor flies a loop of 30 seconds: its nose
+follows the path and it banks as its turns need. The camera flies along, always as near as the ship still fits on the page, and sees it from all sides, with a roll on the way.
+Large panels have textures of 16x16 texels: bolts, vents, soot, reflections in the canopy.
 Behind it is a teal, rose and blue nebula, painted at 640 columns for both versions.
-R and F zoom, Space pauses the flight and Esc exits.
-In cycle-exact Hatari `6754f703`, the flight averaged 41.7 pictures/s on RGB and 42.6 on VGA.
-The full-size 128-frame spin averaged 23.4 and 23.3 respectively.
-`make spaceship_hires` (`_run`, `_test`) builds `SHIPHI.TOS`, the same flight with 640x240 pixels, for RGB or TV: 36.7 pictures/s
-in the flight and 14.8 in the spin, 4 MB as well.
-No physical Falcon measurements yet ([section 3.23b](OPTIMIZATION.md#323b-projection-on-chip-and-a-768-face-interceptor-2026-12-31),
+R and F zoom, Space pauses the flight and Esc exits. A smaller ship (F) is faster.
+In cycle-exact Hatari `6754f703`, the flight averaged 19.2 pictures/s on RGB and 19.0 on VGA, 48 zoomed out as far as it goes.
+The 128-frame spin, at the torus's distance, averaged 26.1 and 26.0.
+`make spaceship_hires` (`_run`, `_test`) builds `SHIPHI.TOS`, the same flight with 640x240 pixels, for RGB or TV: 9.5 pictures/s
+in the flight and 17.0 in the spin, 4 MB as well.
+No physical Falcon measurements yet ([section 3.23b](OPTIMIZATION.md#323b-projection-on-chip-and-a-textured-interceptor-2026-12-31),
 [3.23c for 640 columns](OPTIMIZATION.md#323c-the-interceptor-at-640-x-240-2026-12-31)).
 
 **A torus drawn by code the DSP writes.** `make torus` builds `TREX/torus/build/TORUS.TOS` (any Falcon with 4 MB, RGB or VGA): 720 faces of

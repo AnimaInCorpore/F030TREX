@@ -426,10 +426,14 @@ order
 	endc
 	bsr	dsp_send
 	move.l	#K_Y,d0
-	mulu.l	d1,d0
 	if	SHIP
+	mulu.l	d1,d3:d0			; more than 32 bits
 	lsr.l	d2,d0
+	swap	d3				; << 32-10
+	lsl.l	#6,d3
+	or.l	d3,d0
 	else
+	mulu.l	d1,d0
 	lsr.l	#8,d0
 	endc
 	bsr	dsp_send
@@ -526,8 +530,8 @@ motion
 	move.w	d1,phase
 	bra	.course
 	else
-	if	SHIP				; keep the timed spin at full size
-	move.w	#1024,flight_scale
+	if	SHIP				; the timed spin is as far away as the torus
+	move.w	#SPIN_SCALE,flight_scale
 	move.w	#(WIDTH*256)>>X_SHIFT,flight_x
 	move.w	#HEIGHT/2*256,flight_y
 	endc
@@ -1406,7 +1410,7 @@ dsp_loads
 	dc.l	1,$800,2048,data+TD_INV
 	dc.l	1,$1800,4*1536,data+TD_TEX
 	dc.l	2,$c00,NVERT*3,data+TD_BASE
-	dc.l	2,$c00+NVERT*3,NFACE*12,data+TD_FACES
+	dc.l	2,$c00+NVERT*3,NFACE*RECORD,data+TD_FACES
 	dc.l	0
 dsp_image	incbin	"torus_dsp.bin"
 	even

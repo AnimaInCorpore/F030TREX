@@ -26,7 +26,7 @@
 ; SHIP inserts first and past byte offsets for all 240 rows between
 ; PAIR_PAL+2 and $4e75. X:$600..$7df holds them in subpixels.
 ; X:0 and Y:0 hold shifted nibbles, Y:$a0..$ee holds span entry offsets (HIRES: up to
-; $120, from $100 on in external memory).
+; $130, from $100 on in external memory).
 ;
 ; Faces come from back to front: buckets of equal depth, no hidden surfaces.
 ;
@@ -44,8 +44,9 @@
 ; X:$800   1/width in 1/16 of a pixel (HIRES: 1/8)
 ; X:$1000  transmit ring                            Y:$c00 vertices, then faces
 ; X:$1800  textures                                 (link, 4 corners, normal,
-; X:$3000  corners on the screen: x, y, z;          texture, palette, u, v)
-;          edges of a face                          X:$3ea9 TOS's loader: not touched
+; X:$3000  corners on the screen: x, y, z;          texture, palette, u, v; SHIP
+;          edges of a face                          has no palette, but the tile's
+; X:$3ea9  TOS's loader: not touched                size after u and v, < 0 flips it)
 ;
 ; x is in 1/512 of a pixel with 255 added at projection for rounding. Its upper
 ; bits are a byte distance shifted left by 8. y is in 1/4096.
@@ -53,8 +54,9 @@
 ; the column is at once its address in the table.
 ; -----------------------------------------------------------------------------
 	include	'ioequ.inc'
-	include	'torus.inc'		; NVERT, NFACE, TILE_U, TILE_V, K_Z, K_NEAR,
-					; LEVEL_SPAN, LEVEL_MIN, MOST (pixels of a span)
+	include	'torus.inc'		; NVERT, NFACE, RECORD, TILE_U, TILE_V, K_Z, K_NEAR,
+					; LEVEL_SPAN, LEVEL_MIN, MOST (pixels of a span),
+					; HEAD0 (first depth bucket)
 
 RING	equ	2048
 PIECE	equ	256			; units between two looks at the ring
@@ -64,8 +66,7 @@ MARGIN	equ	288			; units that stay in the ring: more than it can
 FLUSH	equ	33
 FAR	equ	61			; rows that lea d16(a6),a6 reaches for sure
 XHEAD	equ	$0200
-HEAD0	equ	448			; first bucket and number of them
-HEADS	equ	544
+HEADS	equ	544			; buckets, from HEAD0 (torus.inc) on
 XDIRTY	equ	$0600			; SHIP: first and past x for each scanline
 XINV	equ	$0800
 XRING	equ	$1000
@@ -73,7 +74,6 @@ XSV	equ	$3000
 XEDGE	equ	XSV+3*NVERT
 YBASE	equ	$0c00
 YFACE	equ	YBASE+3*NVERT
-RECORD	equ	12
 COLUMN	equ	$40
 
 WAITTX	macro
@@ -353,8 +353,12 @@ corner_end
 	mpy	x0,y0,b	y:(r6)+,x1
 	move	b0,x0
 	IF	PAIR_STREAM
+	IF	SHIP
+	tfr	x0,a	x1,x:<texture		; a single palette
+	ELSE
 	move	y:(r6)+,a
 	add	x0,a	x1,x:<texture
+	ENDIF
 	move	x:<last,x0
 	cmp	x0,a	a1,x:<last
 	jeq	<same_palette
@@ -383,8 +387,13 @@ same_palette
 	; Texture coordinates of the corners
 	move	y:(r6)+,x0
 	move	y:(r6)+,x1
+	IF	SHIP
+	move	y:(r6)+,a
+	add	x0,a	y:(r6)+,b
+	ELSE
 	move	#>TILE_U,a
 	add	x0,a	#>TILE_V,b
+	ENDIF
 	add	x1,b	#corners+3,r4
 	move	#4,n4
 	move	x0,y:(r4)+
@@ -888,7 +897,7 @@ konsty_copied
 	move	a,x:(r0)+
 	move	#>-1,m3
 	move	#>YFACE+1,r6
-	move	#9,n6
+	move	#RECORD-3,n6
 	move	#>YFACE,r3
 	move	#RECORD,n3
 	move	#>NVERT,n0
