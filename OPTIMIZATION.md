@@ -9375,6 +9375,50 @@ Program file 1,139,533 bytes, 352 KB of it the palettes' pair tables.
 **Checked:** 12 pages on RGB with `make asteroids_test` and 50 others at every 172nd tick are equal to the model's, and so are the 1,123,608 and 1,055,565 units of the test's two runs. No unit lost in any run, on RGB or VGA. Every 7th tick of the film (1,312): no object that should be seen or clipped and is not,
 faces of at most 70 rows (102 fit), spans of 59 pixels (78). The keys, and the desktop after Esc, on both monitors by Hatari's screenshots.
 
+#### 3.23g The asteroid field at 640 x 240 (2026-12-31)
+
+`make asteroids_hires` builds `TREX/torus/build/ASTERHI.TOS`, `_run` starts it, `_test` checks it. The film, objects, meshes, textures and keys of 3.23f with 2.5 times the columns, in the mode of 3.23c: RGB or TV, 4 MB. On VGA the program says so and ends.
+Same sources, under `HIRES`; the generator takes the columns as its last argument (`ASTEROIDS_WIDTH`).
+
+**Measured in cycle-exact Hatari `6754f703`, 16 MHz, 4 MB, RGB, Videl contention.** No physical Falcon; the contention at 1,280 bytes a line is extrapolated, as in 3.23c. Times in ms.
+
+| | Pictures/s | Frame | Background | Draw | Host wait |
+|---|---:|---:|---:|---:|---:|
+| **Live by the clock: 759 in 9,189 ticks** | **16.5** | 60.5 | 26.3 | 24.9 | 0.9 |
+| The same at 256 columns (3.23f) | 26.1 | 38.3 | 6.3 | 10.8 | 14.2 |
+| 128 pictures at equal intervals of the film | 10.2 | 98.4 | 62.9 | 26.6 | 0.7 |
+
+| Shot | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Pictures/s | 13.2 | 15.4 | 19.2 | 17.6 | 24.2 | 13.8 | 18.0 | 10.4 |
+
+Median 55 ms, 95 % below 105. The last row of the first table says nothing about the demo: its pictures are 71 ticks apart, so a page's window has moved for a whole second, and most of the sky is new. At equal intervals a picture has 1,802 spans, 17,619 pixels and 14,407 units (model; 34,245 units at most, seen at every 40th tick).
+Here the 68030 sets the pace, it hardly waits.
+
+**A page is as large as the window, not as the sky.** The sky is 1,600 x 360 pixels, 1,152,000 bytes. Three pages of that and the sky itself would be 4.6 MB, and with rows of 1,600 pixels an index would reach only 40 rows, less than the tallest face (70). So:
+
+- *A pixel of the sky lies at column + 640 * row of the page, whatever the window shows.* The Videl's lines follow each other without a gap (`$ffff820e` = 0), and its base is the window's corner. When the window moves to the right, what leaves on the left makes room for what comes in on the right, one row higher in the sky.
+  Two windows share all pixels they have in common, at the same addresses. A page takes 640 * 360 + 960 pixels, 462,720 bytes, little more than at 256 columns.
+- *What a pan uncovers is copied* (`restore_page`): first the sky where the old objects were, in the old window; then rows above or below, then columns beside (`sky_block`). If the old window is 640 or more columns away, only the latter.
+- The DSP's program is the same but for constants and nine variables that moved to Y:$150, as the entries of the spans reach Y:$148.
+
+| Background, pixels a picture (model, for the 761 pictures of a live run) | |
+|---|---:|
+| Behind the old objects | 15,900 |
+| Uncovered by pans; 75,400 at most | 6,000 |
+| After cuts, all three pages: 96,000 for each of 22 pictures | 2,800 |
+
+That is about 1.07 us a pixel. **The price is at the cuts:** the first three pictures of a shot take longer, the farther its sky is from the last one's; the longest took 210 ms.
+
+**Memory:** 1.82 MB of tables, 1.39 MB of pages, five stream buffers of 80 KB (67 seen). In Hatari with TOS 4.02 and 4 MB some 350 KB stay free. A driver or a large desktop may take that.
+
+**Numbers that had to change:** `SCALE_X` times a tangent is shifted by 10 instead of 11, or it would not fit 16 bits with its sign (`SHIFT_X`). Spans of up to 149 pixels, loops for 168, entries as in 3.23e. A star is two pixels wide, as in 3.23c.
+
+**Found on the way, corrected in both widths:** `order` multiplied the page's number as a long without having cleared its upper half. At 256 columns the error was a multiple of $08000000, which the Falcon's 24-bit bus does not see; at 640 it was a bus error. With a 32-bit bus it could have crashed there, too.
+`ASTEROID.TOS` has two more instructions since then; speed, pictures and units are as in 3.23f.
+
+**Checked:** `make asteroids_hires_test`: 12 pages, 1,858,615 and 1,753,086 units equal the model's. 50 pages at every 172nd tick and 50 at every 48th, across the first two cuts, equal, none lost in any run. Space, right arrow, Esc and the desktop after it, and the message on VGA, by Hatari's screenshots.
+
 ## 4. Work already assigned to the DSP
 
 The current DSP program keeps the static vertex mesh, the packed triangle

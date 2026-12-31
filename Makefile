@@ -1074,14 +1074,19 @@ xwing_hires xwing_hires_run xwing_hires_test:
 #   make DOSBOX=... asteroids               build it
 #   make HATARI=... asteroids_run           on an emulated Falcon
 #   make HATARI=... asteroids_test          its pictures against the model, and its speed
+# asteroids_hires (_run, _test) is ASTERHI.TOS, the same film with 640x240 pixels, RGB or TV.
 ASTEROIDS=./TREX/torus/build/asteroids
+ASTEROIDS_WIDTH=256
+ASTEROIDS_TOS=ASTEROID.TOS
 ASTEROIDS_VASM=$(VASM) ./TREX/torus/asteroids.s -quiet -Felf -m68030 -I. -I$(ASTEROIDS)
-.PHONY: asteroids asteroids_run asteroids_test
+.PHONY: asteroids asteroids_run asteroids_test asteroids_hires asteroids_hires_run asteroids_hires_test
+asteroids_hires asteroids_hires_run asteroids_hires_test:
+	$(MAKE) ASTEROIDS=./TREX/torus/build/asteroids_hires ASTEROIDS_WIDTH=640 ASTEROIDS_TOS=ASTERHI.TOS $(subst _hires,,$@)
 asteroids: create_dirs $(VASM) $(VLINK) $(ASTEROIDS)/TORUS.TOS
-	@cp $(ASTEROIDS)/TORUS.TOS ./TREX/torus/build/ASTEROID.TOS
+	@cp $(ASTEROIDS)/TORUS.TOS ./TREX/torus/build/$(ASTEROIDS_TOS)
 $(ASTEROIDS)/torus_data.i: ./tools/make_asteroid_demo.py ./tools/asteroids.py ./tools/chase_sky.py ./tools/make_torus_demo.py ./tools/spaceship.py ./tools/xwing.py ./tools/nebula.py $(wildcard ./blender/swbf/space/xwing_fine.*)
 	mkdir -p $(ASTEROIDS)/dsp
-	python3 ./tools/make_asteroid_demo.py data $(ASTEROIDS)
+	python3 ./tools/make_asteroid_demo.py data $(ASTEROIDS) $(ASTEROIDS_WIDTH)
 $(ASTEROIDS)/torus_dsp.bin: ./TREX/torus/asteroids_dsp.asm ./src/ioequ.inc $(ASTEROIDS)/torus_data.i
 	cp ./TREX/torus/asteroids_dsp.asm $(ASTEROIDS)/dsp/torus.asm
 	cp $(ASTEROIDS)/torus.inc ./src/ioequ.inc ./tools/asm56k/ASM56000.EXE ./tools/asm56k/CLDLOD.EXE ./tools/asm56k/DOS4GW.EXE $(ASTEROIDS)/dsp/

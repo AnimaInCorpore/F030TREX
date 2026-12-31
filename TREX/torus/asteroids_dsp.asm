@@ -12,6 +12,7 @@
 ;             none at the near plane: the film keeps such objects off the window.
 ;   bounds    of each object for itself: what the page has to get back later.
 ;   PAGE      pixels a row, so a pixel index reaches REACH rows from the last base.
+;             HIRES has a window of 640 columns, as wide as the page.
 ;
 ; The stream, 16-bit units: one of padding, then commands of two units
 ;   entry of a span in resident code, pixel index; then the pairs of colours
@@ -31,7 +32,7 @@
 ;
 ; X:0      colour << 12 (second of a pair)          Y:0    -> colour << 8 (first)
 ; X:$40    texel column -> word of the row * 96     Y:$40  -> factor for the shift
-; X:$200   depth buckets                            Y:$a0  span length -> entry
+; X:$200   depth buckets                            Y:$a0  span length -> entry (HIRES: to $148)
 ; X:$420   objects of this picture                  Y:$200 = P:$200, the program
 ; X:$600   XDIRTY, first and past x of each row     Y:LOW_ROOM   small meshes
 ; X:$800   1/width in 1/8 of a pixel                Y:$c00 the ship, then the largest rock
@@ -147,7 +148,11 @@ dt	ds	1
 piece	ds	1
 
 ; Used from external memory only, so they need no short address
+	IF	HIRES
+	org	y:$150			; the entries of the spans reach Y:$148
+	ELSE
 	org	y:$f0
+	ENDIF
 left	ds	1			; objects, corners, faces, buckets to go
 objects	ds	1
 next	ds	1			; address of the next object

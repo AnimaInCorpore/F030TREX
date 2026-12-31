@@ -170,8 +170,8 @@ def row(job):
     return out
 
 
-def picture(width, height, fx, fy):
-    """RGB565; fx and fy are the pixels at a distance of 1."""
+def picture(width, height, fx, fy, wide=1):
+    """RGB565; fx and fy are the pixels at a distance of 1, wide those of a star."""
     with multiprocessing.Pool(min(6, os.cpu_count() or 1)) as pool:
         light = pool.map(row, [(y, width, height, fx, fy) for y in range(height)], chunksize=4)
     r, (right, down, ahead) = random.Random(9), axes()
@@ -180,8 +180,9 @@ def picture(width, height, fx, fy):
         bright, tint, z = r.random()**5, r.choice(((255, 236, 214), (226, 234, 255), (255, 255, 255))), dot(d, ahead)
         if z > .1 and dot(d, PLANET) < math.cos(1.02*PLANET_SIZE) and dot(d, MOON) < math.cos(1.02*MOON_SIZE):
             x, y = math.floor(dot(d, right)/z*fx + width/2), math.floor(dot(d, down)/z*fy + height/2)
-            if 0 <= x < width and 0 <= y < height:
-                light[y][x] = [max(a, b*(.22+.78*bright)) for a, b in zip(light[y][x], tint)]
+            for x in range(x, x+wide):
+                if 0 <= x < width and 0 <= y < height:
+                    light[y][x] = [max(a, b*(.22+.78*bright)) for a, b in zip(light[y][x], tint)]
     return nebula.dither([[[clip(v, 0, 255) for v in p] for p in line] for line in light], width)
 
 

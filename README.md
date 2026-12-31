@@ -111,6 +111,9 @@ Eight shots with cameras that chase, pan and get overtaken, 46 seconds in all, b
 Space stops the film, the right arrow goes to the next shot, Esc exits. In cycle-exact Hatari `6754f703` 26.1 pictures/s on both monitors, between 19 and 33 by shot. Not tried on a Falcon yet.
 It needs the same local model as `make xwing`
 ([section 3.23f](OPTIMIZATION.md#323f-an-x-wing-in-an-asteroid-field-many-objects-a-camera-that-moves-and-pans-2026-12-31)).
+`make asteroids_hires` (`_run`, `_test`) builds `ASTERHI.TOS`, the same film with 640x240 pixels, for RGB or TV: 16.5 pictures/s, between 10 and 24 by shot, with short stops at some cuts.
+4 MB are enough if little else is resident
+([section 3.23g](OPTIMIZATION.md#323g-the-asteroid-field-at-640-x-240-2026-12-31)).
 
 **A torus drawn by code the DSP writes.** `make torus` builds `TREX/torus/build/TORUS.TOS` (any Falcon with 4 MB, RGB or VGA): 720 faces of
 rock and flowing lava before stars and a nebula. The 16-colour textures lie in the DSP, which sends the 68030 the instructions that draw each picture, about 15.5 a second on RGB and 14.0 on VGA in cycle-exact Hatari `6754f703`.

@@ -5,9 +5,14 @@
 ; textures lie in the DSP, 4 bits a texel, and come over the SSI and the sound DMA's record
 ; channel as offsets into draw_pairs and pairs of palette indices, as in torus.s.
 ;
-; A page is PAGE x PAGE_ROWS pixels and holds the whole painted sky.  The screen is a window
+; A page is PAGE x SKY_ROWS pixels and holds the whole painted sky.  The screen is a window
 ; of 256 x 240 on it, and the Videl shows any part of the page for nothing.  So the camera
 ; can pan without a pixel being copied, and as it never turns, the perspective is right.
+;
+; HIRES (make asteroids_hires, RGB and TV only): 640 x 240 on a sky of 1600 x 360, too much for
+; three pages in 4 MB.  There a page has rows of 640 pixels, and a pixel of the sky lies at column
+; + 640 * row of it whatever the window shows, so that a row that leaves on one side runs into the
+; next on the other.  Only what a pan uncovers has to be copied, see restore_page.
 ;
 ; The 68030 has the film: camera, ship and window, and the rocks of each shot.  For each picture
 ; it sends the DSP the objects that are seen, farthest first, each with its matrix, light
@@ -29,12 +34,18 @@
 	xref	ssi_dma_claim
 	xref	ssi_dma_release
 
-WINDOW_ROWS	equ	240			; WINDOW, PAGE, PAGE_ROWS are in torus_data.i
+WINDOW_ROWS	equ	240			; WINDOW, PAGE, SKY, SKY_ROWS are in torus_data.i
 LINE_BYTES	equ	PAGE*2
-PAGE_BYTES	equ	LINE_BYTES*PAGE_ROWS
+SKY_BYTES	equ	SKY*2
 PAGES		equ	3
 CODES		equ	PAGES+2
+	if	HIRES
+PAGE_BYTES	equ	LINE_BYTES*SKY_ROWS+SKY_BYTES-LINE_BYTES
+CODE_BYTES	equ	80*1024			; seen: 67 KB
+	else
+PAGE_BYTES	equ	LINE_BYTES*SKY_ROWS
 CODE_BYTES	equ	64*1024
+	endc
 FLUSH		equ	33			; as in asteroids_dsp.asm
 OBJECT		equ	18			; longs the DSP gets for one
 LISTED		equ	(MOST_OBJECTS+1)*4	; bytes of a page's list of bounds
@@ -190,6 +201,10 @@ check_machine
 	lea	text_monitor,a0
 	tst.w	d0				; 0 = ST monochrome
 	beq.s	.bad
+	if	HIRES
+	cmpi.w	#2,d0				; VGA cannot fetch 640 of these
+	beq.s	.bad
+	endc
 	moveq	#0,d0
 	rts
 .bad	moveq	#1,d0
@@ -379,6 +394,7 @@ draw_pairs
 
 ; Have the DSP make the picture of the scene for the next page, into the next buffer.
 order
+	moveq	#0,d0
 	move.w	order_page,d0
 	addq.w	#1,d0
 	cmpi.w	#PAGES,d0
@@ -390,6 +406,10 @@ order
 	move.l	d0,order_base
 	add.l	scene_offset,d0
 	move.l	d0,order_window
+	if	HIRES
+	move.l	scene_at,order_at
+	endc
+	moveq	#0,d0
 	move.w	order_half,d0
 	addq.w	#1,d0
 	cmpi.w	#CODES,d0
@@ -427,6 +447,9 @@ take
 	move.l	a0,draw_code
 	move.l	order_base,draw_page
 	move.l	order_window,draw_window
+	if	HIRES
+	move.l	order_at,draw_at
+	endc
 	move.w	order_page,draw_index
 	moveq	#0,d1
 	move.b	$ffff8909.w,d1
@@ -540,12 +563,16 @@ scene
 	add.l	d4,d0
 	add.l	d4,d0
 	move.l	d0,scene_offset
-	move.l	#WINDOW/2+(PAGE-WINDOW)/2,d0
+	if	HIRES
+	move.w	d4,scene_at
+	move.w	d3,scene_at+2
+	endc
+	move.l	#WINDOW/2+(SKY-WINDOW)/2,d0
 	sub.l	d4,d0
 	moveq	#9,d1
 	lsl.l	d1,d0
 	move.l	d0,middle_x			; * 512
-	move.l	#WINDOW_ROWS/2+(PAGE_ROWS-WINDOW_ROWS)/2,d0
+	move.l	#WINDOW_ROWS/2+(SKY_ROWS-WINDOW_ROWS)/2,d0
 	sub.l	d3,d0
 	lsl.l	#8,d0
 	move.l	d0,middle_y			; * 256
@@ -722,10 +749,13 @@ look
 	neg.l	d6
 .y	move.l	d5,a0				; X, Y
 	move.l	d6,a1
-	moveq	#11,d3
+	moveq	#SHIFT_X,d3
 	move.w	d5,d0
 	muls.w	#SCALE_X,d0
 	asr.l	d3,d0
+	if	HIRES
+	moveq	#11,d3
+	endc
 	add.l	middle_x,d0
 	move.l	d0,place_x
 	move.w	d6,d0
@@ -901,6 +931,7 @@ record_stop				; keeps d0
 ; -----------------------------------------------------------------------------
 ; The sky again where the objects of the page's last picture were.  Their bounds are still in
 ; the DSP's stream, and WINDOWS knows which part of the page was shown.
+	ifeq	HIRES
 restore_page
 	movem.l	d7/a5,-(sp)
 	move.w	draw_index,d0
@@ -975,9 +1006,185 @@ fill_pages				; the sky on all of them
 	dbra	d0,.copy
 	dbra	d1,.page
 	rts
+	else
+; First the sky where the old picture's objects were, in the old window; then what the new
+; one shows and the old one did not: rows above or below, and columns beside the others.
+restore_page
+	movem.l	d7/a5,-(sp)
+	move.w	draw_index,d0
+	mulu.w	#LISTED,d0
+	lea	lists,a4
+	add.l	d0,a4
+	move.l	a4,draw_list			; draw_pairs makes a new one there
+	move.w	draw_index,d0
+	lea	windows,a0
+	lea	(a0,d0.w*4),a0
+	move.w	(a0),d5				; the old window's column and row on the sky
+	move.w	2(a0),d6
+	move.l	draw_at,(a0)
+	move.w	draw_at,d0
+	sub.w	d5,d0
+	bpl.s	.apart
+	neg.w	d0
+.apart	cmpi.w	#WINDOW,d0
+	bhs	.uncover			; another part of the sky altogether
+
+	move.w	d5,d0
+	move.w	d6,d1
+	bsr	sky_place
+	move.l	a2,a5				; the old window on the page,
+	move.l	a1,d4
+	sub.l	a5,d4				; from there to the sky in its first row
+	ifnd	BENCH
+	lea	RATE_AT(a5),a2			; the number in the corner
+	lea	4*SKY_BYTES+8(a1),a1
+	moveq	#7-1,d1
+.number	moveq	#RATE_BYTES/4-1,d0
+.pair	move.l	(a1)+,(a2)+
+	dbra	d0,.pair
+	lea	SKY_BYTES-RATE_BYTES(a1),a1
+	lea	LINE_BYTES-RATE_BYTES(a2),a2
+	dbra	d1,.number
+	endc
+.object	move.l	(a4)+,d0
+	beq.s	.uncover
+	move.l	d0,a3
+	move.w	-2(a3),d0			; the first row
+	move.w	(a3)+,d7
+	move.w	d0,d1
+	mulu.w	#SKY_BYTES-LINE_BYTES,d1
+	add.l	d4,d1
+	move.l	d1,a6				; from the page to the sky in this row
+	mulu.w	#LINE_BYTES,d0
+	lea	(a5,d0.l),a0
+	bra.s	.next
+.row	move.w	(a3)+,d0			; first and past byte
+	move.w	(a3)+,d1
+	andi.w	#$fffc,d0
+	sub.w	d0,d1
+	ble.s	.empty
+	lea	(a0,d0.w),a2
+	lea	(a2,a6.l),a1
+	addq.w	#3,d1
+	lsr.w	#2,d1
+	move.w	d1,d2
+	neg.w	d2
+	andi.w	#7,d2
+	subq.w	#1,d1
+	lsr.w	#3,d1
+	jmp	.copy(pc,d2.w*2)
+.copy	rept	8
+	move.l	(a1)+,(a2)+
+	endr
+	dbra	d1,.copy
+.empty	lea	LINE_BYTES(a0),a0
+	lea	SKY_BYTES-LINE_BYTES(a6),a6
+.next	dbra	d7,.row
+	bra.s	.object
+
+.uncover
+	move.l	draw_list,a0
+	clr.l	(a0)				; if this picture is not drawn
+	move.w	draw_at+2,d1
+	move.w	#WINDOW_ROWS,d7
+	sub.w	d1,d6				; how far the old window was below the new one
+	beq.s	.beside
+	bpl.s	.above
+	neg.w	d6
+	sub.w	d6,d7				; rows that both show, from D1 on
+	movem.w	d1/d5/d7,-(sp)
+	add.w	d7,d1
+	bra.s	.rows
+.above	sub.w	d6,d7
+	move.w	d1,d0
+	add.w	d6,d0
+	movem.w	d0/d5/d7,-(sp)
+.rows	move.w	d6,d7
+	move.w	draw_at,d0
+	move.w	#WINDOW,d2
+	bsr.s	sky_block
+	movem.w	(sp)+,d1/d5/d7
+.beside	move.w	draw_at,d0
+	move.w	d5,d2
+	sub.w	d0,d2				; how far it was to the right
+	beq.s	.done
+	bmi.s	.right
+	cmpi.w	#WINDOW,d2
+	bls.s	.columns
+	move.w	#WINDOW,d2
+	bra.s	.columns
+.right	neg.w	d2
+	cmpi.w	#WINDOW,d2
+	bls.s	.some
+	move.w	#WINDOW,d2
+.some	addi.w	#WINDOW,d0
+	sub.w	d2,d0
+.columns
+	bsr.s	sky_block
+.done	movem.l	(sp)+,d7/a5
+	rts
+
+; D0, D1 = column and row of the sky: A1 = there, A2 = its place on the page.  Changes d0-d1.
+sky_place
+	ext.l	d0
+	add.l	d0,d0
+	move.l	d0,a1
+	move.l	d0,a2
+	move.w	d1,d0
+	mulu.w	#SKY_BYTES,d0
+	mulu.w	#LINE_BYTES,d1
+	add.l	d0,a1
+	add.l	d1,a2
+	add.l	#data+TD_BACK,a1
+	add.l	draw_page,a2
+	rts
+
+; From column D0 and row D1 of the sky on, D2 columns (an even number) and D7 rows, neither 0,
+; to the page.
+sky_block
+	bsr.s	sky_place
+	move.w	d2,d3
+	add.w	d3,d3
+	move.w	#SKY_BYTES,a3
+	sub.w	d3,a3
+	move.w	#LINE_BYTES,a4
+	sub.w	d3,a4
+	lsr.w	#1,d2				; longs
+	move.w	d2,d3
+	neg.w	d3
+	andi.w	#7,d3
+	subq.w	#1,d2
+	lsr.w	#3,d2
+	subq.w	#1,d7
+.row	move.w	d2,d1
+	jmp	.copy(pc,d3.w*2)
+.copy	rept	8
+	move.l	(a1)+,(a2)+
+	endr
+	dbra	d1,.copy
+	add.l	a3,a1
+	add.l	a4,a2
+	dbra	d7,.row
+	rts
+
+fill_pages				; WINDOWS says that all show the sky's corner
+	moveq	#PAGES-1,d0
+.page	move.l	d0,-(sp)
+	mulu.l	#PAGE_BYTES,d0
+	add.l	page_base,d0
+	move.l	d0,draw_page
+	moveq	#0,d0
+	moveq	#0,d1
+	move.w	#WINDOW,d2
+	move.w	#WINDOW_ROWS,d7
+	bsr.s	sky_block
+	move.l	(sp)+,d0
+	dbra	d0,.page
+	rts
+	endc
 
 	ifnd	BENCH
-DIGIT	equ	12				; bytes across
+DIGIT	equ	12<<HIRES			; bytes across
 RATE_AT	equ	4*LINE_BYTES+8			; in the window; 7 rows
 RATE_BYTES equ	5*DIGIT+8
 ; Pictures a second over the last second, in the corner; behind it the pictures
@@ -995,7 +1202,13 @@ show_rate
 	mulu.l	#2000,d1			; tenths
 	divu.l	d0,d1
 	move.l	d1,rate
-.old	move.l	draw_window,a1
+.old	if	HIRES
+	move.w	draw_at,d0
+	move.w	draw_at+2,d1
+	bsr	sky_place
+	lea	4*SKY_BYTES+8(a1),a3		; the sky there
+	endc
+	move.l	draw_window,a1
 	lea	RATE_AT(a1),a1
 	move.l	rate,d0
 	divu.w	#100,d0
@@ -1011,14 +1224,22 @@ show_rate
 	swap	d0
 	bsr.s	.digit
 	move.l	errors,d0
-	beq.s	.none
+	beq	.none
 	addq.l	#8,a1
+	if	HIRES
+	addq.l	#8,a3
+	endc
 	divu.w	#10,d0
 	swap	d0
 .digit					; d0.w, a1 = where; keeps d0
+	if	HIRES
+	move.l	a3,a2
+	lea	DIGIT(a3),a3
+	else
 	move.l	a1,a2
 	sub.l	draw_page,a2
 	add.l	#data+TD_BACK,a2
+	endc
 	move.w	d0,d1
 	mulu.w	#7,d1
 	lea	data+TD_FONT,a0
@@ -1026,21 +1247,29 @@ show_rate
 	moveq	#7-1,d1
 .line	move.b	(a0)+,d2
 	moveq	#6-1,d3
+	if	HIRES				; two pixels a dot
+.dot	move.l	(a2)+,d4
+	add.b	d2,d2
+	bcc.s	.around
+	moveq	#-1,d4
+.around	move.l	d4,(a1)+
+	else
 .dot	move.w	(a2)+,d4
 	add.b	d2,d2
 	bcc.s	.around
 	moveq	#-1,d4
 .around	move.w	d4,(a1)+
+	endc
 	dbra	d3,.dot
 	lea	LINE_BYTES-DIGIT(a1),a1
-	lea	LINE_BYTES-DIGIT(a2),a2
+	lea	SKY_BYTES-DIGIT(a2),a2
 	dbra	d1,.line
 	lea	-7*LINE_BYTES+DIGIT(a1),a1
 .none	rts
 	endc
 
 ; -----------------------------------------------------------------------------
-; Video: 256x240 true colour with wide pixels, as in torus.s, out of longer lines
+; Video: 256x240 true colour with wide pixels out of longer lines, HIRES 640x240, as in torus.s
 ; -----------------------------------------------------------------------------
 video_open
 	Physbase
@@ -1059,6 +1288,18 @@ video_open
 	clr.l	$ffff9800.w			; black border
 	move.l	page_base,d0
 	bsr	video_base
+	if	HIRES
+	; RGB/TV, 50 Hz, 32 MHz / 2 per pixel; lines $4f..$22f
+	move.l	#$01fe0199,$ffff8282.w
+	move.l	#$00500071,$ffff8286.w
+	move.l	#$012201b2,$ffff828a.w
+	move.l	#$0271022f,$ffff82a2.w
+	move.l	#$004f004f,$ffff82a6.w
+	move.l	#$022f026b,$ffff82aa.w
+	move.w	#$200,$ffff820a.w
+	move.w	#$181,$ffff82c0.w
+	moveq	#4,d0
+	else
 	cmpi.w	#2,monitor
 	beq.s	.vga
 	; RGB/TV, 50 Hz, 25.175 MHz / 4 per pixel; lines $4f..$22f
@@ -1082,6 +1323,7 @@ video_open
 	move.w	#$200,$ffff820a.w
 	move.w	#$182,$ffff82c0.w
 	moveq	#5,d0
+	endc
 .common	clr.w	$ffff8266.w
 	move.w	#$100,$ffff8266.w
 	move.w	d0,$ffff82c2.w
@@ -1201,6 +1443,9 @@ keep_page				; write it into a file of its own
 	swap	d0
 	addi.b	#"0",d0
 	move.b	d0,5(a0)
+	if	HIRES
+	move.l	draw_window,a1			; there is nothing else in its rows
+	else
 	move.l	draw_window,a2			; the window, without the rest of the page
 	lea	shot,a1
 	move.w	#WINDOW_ROWS-1,d1
@@ -1210,6 +1455,7 @@ keep_page				; write it into a file of its own
 	lea	LINE_BYTES-WINDOW*2(a2),a2
 	dbra	d1,.row
 	lea	shot,a1
+	endc
 	move.l	#WINDOW*2*WINDOW_ROWS,d1
 	bsr	write_file
 	lea	HOST.w,a5
@@ -1243,7 +1489,11 @@ dsp_image	incbin	"torus_dsp.bin"
 data		incbin	"torus_data.bin"
 	even
 text_machine	dc.b	"This demo needs an Atari Falcon030.",13,10,0
+	if	HIRES
+text_monitor	dc.b	"640 columns need an RGB monitor or a TV.",13,10,0
+	else
 text_monitor	dc.b	"This demo needs a colour monitor.",13,10,0
+	endc
 text_locked	dc.b	"The DSP is in use by another program.",13,10,0
 text_dsp	dc.b	"The DSP did not start.",13,10,0
 text_dma	dc.b	"The sound DMA is in use or has no route from the DSP.",13,10,0
@@ -1286,6 +1536,11 @@ order_window	ds.l	1
 order_code	ds.l	1
 order_page	ds.w	1
 order_half	ds.w	1
+	if	HIRES
+scene_at	ds.w	2			; column and row of the window on the sky
+order_at	ds.w	2
+draw_at		ds.w	2
+	endc
 draw_page	ds.l	1			; and the 68030
 draw_window	ds.l	1
 draw_code	ds.l	1
@@ -1311,7 +1566,7 @@ ship_turn	ds.w	9+3			; matrix and light
 seen_count	ds.w	1
 seen		ds.l	2*MOST_OBJECTS		; distance, address of what the DSP gets
 items		ds.l	OBJECT*MOST_OBJECTS
-windows		ds.l	PAGES			; where the last window of each page is
+windows		ds.l	PAGES			; where the last window of each page is; HIRES as in DRAW_AT
 lists		ds.b	LISTED*PAGES		; its objects' bounds, 0 ends
 results						; as tools/make_asteroid_demo.py reads them
 pictures	ds.l	1
@@ -1327,7 +1582,9 @@ bad_flush	ds.l	1
 results_end
 start_ticks	ds.l	1
 	ifd	CHECK
+	ifeq	HIRES
 shot		ds.b	WINDOW*2*WINDOW_ROWS
+	endc
 	endc
 	cnop	0,4
 code_memory	ds.b	CODES*CODE_BYTES

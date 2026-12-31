@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Tables of the asteroid demo (make asteroids) and a model of its two programs.
 
-  make_asteroid_demo.py data DIR           DIR/torus_data.bin, torus_data.i, torus.inc
+  make_asteroid_demo.py data DIR [256|640]     DIR/torus_data.bin, torus_data.i, torus.inc
   make_asteroid_demo.py dsp LOD DIR            DIR/torus_dsp.bin, torus_dsp.i from the DSP's program
   make_asteroid_demo.py test DIR HATARI [OPTION...]         run DIR/check and DIR/bench,
                                            compare pictures and units with the model
@@ -9,7 +9,8 @@
 
 The X-wing of make xwing flies through the shots of tools/asteroids.py. The renderer is the
 torus demo's pair stream for many objects (OPTIMIZATION.md 3.23f): a picture is a row of objects, farthest
-first, each with a matrix of its own, drawn into a window of a larger page.
+first, each with a matrix of its own, drawn into a window of a larger page. With 640 columns
+(make asteroids_hires) the page holds only what the window shows, and the sky is 1600 wide.
 """
 import math
 import multiprocessing
@@ -26,7 +27,7 @@ else:
     import xwing
 
 M24, frac, s24 = m.M24, m.frac, m.s24
-W, H, STRIDE, ROWS = 256, 240, 640, 360         # the page, and the picture it slides over
+H, ROWS = 240, 360                  # of the window, and of the sky it slides over
 SHEETS = 3                          # of the four are the ship's
 EVERY = 4                           # ticks from one record of the film to the next
 ONE = 65536                         # a unit of the world
@@ -35,19 +36,32 @@ FILL = .3                           # lifts the ship's shade: from ahead it show
 MOST_OBJECTS = 26                   # in a picture: X:$420 to $5ff of the DSP
 LOD_AT = (9000, 2600)               # sizes from which a rock has more faces
 
-m.display(256, "xwing")
-FX, FY = m.NEAR*m.KX*2048, m.NEAR*m.KY*2048     # pixels of a unit at a distance of 1
-KX, KY = 4*frac(m.KX/8), frac(m.KY)
-SCALE_X, SCALE_Y = round(FX*64), round(FY*32)
-PIXELS_X, PIXELS_Y = math.ceil(FX), math.ceil(FY)
-REACH, MOST, INV_BITS = 65536//STRIDE, m.MAX_COUNT, 3
-# Byte offsets in draw_pairs: the usual short spans, what is between them and the ends of both
-# loops do not meet in the 68030's 256-byte instruction cache.
-PAIR_ODD, PAIR_PAL = 384, 640
-PAIR_BASE, PAIR_ROWS, PAIR_END = PAIR_PAL+16, PAIR_PAL+32, PAIR_PAL+56
 XHEADS, BUNCH, YHIGH = 0x200, 34, 0xC00         # as in asteroids_dsp.asm
-assert abs(W/2/FX - asteroids.TAN[0]) < .001 and abs(H/2/FY - asteroids.TAN[1]) < .001
-assert (STRIDE-W)/2/FX >= asteroids.PAN[0]-.001 and (ROWS-H)/2/FY >= asteroids.PAN[1]-.001
+PAGE = 640                          # pixels a row of a page
+REACH = 65536//PAGE                 # rows that a pixel index covers
+
+
+def display(width):
+    """The window has 256 or 640 columns; the view is the same."""
+    global W, SKY, FX, FY, KX, KY, SCALE_X, SCALE_Y, SHIFT_X, PIXELS_X, PIXELS_Y, MOST, INV_BITS, PAIR_ODD, PAIR_PAL, PAIR_BASE, PAIR_ROWS, PAIR_END
+    m.display(width, "xwing")
+    W, SKY = width, width*5//2                  # columns of the window and of the sky
+    FX, FY = m.NEAR*m.KX*2048, m.NEAR*m.KY*2048     # pixels of a unit at a distance of 1
+    KX, KY = 4*frac(m.KX/8), frac(m.KY)
+    SHIFT_X = 11 if width == 256 else 10        # SCALE_X has to fit 16 bits with a sign
+    SCALE_X, SCALE_Y = round(FX*(1 << SHIFT_X)/32), round(FY*32)
+    assert SCALE_X < 32768 and KX < 1 << 23
+    PIXELS_X, PIXELS_Y = math.ceil(FX), math.ceil(FY)
+    MOST, INV_BITS = m.MAX_COUNT, 3
+    # Byte offsets in draw_pairs: the usual short spans, what is between them and the ends of both
+    # loops do not meet in the 68030's 256-byte instruction cache.
+    PAIR_ODD, PAIR_PAL = (384, 640) if width == 256 else (m.PAIR_ODD, m.PAIR_PAL)
+    PAIR_BASE, PAIR_ROWS, PAIR_END = PAIR_PAL+16, PAIR_PAL+32, PAIR_PAL+56
+    assert abs(W/2/FX - asteroids.TAN[0]) < .001 and abs(H/2/FY - asteroids.TAN[1]) < .001
+    assert (SKY-W)/2/FX >= asteroids.PAN[0]-.001 and (ROWS-H)/2/FY >= asteroids.PAN[1]-.001
+
+
+display(256)
 
 
 class Mesh:
@@ -98,7 +112,7 @@ class Field:
         self.meshes = [body] + [r for r, _ in rocks]
         colours, numbers = xwing.quantize(asteroids.rock_sheet(m.TEX), 16)
         self.textures, self.rock_colours = sheets + [numbers], colours
-        self.sky = chase_sky.picture(STRIDE, ROWS, FX, FY) if sky else [0x0841]*(STRIDE*ROWS)
+        self.sky = chase_sky.picture(SKY, ROWS, FX, FY, W//256) if sky else [0x0841]*(SKY*ROWS)
         self.inv = [min(M24 >> 1, int((1 << 23)/max(1, (i+1)/(1 << INV_BITS)))) for i in range(2048)]
         self.turns = [[[max(-16384, min(16384, round(16384*c))) for c in row] for row in asteroids.turning(k)] for k in range(len(asteroids.KINDS))]
         self.palettes = self.make_palettes()
@@ -130,7 +144,7 @@ class Field:
                 x, y = shot.aim(t)
                 self.records.append([round(c*ONE) for c in shot.camera(t)] + [round(c*ONE) for c in shot.ship(t)]
                                     + [max(-16384, min(16384, round(16384*c))) for k in range(3) for c in asteroids.spaceship.view(side[k], -nose[k], -top[k])]
-                                    + [max(0, min(16*(STRIDE-W), round(16*((STRIDE-W)/2 + FX*x)))), max(0, min(16*(ROWS-H), round(16*((ROWS-H)/2 + FY*y))))])
+                                    + [max(0, min(16*(SKY-W), round(16*((SKY-W)/2 + FX*x)))), max(0, min(16*(ROWS-H), round(16*((ROWS-H)/2 + FY*y))))])
         self.ticks = tick
         size = lambda r: round(r/asteroids.ROCK*m.ZOFF*ONE)
         self.rocks = [[([round(c*ONE) for c in p], size(r), round(r*256), kind, phase, rate) for p, r, kind, phase, rate in shot.rocks]
@@ -159,7 +173,7 @@ class Field:
             if q >= 32768 or q < Q_LEAST:
                 continue
             tx, ty = (abs(d)*16384//dz*(1 if d >= 0 else -1) for d in (dx, dy))       # 1/16384
-            cx = (tx*SCALE_X >> 11) + (W//2 + (STRIDE-W)//2 - wx)*512
+            cx = (tx*SCALE_X >> SHIFT_X) + (W//2 + (SKY-W)//2 - wx)*512
             cy = (ty*SCALE_Y >> 11) + (H//2 + (ROWS-H)//2 - wy)*256
             # The ball's outline: radius rho at a distance of 1 would be 5/8 of q.
             rho = q*5 >> 4                      # 1/16384
@@ -213,7 +227,7 @@ class Field:
     def picture(self, tick, only=None):
         """The page, what was drawn per object as rows (first, end), and counts."""
         (wx, wy), objects = self.scene(tick)
-        page = [v for r in range(H) for v in self.sky[(wy+r)*STRIDE+wx:(wy+r)*STRIDE+wx+W]]
+        page = [v for r in range(H) for v in self.sky[(wy+r)*SKY+wx:(wy+r)*SKY+wx+W]]
         st = dict(faces=0, spans=0, pixels=0, units=3, palettes=0, bases=0, objects=len(objects), clipped=0, rows=0)
         where, last, bounds = 0, None, []
         for o in objects:
@@ -375,7 +389,7 @@ class Field:
         open(where + "/torus_data.bin", "wb").write(blob)
 
         q = lambda n, v: "%-15s equ\t%d\n" % (n, v)
-        both = [("NVERT", most), ("MOST", MOST), ("WINDOW", W), ("PAGE", STRIDE), ("REACH", REACH), ("PAIR_ODD", PAIR_ODD), ("PAIR_PAL", PAIR_PAL),
+        both = [("NVERT", most), ("MOST", MOST), ("HIRES", int(W > 256)), ("WINDOW", W), ("PAGE", PAGE), ("REACH", REACH), ("PAIR_ODD", PAIR_ODD), ("PAIR_PAL", PAIR_PAL),
                 ("PAIR_BASE", PAIR_BASE), ("PAIR_ROWS", PAIR_ROWS), ("PAIR_END", PAIR_END), ("LOW_ROOM", low_room)]
         text = "; Written by tools/make_asteroid_demo.py\n"
         open(where + "/torus.inc", "w").write(text + "".join(q(*n) for n in both + [
@@ -384,8 +398,8 @@ class Field:
                 table[id(corners[k])], len(mesh.base), table[id(faces[k])], len(mesh.faces), 1024 >> mesh.shift,
                 XHEADS + BUNCH*mesh.bunches - 1, mesh.bunches) for k, mesh in enumerate(self.meshes)) + "\tendm\n")
         open(where + "/torus_data.i", "w").write(text + "".join(q(*n) for n in names + both + [
-            ("PAGE_ROWS", ROWS), ("LOW_WORDS", sum(map(len, low))), ("HIGH_WORDS", sum(map(len, high))), ("MOST_OBJECTS", MOST_OBJECTS),
-            ("K_X", KX), ("K_Y", KY), ("SCALE_X", SCALE_X), ("SCALE_Y", SCALE_Y), ("PIXELS_X", PIXELS_X), ("PIXELS_Y", PIXELS_Y),
+            ("SKY", SKY), ("SKY_ROWS", ROWS), ("LOW_WORDS", sum(map(len, low))), ("HIGH_WORDS", sum(map(len, high))), ("MOST_OBJECTS", MOST_OBJECTS),
+            ("K_X", KX), ("K_Y", KY), ("SCALE_X", SCALE_X), ("SHIFT_X", SHIFT_X), ("SCALE_Y", SCALE_Y), ("PIXELS_X", PIXELS_X), ("PIXELS_Y", PIXELS_Y),
             ("Q_LEAST", Q_LEAST), ("LOD_1", LOD_AT[0]), ("LOD_2", LOD_AT[1]), ("SHIP_SIZE", self.ship_size), ("SHIP_SQUARE", 64*64),
             ("FILM_TICKS", self.ticks), ("CHECK_TICKS", check_ticks(self)), ("BENCH_TICKS", bench_ticks(self))]
             + [("LIGHT_" + a, round(v*16384)) for a, v in zip("XYZ", asteroids.LIGHT)]))
@@ -405,9 +419,9 @@ def bench_ticks(field):
 
 
 def png(path, pixels, width, height, scale=3):
-    """Pixels are 1.25 times as wide as high."""
+    """Pixels are 1.25 times as wide as high with 256 columns, half as wide with 640."""
     import zlib
-    wide, rows = round(width*1.25*scale), bytearray()
+    wide, rows = round(width*1.25*scale*256/W), bytearray()
     rgb = lambda p: bytes(((p >> 11)*255//31, (p >> 5 & 63)*255//63, (p & 31)*255//31))
     for y in range(height):
         rows += (b"\0" + b"".join(rgb(pixels[y*width + x*width//wide]) for x in range(wide)))*scale
@@ -420,8 +434,9 @@ def png(path, pixels, width, height, scale=3):
 FIELD = None
 
 
-def start(sky, offsets):
+def start(width, sky, offsets):
     global FIELD
+    display(width)
     FIELD = Field(asteroids.shots(), sky=False, order=False)
     FIELD.sky, FIELD.meshes[0].offsets = sky, offsets
 
@@ -505,7 +520,7 @@ def test(where, hatari):
         ok = os.path.exists(f) and os.path.getsize(f) == 2*W*H
         jobs.append((i*check_ticks(field), struct.unpack(">%dH" % (W*H), open(f, "rb").read()) if ok else None))
     streams = [(i*bench_ticks(field), None) for i in range(BENCHED+1)], [(i*check_ticks(field), None) for i in range(CHECKED+1)]
-    with multiprocessing.Pool(min(6, os.cpu_count() or 1), start, (field.sky, field.meshes[0].offsets)) as pool:
+    with multiprocessing.Pool(min(6, os.cpu_count() or 1), start, (W, field.sky, field.meshes[0].offsets)) as pool:
         film = pool.map(limits, range(0, field.ticks, 7), chunksize=16)
         pictures = pool.map(shown, jobs, chunksize=1)
         units = [[g[0] for g in pool.map(shown, s, chunksize=4)] for s in streams]
@@ -541,15 +556,18 @@ def main():
         raise SystemExit(__doc__)
     where = sys.argv[2]
     if sys.argv[1] == "data":
+        display(int(sys.argv[3]) if len(sys.argv) > 3 else 256)
         Field(asteroids.shots()).write(where)
     elif sys.argv[1] == "dsp":
         m.dsp(sys.argv[2], sys.argv[3])
         room = dict(line.split("equ") for line in open(sys.argv[3] + "/torus.inc") if "equ" in line)
         size = open(sys.argv[3] + "/torus_dsp.i").read().split()[-1]
         assert 0x200 + int(size) <= int(next(v for k, v in room.items() if k.strip() == "LOW_ROOM")), "the program is in the meshes' way"
-    elif sys.argv[1] == "test":
-        test(where, sys.argv[3:])
     else:
+        display(next(int(line.split()[-1]) for line in open(where + "/torus.inc") if line.startswith("WINDOW")))
+    if sys.argv[1] == "test":
+        test(where, sys.argv[3:])
+    elif sys.argv[1] == "png":
         png(sys.argv[4], Field(asteroids.shots()).picture(int(sys.argv[3]))[0], W, H)
 
 
