@@ -1081,11 +1081,11 @@ $(TORUS_DIR)/TORUS.TOS: $(TORUS_DEPS) ./TREX/m68030/build/ssi_dma4.o
 TORUS_HATARI=--machine falcon --cpulevel 3 --cpuclock 16 --cpu-exact true --mmu false --data-cache true --videl-contention true --dsp emu --memsize 4 --ttram 0 --monitor rgb --tos "$(abspath $(TOS402))" --fast-boot true --patch-tos true --confirm-quit off
 torus_run: torus
 	cd $(TORUS_DIR) && "$(abspath $(HATARI))" $(TORUS_HATARI) --harddrive . --auto 'C:\TORUS.TOS'
-# Two runs at the same time: 8 pictures of a fixed motion with what is on the page in
-# files, each with another palette of the lava, and 128 without for the time.
+# Check eight pages across the flight or torus spin. Time the same full-size
+# rotation on both meshes without writing any screenshots.
 torus_test: torus
 	mkdir -p $(TORUS_DIR)/check $(TORUS_DIR)/bench
-	$(TORUS_VASM) -DBENCH=120 -DCHECK=17 -o $(TORUS_DIR)/check/torus.o
+	$(TORUS_VASM) -DBENCH=120 -DCHECK=17 $(if $(filter ship,$(TORUS_TEXTURE)),-DFLY_STEP=CHECK_TICKS) -o $(TORUS_DIR)/check/torus.o
 	$(call TORUS_LINK,$(TORUS_DIR)/check/torus.o,$(TORUS_DIR)/check/TORUS.TOS)
 	$(TORUS_VASM) -DBENCH=128 -o $(TORUS_DIR)/bench/torus.o
 	$(call TORUS_LINK,$(TORUS_DIR)/bench/torus.o,$(TORUS_DIR)/bench/TORUS.TOS)

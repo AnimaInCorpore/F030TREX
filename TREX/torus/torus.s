@@ -20,7 +20,7 @@
 ; PHASES sets of them: what glows ignores the light, and the waves in it move
 ; although the DSP's texture never changes.
 ;
-; Keys: R and F zoom in and out, Space stops and starts the torus, Esc leaves.
+; Keys: R and F zoom in and out, Space stops and starts motion, Esc leaves.
 ;
 ; BENCH=n   n steps of a fixed motion, then TORUS.RES (see results)
 ; CHECK=k   save every k-th picture to SHOTnn.BIN and ship bounds to ROWSnn.BIN
@@ -390,7 +390,14 @@ order
 	dbra	d2,.word
 	moveq	#0,d1
 	move.w	zoom,d1
-	ifeq	SHIP
+	if	SHIP
+	mulu.w	flight_scale,d1
+	lsr.l	#8,d1
+	cmpi.w	#ZOOM_MIN,d1
+	bhs.s	.scale_ok
+	moveq	#ZOOM_MIN,d1
+.scale_ok
+	else
 	move.w	d1,order_zoom
 	move.l	matrix,order_ring		; two of a row's three
 	move.l	matrix+6,order_ring+4
@@ -404,8 +411,22 @@ order
 	mulu.l	d1,d0
 	lsr.l	#8,d0
 	bsr	dsp_send
+	if	SHIP				; pair addresses stay on the host
+	moveq	#0,d0
+	move.w	flight_x,d0
+	lsl.l	#8,d0
+	add.l	d0,d0
+	addi.l	#255,d0				; x * 512 + rounding bias
+	bsr	dsp_send
+	moveq	#0,d0
+	move.w	flight_y,d0
+	lsl.l	#8,d0
+	lsl.l	#4,d0				; y * 4096
+	bsr	dsp_send
+	else
 	move.l	order_base,d0
 	bsr	dsp_send
+	endc
 	ifeq	PHASES-1		; blocks has a single 128 KiB pair palette
 	move.l	#data+TD_PAL,d0
 	else
@@ -416,7 +437,11 @@ order
 	if	PAIR_STREAM
 	move.l	d0,order_palette
 	endc
+	if	SHIP
+	rts
+	else
 	bra	dsp_send
+	endc
 
 ; What the DSP has sent becomes what is drawn.  d0 = units it has sent, up to and
 ; with the rts.  If one was lost, the rts is not where it has to be, and the code
@@ -473,6 +498,19 @@ motion
 	ifd	BENCH
 	move.l	step,d0
 	addq.l	#1,step
+	ifd	FLY_STEP			; deterministic samples of the flight
+	mulu.l	#FLY_STEP,d0
+	move.l	d0,d1
+	lsr.l	#3,d1
+	andi.w	#PHASES-1,d1
+	move.w	d1,phase
+	bra	.course
+	else
+	if	SHIP				; keep the timed spin at full size
+	move.w	#256,flight_scale
+	move.w	#128,flight_x
+	move.w	#120,flight_y
+	endc
 	move.w	d0,d1
 	andi.w	#PHASES-1,d1
 	move.w	d1,phase
@@ -481,6 +519,7 @@ motion
 	mulu.l	#STEP_0,d0
 	mulu.l	#STEP_1,d1
 	mulu.l	#STEP_2,d2
+	endc
 	else
 	move.l	HZ200.w,d3
 	move.l	d3,d4
@@ -509,7 +548,10 @@ motion
 	bne.s	.stopped
 	add.l	d3,moved
 .stopped
-	move.l	moved,d0			; 1/1024 turns from 1/200 s
+	move.l	moved,d0
+	if	SHIP
+	bra.s	.course
+	else
 	move.l	d0,d1
 	move.l	d0,d2
 	mulu.l	#STEP_0*16,d0
@@ -519,11 +561,24 @@ motion
 	lsr.l	#8,d1
 	lsr.l	#8,d2
 	endc
+	endc
 	lea	angles,a0
 	move.w	d0,(a0)+
 	move.w	d1,(a0)+
 	move.w	d2,(a0)
 	rts
+
+	if	SHIP
+.course	andi.l	#FLIGHT_TICKS-1,d0		; 200 Hz, six words per tick
+	mulu.w	#12,d0
+	lea	data+TD_FLIGHT,a0
+	adda.l	d0,a0
+	move.l	(a0)+,angles
+	move.w	(a0)+,angles+4
+	move.w	(a0)+,flight_scale
+	move.l	(a0)+,flight_x
+	rts
+	endc
 
 ; d0 = angle -> d0 = sine, d1 = cosine, 1 = 16384
 sine
@@ -1368,6 +1423,11 @@ spare_record	ds.l	1
 flip_blank	ds.l	1
 zoom		ds.w	1
 angles		ds.w	3
+	if	SHIP
+flight_scale	ds.w	1
+flight_x	ds.w	1
+flight_y	ds.w	1
+	endc
 phase		ds.w	1
 step		ds.l	1
 moved		ds.l	1

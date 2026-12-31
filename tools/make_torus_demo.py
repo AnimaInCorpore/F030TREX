@@ -387,7 +387,9 @@ class Tables:
         if self.ship:
             if not self.pairs or (nu, nt) != (NU, NT):
                 raise SystemExit("use make spaceship for the fixed pair mesh")
-            self.textures, self.phases, self.palette_of = spaceship.textures(), 8, [0] * TEXTURES
+            vertices, panels = spaceship.mesh()
+            self.textures, panels = spaceship.pack(panels, TEX, TEXTURES)
+            self.phases, self.palette_of = 8, [0] * TEXTURES
         elif name == "lava":                      # one palette for all four
             self.textures, self.phases, self.palette_of = lava(), PHASES, [0] * TEXTURES
         else:
@@ -405,12 +407,21 @@ class Tables:
         self.inv = [min(M24 >> 1, int((1 << 23) / max(1, (i + 1) / 16))) for i in range(2048)]
         side, start = TEX * 65536 // UV - 2 * INSET, UV0 * 65536 // UV + 1 + INSET
         if self.ship:
-            vertices, panels = spaceship.mesh()
             self.nv, self.nf = len(vertices), len(panels)
             assert XSV + 3*self.nv + 6*H <= 0x3EA9 and YBASE + 3*self.nv + RECORD*self.nf <= 0x4000
-            self.du, self.dv = side // 14, side // 16
+            # Inset each tile separately. The next tile may be unrelated.
+            self.du = self.dv = spaceship.TILE * 65536 // UV - 2 * INSET
+
+            def origin(tile):
+                first = start + tile * spaceship.TILE * 65536 // UV
+                # Check both extremes of the same error range as picture().
+                lo = ((first - INSET + 1) * UV >> 16) - UV0
+                hi = ((first + self.du + INSET - 1) * UV >> 16) - UV0
+                assert (lo, hi) == (tile * spaceship.TILE, (tile + 1) * spaceship.TILE - 1)
+                return first
+
             self.base = [[frac(c / 1000) for c in v] for v in vertices]
-            self.faces = [(v, [frac(c) for c in n], t, start + i*self.du, start + (15-j)*self.dv)
+            self.faces = [(v, [frac(c) for c in n], t, origin(i), origin(j))
                           for v, n, t, i, j in panels]
             return
         self.base = []
@@ -515,7 +526,9 @@ class Tables:
             add("TD_PAL", "L", self.pals)
         add("TD_BACK", "H", self.back)
         add("TD_SIN", "h", self.sin)
-        if not self.ship:
+        if self.ship:
+            add("TD_FLIGHT", "h", [v for i in range(spaceship.TICKS) for v in spaceship.flight(i)])
+        else:
             add("TD_BALL", "H", [v for pair in self.ball_tables[0] for v in pair])
             add("TD_WIDTH_AT", "H", self.ball_tables[1])
             add("TD_WIDTH", "H", self.ball_tables[2])
@@ -536,7 +549,8 @@ class Tables:
             + "".join(q(n, v & M24) for n, v in (("K_X", frac(KX / 8)), ("K_Y", frac(KY))))
             + "".join(q("LIGHT_" + a, round(v * 16384)) for a, v in zip("XYZ", self.light()))
             + "".join(q("STEP_%d" % i, v) for i, v in enumerate(STEP_ANGLES))
-            + ("" if self.ship else q("BALLS", BALLS) + "".join(map(q, ("SHRINK", "GROW"), self.margins())))
+            + (q("FLIGHT_TICKS", spaceship.TICKS) + q("CHECK_TICKS", spaceship.CHECK_TICKS)
+               if self.ship else q("BALLS", BALLS) + "".join(map(q, ("SHRINK", "GROW"), self.margins())))
             + q("PHASES", self.phases) + q("PHASE_BYTES", (max(self.palette_of) + 1) * LEVELS * (1024 if self.pairs else 64)))
         print("%d faces, %d bytes of tables; a texture is %d words" % (self.nf, len(blob), TEX * TEX // 6))
 
@@ -623,8 +637,15 @@ class Tables:
             out += [(y, p, q) for p, q in here if p < q]
         return out
 
-    def picture(self, step, zoom=256, cover=False):
-        m = self.matrix([step * a for a in STEP_ANGLES])
+    def picture(self, step, zoom=256, cover=False, flight=False):
+        if flight:
+            a, b, c, scale, cx, cy = spaceship.flight(step)
+            zoom = max(64, zoom * scale >> 8)
+            m = self.matrix([a, b, c])
+            step >>= 3
+        else:
+            cx, cy = W // 2, H // 2
+            m = self.matrix([step * a for a in STEP_ANGLES])
         q23 = lambda v: min(v << 9, M24 >> 1)
         light = [q23(sum(m[i][j] * round(l * 16384) for i, l in enumerate(self.light())) >> 14) for j in range(3)]
         m = [[q23(v) for v in r] for r in m]
@@ -635,7 +656,7 @@ class Tables:
             z = dot(m[2], frac(ZOFF))
             inv = div(frac(NEAR), z)
             at = lambda r, k, middle: middle * (1 << 24) + 2 * (2 * dot(r, 0) * inv >> 24) * k >> 24
-            sv.append((at(m[0], kx, W // 2 * 512), at(m[1], ky, H // 2 * 4096), z))
+            sv.append((at(m[0], kx, cx * 512), at(m[1], ky, cy * 4096), z))
         heads = {}
         for n, (v, *_rest) in enumerate(self.faces):
             p = [sv[i] for i in v]
@@ -656,7 +677,7 @@ class Tables:
             for n in reversed(heads[key]):
                 st["faces"] += 1
                 v, normal, t, u0, v0 = self.faces[n]
-                lit = max(0, sum(2 * a * b for a, b in zip(light, normal)) >> 24)
+                lit = min(M24 >> 1, max(0, sum(2 * a * b for a, b in zip(light, normal)) >> 24))
                 level = (2 * lit * LEVEL_SPAN >> 24) + LEVEL_MIN
                 px, t = self.textures[t], self.palette_of[t]
                 u1, v1 = u0 + self.du, v0 + self.dv
@@ -866,7 +887,8 @@ def test(t, where, step, hatari):
     total = {}
     for i, f in enumerate(shots):
         shot = struct.unpack(">%dH" % (W * H), open(where + "/check/" + f, "rb").read())
-        page, st = t.picture(i * step)
+        tick = i * step * (spaceship.CHECK_TICKS if t.ship else 1)
+        page, st = t.picture(tick, flight=t.ship)
         wrong = sum(1 for a, b in zip(page, shot) if a != b)
         bad += wrong
         for k, v in st.items():
@@ -875,7 +897,7 @@ def test(t, where, step, hatari):
         if t.ship:
             # Compare the exact SSI bounds even where the following picture
             # would hide a missed restore. Empty rows carry (512, 0).
-            covered = t.picture(i * step, cover=True)[0]
+            covered = t.picture(tick, cover=True, flight=True)[0]
             filename = os.path.join(where, "check", f.replace("SHOT", "ROWS"))
             with open(filename, "rb") as rows:
                 bounds = list(struct.iter_unpack(">HH", rows.read()))

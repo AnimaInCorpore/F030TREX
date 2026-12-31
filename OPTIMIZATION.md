@@ -8958,8 +8958,8 @@ the addresses and timings.
 
 **Protocol and ownership.** After the padding word, each command has two 16-bit words. The first is a byte offset
 from `draw_pairs.even`. The host reads the second as an unsigned word. The 68030 saves the ordered palette base
-alongside the page, then copies both to the drawing state before ordering the next frame. The DSP still receives
-both addresses in the 16-word picture request but the pair stream is independent of them.
+alongside the page, then copies both to the drawing state before ordering the next frame. The torus still sends
+both addresses in the 16-word picture request. The ship reuses these slots for the screen centre (§3.23b).
 
 - A span of n pixels sends `6 * (39 - floor(n/2)) + 384 * (n mod 2)` and the page pixel index `256*y + x`.
   Each full pair sends one word `left + 16*right`. An odd last pixel sends its index alone. The 68030 uses
@@ -8984,7 +8984,7 @@ the model, since every span length determines its word count regardless of colou
 #### 3.23b Projection on chip and a 768-face interceptor (2026-12-31)
 
 `make spaceship` builds `TREX/torus/build/SHIP.TOS` in a separate build from the torus.
-`make spaceship_run` starts it and `make spaceship_test` checks it. R and F zoom, Space pauses the rotation
+`make spaceship_run` starts it and `make spaceship_test` checks it. R and F zoom, Space pauses the flight
 while the engines pulse, Esc leaves. The regular `make torus` still generates native code. Both pair builds
 use the DSP for all projection, culling, ordering, lighting, edge walks and per-pixel sampling.
 
@@ -8996,18 +8996,18 @@ Use `make torus_test` with `TORUS_STREAM=pairs` for the torus pair rows.
 | Scene | Units/stream | Pictures/s | Frame | Background | Draw | Host wait |
 |---|---:|---:|---:|---:|---:|---:|
 | Torus 720, native, RGB | 25,870 | 15.5 | 64.4 | 19.8 | 23.3 | 20.7 |
-| Torus 720, pairs, RGB | 20,987 | 18.1 | 55.2 | 18.1 | 33.3 | 3.3 |
+| Torus 720, pairs, RGB | 20,987 | 18.1 | 55.2 | 18.1 | 33.2 | 3.3 |
 | Torus 720, pairs, VGA | 20,987 | 15.6 | 64.2 | 21.5 | 41.4 | 0.5 |
 | Torus 24 × 12, pairs, RGB | 17,344 | 20.3 | 49.3 | 19.7 | 28.4 | 0.4 |
 | Torus 12 × 8, blocks, pairs, RGB | 14,422 | 19.7 | 50.7 | 25.9 | 23.7 | 0.3 |
-| Ship 768, pairs, RGB | 14,936 | 21.3 | 47.0 | 8.4 | 20.5 | 17.4 |
-| Ship 768, pairs, VGA | 14,936 | 21.2 | 47.1 | 10.8 | 26.1 | 9.6 |
+| Ship 768, pairs, RGB | 13,895 | 22.5 | 44.5 | 6.8 | 19.3 | 17.9 |
+| Ship 768, pairs, VGA | 13,895 | 22.4 | 44.6 | 9.0 | 23.7 | 11.2 |
 
-The same 720-face torus pair stream went from 57.9 to 55.2 ms on RGB. It still costs the host 51.4 ms
+The same 720-face torus pair stream went from 57.9 to 55.2 ms on RGB. It still costs the host 51.3 ms
 to restore and draw. **The ship reaches 20 FPS with more faces because it covers fewer pixels.**
-Over the eight sampled steps the model averages 363 front faces, 3,292 nonempty spans and 13,146 pixels
-including overdraw, against about 320, 3,849 and 23,500 for the torus. An earlier 720-face ship without the
-two jets measured 21.9 pictures/s on RGB. Face count alone is a poor predictor of frame time.
+At full size on steps 0, 17, …, 119 the ship model averages 363 front faces, 2,915 spans and 12,150 pixels
+including overdraw, against about 320, 3,849 and 23,500 for the torus. The earlier 768-face ship used
+14,936 units per stream and measured 21.3 pictures/s on RGB. Face count alone is a poor predictor of frame time.
 
 **DSP changes.** The generator finds the largest distance between any two corners of a single face.
 For these meshes inside radius 0.25, the maximum horizontal projection scale is at the nearest point,
@@ -9021,20 +9021,38 @@ multiply. The 2,048-word ring, interrupt and 288-word margin are unchanged. The 
 P:$1F3 and P:$2C2, the torus pair image at P:$1ED and P:$294, the ship at P:$1FF and P:$2A6.
 The boot image must still contain the loader for the external P words.
 
-**Geometry and memory.** `tools/spaceship.py` joins successive cross sections, sharing vertices and
-repeating a pole in a quad record for triangular caps. There are 694 vertices and 768 records, including
-48 for the two exhaust jets. Projected vertices start at X:$3000, edge scratch at X:$3822 and the last
-reserved word is X:$3DC1. The source vertices start at Y:$C00 and face records span Y:$1422–$3821.
-The four 96 × 96 textures share a 16-colour palette with 32 light levels and eight phases, 256 KiB of
-pair colours on the host. The 14 × 16 grid of tiles in each texture uses the same fixed UV steps for
-every face. Depth buckets and back-to-front drawing still allow overdraw and approximate ordering at
-intersections.
+**Lighting.** A rounded dot product of two unit vectors can reach or exceed +1. After `tmi b,a`
+clips negative light to zero, `move a,x0` saturates at $7FFFFF before multiplication by LEVEL_SPAN.
+Reading A1 directly let a negative value reach the palette calculation. At spin step 754 and zoom 183
+the ship selected palette 497 and drew 14 incorrect pixels despite the right stream length. The
+replacement costs no extra program words and applies to both formats. The model clips at the same point.
 
-**Ship textures.** The ship rows above include the revised panel seams, service doors, radiators,
-engine chevrons and wing insignia. The paint functions in `tools/spaceship.py` work in integer texels
-with six rows per facet around a cross section. The 68030 table image is still 466,840 bytes.
-A binary comparison against the first 768-face ship found changes only in the four packed textures.
-Both 128-frame rates and SSI totals were unchanged at the precision shown.
+**Geometry and memory.** `tools/spaceship.py` joins successive cross sections, sharing vertices and
+repeating a pole in a quad record for triangular caps. The wedge hull, canards, swept wings, dorsal fin,
+shoulder rails, engine housings and ducts use 696 vertices and 768 face records. Projected vertices
+start at X:$3000, edge scratch at X:$3828 and the last reserved word is X:$3DC7. Source vertices
+start at Y:$C00 and face records span Y:$1428–$3827. Depth buckets still allow overdraw and approximate
+ordering at intersections.
+
+**Ship textures.** The four 96 × 96 sheets share a 16-colour palette with 32 light levels and eight
+phases, 256 KiB of pair colours on the host. Mirrored panels share the same source tile. Packing 516
+unique tiles into 576 slots gives each face 8 × 8 texels, about 56% more area than the previous 14 × 16
+grid per sheet. Each tile has its own UV inset of 102 units on both ends and U and V steps of 3,072.
+The generator verifies the extreme texel indices even with rounding. The paint wraps the canopy frames,
+access ports, louvres, chevrons, hazard tape and running lights around the mesh.
+
+**Flight.** The generator interpolates 16 keys with a periodic Catmull–Rom spline. It converts heading,
+pitch and bank to the existing Z-X-Z angles and limits scale to keep the projected sphere inside the
+page and below the counter. TD_FLIGHT holds 4,096 records of six words (three angles, scale, x, y).
+That adds 49,152 bytes to the host table image, now 516,016 bytes in total. The 68030 indexes it by the
+low 12 bits of elapsed unpaused 200 Hz ticks, giving a 20.48-second loop. R and F multiply the flight
+scale by the manual zoom divided by 256, with a final minimum of 64. Engine phases follow the clock
+even while paused.
+
+Only the ship changes the last two words of the PICTURE request. The host sends `x * 512 + 255`
+at X:$1E and `y * 4096` at X:$1F. PROJECT_VERTICES reads these instead of the two constant centres.
+The ship's resident pair loops already keep both page and palette addresses on the host. Request
+length, SSI commands, ring capacity and page ownership are unchanged.
 
 **Restoring the ship's background.** The DSP keeps the minimum first and maximum past x of nonempty
 spans at X:$600–$7DF, in 1/512 pixels. R1 walks the bounds of the current face's rows, saved in N2
@@ -9046,15 +9064,28 @@ marker. Each page owns a 960-byte copy because its DMA buffer is reused first. W
 restore each old interval rounded out to whole longwords and replace it with the incoming interval.
 A rejected picture erases the previous view and leaves empty records. This also handles abrupt zoom changes.
 
-**Validation.** Every table row passed the 120-step picture check and the 128-step timing run with
-zero lost units. All eight sampled pages per run matched the model. The torus checks also passed 80
-outline pairs each. Ship tests compare the 240 intervals in each `ROWSnn.BIN` against independently
-marked pixels and check all 1,926,792 units across 129 streams. A separate RGB capture matched all
-96 successive pages at steps 0–95 with the revised paint. With the original paint, a temporary build of
-the 72 zoom views from 3.23 matched all pages,
-stream lengths, return offsets and 17,280 intervals. Extending that original timing build to `BENCH=1024`
-and Hatari to 6,500 VBLs gave 9,066 ticks on RGB for a full rotation, 44.27 ms per frame or 22.6 pictures/s,
-zero losses and 14,249,633 units over 1,025 streams. All rates are averages over the specified motion.
+**Validation.** `make spaceship_test` drives 120 views at 35 ticks per frame (`FLY_STEP=CHECK_TICKS`).
+On RGB and VGA, the eight pages sampled every 17 frames and all 240 row bounds per page matched
+the model. The 128-frame timed run keeps the same full-size spin as the torus. All 1,792,427 units over
+129 receipts matched the model on both displays. The native and pair 720-face torus checks also passed
+on RGB, including the 80 outline pairs each. All runs had zero lost units.
+
+Three additional RGB sequences passed in the same Hatari build.
+
+- A temporary zoom trace matched the model on all 72 pages from §3.23, all stream lengths, return
+  offsets and 17,280 row intervals. The formerly failing view now matches.
+- Extending the full-size spin to `BENCH=1024` and 6,500 VBLs gave 9,108 ticks, 44.47 ms per frame
+  or 22.5 pictures/s, with 14,302,212 units over 1,025 streams.
+- `BENCH=512` with `FLY_STEP=8` samples the whole flight at equal time intervals. The timed build
+  took 3,104 ticks (30.31 ms per frame, 33.0 pictures/s). With separate capture enabled and three
+  filename digits, all 512 pages matched pixel for pixel. Playback at 25 FPS preserves the 200 Hz clock.
+
+**Live flight in cycle-exact Hatari.** For a separate measurement, keep the release clock, zoom
+and rate display active. Stop after `take` when `moved >= FLIGHT_TICKS` and write the usual result
+file on exit. This temporary build delivered 711 frames in 4,104 ticks on RGB (34.6 FPS) and 709 in
+4,108 ticks on VGA (34.5 FPS), with zero lost units. These are averages for a moving ship. Distant
+passes cover fewer pixels and allow more frames per second, so the live loop samples them more often
+than the fixed-step test. These results do not establish a minimum frame rate or hardware timing.
 
 ## 4. Work already assigned to the DSP
 

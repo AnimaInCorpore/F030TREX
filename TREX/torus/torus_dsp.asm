@@ -32,6 +32,7 @@
 ;   1 LOADX addr,count,words    2 LOADY addr,count,words
 ;   3 PICTURE  9 matrix words (rows z, x, y), 3 of the light in the model's
 ;              space, 2 scales, address of the page, address of the palettes;
+;              SHIP uses the two address slots for biased screen x and screen y.
 ;              the code over the SSI, then -> its units, FLUSH not counted
 ;
 ; X:0      colour -> move.l (a unit)                Y:0    -> move.w
@@ -118,7 +119,11 @@ PROJECT_VERTICES macro
 	move	a0,y1			; near / z
 	move	b1,x0
 	mpy	x0,y1,a	x:<kx,y0
+	IF	SHIP
+	move	x:<page,b		; host supplied centre, including x rounding
+	ELSE
 	move	y:<kcx,b
+	ENDIF
 	move	a1,x0
 	mac	x0,y0,b
 	move	b1,x:(r0)+
@@ -127,7 +132,11 @@ PROJECT_VERTICES macro
 	mac	x0,y0,b	x:(r1)+,x0	y:(r4)+,y0
 	mac	x0,y0,b	x:<ky,y0
 	move	b1,x0
+	IF	SHIP
+	mpy	x0,y1,a	x:<palette,b
+	ELSE
 	mpy	x0,y1,a	y:<kcy,b
+	ENDIF
 	move	a1,x0
 	mac	x0,y0,b
 	move	b1,x:(r2)+
@@ -333,7 +342,7 @@ corner_end
 	mac	x0,y0,a	x:(r2)+,x0	y:(r6)+,y0
 	mac	x0,y0,a	x:<kspan,y0
 	tmi	b,a
-	move	a1,x0
+	move	a,x0			; saturate a rounded cosine >= 1 before scaling
 	move	x:<klevel,b
 	mac	x0,y0,b	x:<k32,y0
 	move	b1,x0

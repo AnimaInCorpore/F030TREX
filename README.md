@@ -83,9 +83,11 @@ Hatari's real-time tour. V switches between rows and columns, rows only and the 
 Not tried on a Falcon yet ([section 1.7](OPTIMIZATION.md#17-which-processor-sets-the-pace-and-what-an-optimization-can-bring-2026-12-29)).
 
 **A 768-face spaceship.** `make spaceship` builds `TREX/torus/build/SHIP.TOS` for a 4 MB Falcon.
-`make spaceship_run` starts it and `make spaceship_test` checks it. The DSP draws a textured interceptor with swept
-wings and pulsing exhaust using the pair stream below. R and F zoom, Space pauses rotation, Esc leaves.
-The 128-frame benchmark averages 21.3 pictures/s on RGB and 21.2 on VGA in cycle-exact Hatari `6754f703`.
+`make spaceship_run` starts it and `make spaceship_test` checks it. The copper interceptor banks, rolls and
+makes two close passes in a 20.48-second loop. Look for the wing chevrons, hazard markings and pulsing
+shoulder lights. R and F zoom, Space pauses the flight and Esc exits.
+In cycle-exact Hatari `6754f703`, the flight averaged 34.6 pictures/s on RGB and 34.5 on VGA.
+The full-size 128-frame spin averaged 22.5 and 22.4 respectively.
 No physical Falcon measurements yet ([section 3.23b](OPTIMIZATION.md#323b-projection-on-chip-and-a-768-face-interceptor-2026-12-31)).
 
 **A torus drawn by code the DSP writes.** `make torus` builds `TREX/torus/build/TORUS.TOS` (any Falcon with 4 MB, RGB or VGA): 720 faces of
