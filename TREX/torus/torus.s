@@ -9,6 +9,7 @@
 ;
 ; With TORUS_STREAM=pairs the DSP sends offsets into draw_pairs and two
 ; palette indices per word. Only resident instructions run in this mode.
+; make spaceship also sends the interval to restore per row after the return.
 ;
 ; The DSP works one picture ahead: its code goes to one buffer while the 68030
 ; runs the code in the other.  Code only runs when it is complete, when no unit
@@ -22,7 +23,7 @@
 ; Keys: R and F zoom in and out, Space stops and starts the torus, Esc leaves.
 ;
 ; BENCH=n   n steps of a fixed motion, then TORUS.RES (see results)
-; CHECK=k   with BENCH: every k-th picture goes to SHOTS.BIN
+; CHECK=k   save every k-th picture to SHOTnn.BIN and ship bounds to ROWSnn.BIN
 ; -----------------------------------------------------------------------------
 	include	"src/xbios.s"
 	include	"torus_data.i"
@@ -321,7 +322,7 @@ run
 
 	if	PAIR_STREAM
 ; Each command starts with a byte offset from .even, then an unsigned
-; page pixel index, palette offset in units of 8 bytes, or $4e75.
+; page pixel index, palette offset in units of 8 bytes, or trailer.
 ; D1 and D3 stay zero-extended. A2, A4 refer to this completed picture.
 NEXT_PAIR macro
 	move.w	(a0)+,d0
@@ -389,10 +390,12 @@ order
 	dbra	d2,.word
 	moveq	#0,d1
 	move.w	zoom,d1
+	ifeq	SHIP
 	move.w	d1,order_zoom
 	move.l	matrix,order_ring		; two of a row's three
 	move.l	matrix+6,order_ring+4
 	move.l	matrix+12,order_ring+8
+	endc
 	move.l	#K_X,d0
 	mulu.l	d1,d0
 	lsr.l	#8,d0
@@ -406,7 +409,7 @@ order
 	ifeq	PHASES-1		; blocks has a single 128 KiB pair palette
 	move.l	#data+TD_PAL,d0
 	else
-	move.w	phase,d0			; the lava flows by changing palettes
+	move.w	phase,d0			; lava or engine lights
 	mulu.w	#PHASE_BYTES,d0
 	add.l	#data+TD_PAL,d0
 	endc
@@ -428,10 +431,12 @@ take
 	move.l	order_palette,draw_palette
 	endc
 	move.w	order_page,draw_index
+	ifeq	SHIP
 	move.w	order_zoom,draw_zoom
 	move.l	order_ring,draw_ring
 	move.l	order_ring+4,draw_ring+4
 	move.l	order_ring+8,draw_ring+8
+	endc
 	moveq	#0,d1
 	move.b	$ffff8909.w,d1
 	swap	d1
@@ -449,6 +454,10 @@ take
 	bne.s	.bad
 	cmpi.l	#$4e714e71,(a0,d0.l*2)
 	bne.s	.bad
+	if	SHIP
+	lea	-2-HEIGHT*4(a0,d0.l*2),a1
+	move.l	a1,draw_bounds
+	endc
 	sf	draw_bad
 	rts
 .bad	addq.l	#1,errors
@@ -661,6 +670,53 @@ record_stop				; keeps d0
 ; -----------------------------------------------------------------------------
 ; Pages
 ; -----------------------------------------------------------------------------
+	if	SHIP
+; Each page owns a copy of the previous picture's byte interval per row.
+; Replace it while erasing. A rejected picture leaves all intervals empty.
+empty_records
+	lea	records,a0
+	move.w	#HEIGHT*PAGES-1,d0
+.clear	clr.l	(a0)+
+	dbra	d0,.clear
+	rts
+
+restore_page
+	move.l	draw_page,a0
+	lea	data+TD_BACK,a1
+	move.w	draw_index,d0
+	mulu.w	#HEIGHT*4,d0
+	lea	records,a2
+	adda.l	d0,a2
+	move.l	draw_bounds,a3
+	tst.b	draw_bad
+	beq.s	.good
+	lea	empty_bounds,a3
+.good	move.w	#HEIGHT-1,d6
+.row	move.w	(a2),d0
+	move.w	2(a2),d1
+	move.l	(a3)+,(a2)+
+	andi.w	#$fffc,d0
+	sub.w	d0,d1
+	ble.s	.next
+	lea	(a0,d0.w),a4
+	lea	(a1,d0.w),a6
+	addq.w	#3,d1
+	lsr.w	#2,d1
+	move.w	d1,d2
+	neg.w	d2
+	andi.w	#7,d2
+	subq.w	#1,d1
+	lsr.w	#3,d1
+	jmp	.copy(pc,d2.w*2)
+.copy	rept	8
+	move.l	(a6)+,(a4)+
+	endr
+	dbra	d1,.copy
+.next	lea	LINE_BYTES(a0),a0
+	lea	LINE_BYTES(a1),a1
+	dbra	d6,.row
+	rts
+	else
 ; The background again where the page's last torus was and the next one will not be;
 ; what the next one covers it draws over anyway.
 ;
@@ -971,6 +1027,7 @@ empty_records				; the pages have no torus yet
 	dbra	d0,.row
 	dbra	d1,.record
 	rts
+	endc
 
 fill_pages				; the background on all of them
 	move.l	page_base,a1
@@ -1206,6 +1263,16 @@ keep_page				; write it into a file of its own
 	move.l	draw_page,a1
 	move.l	#PAGE_BYTES,d1
 	bsr	write_file
+	if	SHIP
+	lea	text_rows,a0
+	move.w	text_shot+4,4(a0)
+	move.w	draw_index,d0			; what this page actually retained
+	mulu.w	#HEIGHT*4,d0
+	lea	records,a1
+	adda.l	d0,a1
+	move.l	#HEIGHT*4,d1
+	bsr	write_file
+	endc
 	lea	HOST.w,a5
 .no	rts
 	endc
@@ -1244,6 +1311,9 @@ text_stopped	dc.b	"The DSP has stopped sending.",13,10,0
 text_results	dc.b	"TORUS.RES",0
 	ifd	CHECK
 text_shot	dc.b	"SHOT00.BIN",0
+	if	SHIP
+text_rows	dc.b	"ROWS00.BIN",0
+	endc
 	endc
 	endc
 	even
@@ -1283,6 +1353,7 @@ draw_index	ds.w	1
 order_palette	ds.l	1
 draw_palette	ds.l	1
 	endc
+	ifeq	SHIP
 order_zoom	ds.w	1
 order_ring	ds.w	6			; the ring's plane in x, y, z of the camera
 draw_zoom	ds.w	1
@@ -1293,6 +1364,7 @@ bottom_y	ds.w	1
 to_back		ds.l	1			; from a page to the background
 page_record	ds.l	PAGES			; what is on them
 spare_record	ds.l	1
+	endc
 flip_blank	ds.l	1
 zoom		ds.w	1
 angles		ds.w	3
@@ -1322,8 +1394,14 @@ bad_units	ds.l	1			; what the DSP says it has sent, and
 bad_flush	ds.l	1			; what the DMA has got beyond it
 results_end
 	cnop	0,4
+	if	SHIP
+draw_bounds	ds.l	1
+empty_bounds	ds.l	HEIGHT			; zeroed BSS for a rejected frame
+records		ds.l	HEIGHT*PAGES
+	else
 balls		ds.w	4*BALLS
 bands		ds.w	4*HEIGHT
 records		ds.w	4*RECORD_ROWS*(PAGES+1)
+	endc
 code_memory	ds.b	2*CODE_BYTES
 page_memory	ds.b	PAGES*PAGE_BYTES+256

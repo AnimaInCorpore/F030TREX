@@ -1047,6 +1047,12 @@ trex_ps1_hires_bench: create_dirs $(VASM) $(VLINK) $(PS1_HI_DEPS) ./TREX/m68030/
 #   make TORUS_TEXTURE=blocks torus    bricks, planks, steel and tiles instead of lava
 #   make HATARI=... torus_run          TORUS.TOS on an emulated Falcon with 4 MB
 #   make HATARI=... torus_test         its pictures against the model, and its speed
+# The interceptor uses the same DSP renderer with its own mesh and row bounds.
+.PHONY: spaceship spaceship_run spaceship_test
+spaceship spaceship_run spaceship_test:
+	$(MAKE) TORUS_DIR=./TREX/torus/build/ship TORUS_FACES="36 20" TORUS_STREAM=pairs TORUS_TEXTURE=ship $(subst spaceship,torus,$@)
+	@cp ./TREX/torus/build/ship/TORUS.TOS ./TREX/torus/build/SHIP.TOS
+
 TORUS_FACES=36 20
 TORUS_TEXTURE=lava
 TORUS_STREAM=native
@@ -1059,7 +1065,7 @@ torus: create_dirs $(VASM) $(VLINK) $(TORUS_DIR)/TORUS.TOS
 torus_faces:
 	@mkdir -p $(TORUS_DIR); echo "$(TORUS_FACES) $(TORUS_TEXTURE) $(TORUS_STREAM)" | cmp -s - $(TORUS_DIR)/faces.stamp || echo "$(TORUS_FACES) $(TORUS_TEXTURE) $(TORUS_STREAM)" > $(TORUS_DIR)/faces.stamp
 $(TORUS_DIR)/faces.stamp: torus_faces ;
-$(TORUS_DIR)/torus_data.i: ./tools/make_torus_demo.py $(TORUS_DIR)/faces.stamp
+$(TORUS_DIR)/torus_data.i: ./tools/make_torus_demo.py ./tools/spaceship.py $(TORUS_DIR)/faces.stamp
 	python3 ./tools/make_torus_demo.py data $(TORUS_DIR) $(TORUS_FACES) $(TORUS_TEXTURE) $(TORUS_STREAM)
 $(TORUS_DIR)/torus_dsp.bin: ./TREX/torus/torus_dsp.asm ./src/ioequ.inc $(TORUS_DIR)/torus_data.i
 	mkdir -p $(TORUS_DIR)/dsp

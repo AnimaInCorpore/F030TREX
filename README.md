@@ -82,10 +82,16 @@ display shows only what the model reaches, which gives 5.63 instead of 4.92 pict
 Hatari's real-time tour. V switches between rows and columns, rows only and the whole page.
 Not tried on a Falcon yet ([section 1.7](OPTIMIZATION.md#17-which-processor-sets-the-pace-and-what-an-optimization-can-bring-2026-12-29)).
 
+**A 768-face spaceship.** `make spaceship` builds `TREX/torus/build/SHIP.TOS` for a 4 MB Falcon.
+`make spaceship_run` starts it and `make spaceship_test` checks it. The DSP draws a textured interceptor with swept
+wings and pulsing exhaust using the pair stream below. R and F zoom, Space pauses rotation, Esc leaves.
+The 128-frame benchmark averages 21.3 pictures/s on RGB and 21.2 on VGA in cycle-exact Hatari `6754f703`.
+No physical Falcon measurements yet ([section 3.23b](OPTIMIZATION.md#323b-projection-on-chip-and-a-768-face-interceptor-2026-12-31)).
+
 **A torus drawn by code the DSP writes.** `make torus` builds `TREX/torus/build/TORUS.TOS` (any Falcon with 4 MB, RGB or VGA): 720 faces of
 rock and flowing lava before stars and a nebula. The 16-colour textures lie in the DSP, which sends the 68030 the instructions that draw each picture, about 15.5 a second on RGB and 14.0 on VGA in cycle-exact Hatari `6754f703`.
 `make TORUS_STREAM=pairs torus` sends shorter commands and pairs of colour indices to drawing loops on the 68030.
-The same 720 faces reach 17.3 pictures/s on RGB and 15.5 on VGA in that emulator.
+The same 720 faces reach 18.1 pictures/s on RGB and 15.6 on VGA in that emulator.
 `make TORUS_STREAM=pairs TORUS_FACES="24 12" torus` reaches 20.3 on RGB with a coarser mesh.
 `make torus_run` starts it there, `TORUS_FACES="24 12"` sets another number of faces along the ring and around the tube,
 `TORUS_TEXTURE=blocks` the first textures. R and F zoom, Space stops the torus, Esc leaves. Not tried on a Falcon yet

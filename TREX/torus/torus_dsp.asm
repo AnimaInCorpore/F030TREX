@@ -21,6 +21,8 @@
 ; A span carries a byte offset into draw_pairs and an absolute pixel index,
 ; then colour pairs (left + 16 * right) and a single if the count is odd.
 ; PAIR_PAL changes palettes. PAIR_PAL+2 ends with the same $4e75 marker.
+; SHIP inserts first and past byte offsets for all 240 rows between
+; PAIR_PAL+2 and $4e75. X:$600..$7df holds them in subpixels.
 ; X:0 and Y:0 hold shifted nibbles, Y:$a0..$ee holds span entry offsets.
 ;
 ; Faces come from back to front: buckets of equal depth, no hidden surfaces.
@@ -60,6 +62,7 @@ FAR	equ	61			; rows that lea d16(a6),a6 reaches for sure
 XHEAD	equ	$0200
 HEAD0	equ	448			; first bucket and number of them
 HEADS	equ	544
+XDIRTY	equ	$0600			; SHIP: first and past x for each scanline
 XINV	equ	$0800
 XRING	equ	$1000
 XSV	equ	$3000
@@ -94,6 +97,41 @@ PAIR_TEXEL macro second
 	move	x:(r2),x1
 	mpy	x1,x0,a	n3,x1
 	and	x1,a	r4,x0
+	endm
+
+; Only the pair build has room for projection on chip.
+PROJECT_VERTICES macro
+	do	#NVERT,corners_end
+	move	x:(r1)+,x0	y:(r4)+,y0
+	move	y:<kzoff,a
+	mac	x0,y0,a	x:(r1)+,x0	y:(r4)+,y0
+	mac	x0,y0,a	x:(r1)+,x0	y:(r4)+n4,y0
+	mac	x0,y0,a	x:(r1)+,x0	y:(r4)+,y0
+	mpy	x0,y0,b	x:(r1)+,x0	y:(r4)+,y0
+	mac	x0,y0,b	x:(r1)+,x0	y:(r4)+n4,y0
+	mac	x0,y0,b	a1,x:(r5)+
+	move	a1,x1
+	move	y:<knear,a
+	andi	#$fe,ccr
+	rep	#24
+	div	x1,a
+	move	a0,y1			; near / z
+	move	b1,x0
+	mpy	x0,y1,a	x:<kx,y0
+	move	y:<kcx,b
+	move	a1,x0
+	mac	x0,y0,b
+	move	b1,x:(r0)+
+	move	x:(r1)+,x0	y:(r4)+,y0
+	mpy	x0,y0,b	x:(r1)+,x0	y:(r4)+,y0
+	mac	x0,y0,b	x:(r1)+,x0	y:(r4)+,y0
+	mac	x0,y0,b	x:<ky,y0
+	move	b1,x0
+	mpy	x0,y1,a	y:<kcy,b
+	move	a1,x0
+	mac	x0,y0,b
+	move	b1,x:(r2)+
+corners_end
 	endm
 
 	org	x:$10
@@ -364,6 +402,13 @@ same_palette
 	jeq	<face_next
 	move	b1,y:<rows
 
+	IF	PAIR_STREAM
+	; Two header words and at most ceil(SPAN_LIMIT/2) per row.
+	move	#>PIECE/(2+(SPAN_LIMIT+1)/2),x0
+	cmp	x0,b
+	tgt	x0,b
+	move	b1,y:<piece
+	ELSE
 	; How wide it is.  A face of more than PIECE units goes in pieces of three
 	; rows: at most MOST pixels, two units of lea and four to spare in each.
 	move	y:<corners+2,a
@@ -391,6 +436,7 @@ same_palette
 	cmp	x0,a	x:<k3,x0
 	tgt	x0,b
 	move	b1,y:<piece
+	ENDIF
 
 	; Edges.  Seen from the front the corners run clockwise: an edge that
 	; leads down is a right one.  Each row gets x, u, v left and right.
@@ -478,6 +524,12 @@ edge_end
 	move	#>$8000,y0		; row * 256 pixels, shifted for SSI
 	mpy	x0,y0,a
 	move	a0,x:<line
+	IF	SHIP
+	move	x0,a
+	asl	a	#>XDIRTY,x1
+	add	x1,a
+	move	a1,r1
+	ENDIF
 	ELSE
 	; ---- Spans.  Each begins with lea d16(a6),a6.  If some row of the face may
 	; be out of its reach, lea xxx.l,a6 to the face's first row goes before.
@@ -529,6 +581,17 @@ piece_next
 	sub	x1,b	b1,y:<ending	; last, * 512
 	jle	<row_none
 	move	b1,y:<count
+	IF	SHIP
+	move	x:(r1),b			; dirty interval of this row, in 1/512 pixels
+	cmp	x1,b	y:<ending,y0
+	tgt	x1,b
+	move	b1,x:(r1)+
+	move	x:(r1),b
+	cmp	y0,b
+	tlt	y0,b
+	move	b1,x:(r1)+
+	move	r1,n2			; R1 is scratch during texture lookup
+	ENDIF
 	tfr	y1,b	x:<kwidth,y1
 	sub	x0,b
 	sub	x0,a	b,x0
@@ -538,47 +601,46 @@ piece_next
 	IF	PAIR_STREAM
 	move	x1,b
 	lsr	b	x:<line,x0	; first x * 512 -> pixel index << 8
-	add	x0,b
-	move	b1,x:<disp
+	add	x0,b	a1,x0
+	move	x:<k8192,y1
+	mpy	x0,y1,a	l:<kcount,x
+	move	a0,y1
+	mpy	x0,x1,a	x:(r2),y0
+	move	a1,r6			; keep count while setting up both UV steps
+	move	(r0)+
+	move	y:(r6+n6),x1
+	move	x1,x:(r3)+
+	move	b1,x:(r3)+
 	ELSE
 	move	x:<pos,b
 	add	x1,b	x:<klea,x1
 	move	x1,x:(r3)+		; lea d16(a6),a6
 	move	b1,x:<disp		; displacement, emitted by the first pixel
-	ENDIF
 	move	x:(r2),y0		; Y0 = 1/width
 	move	a1,x0
 	move	x:<k8192,y1
 	mpy	x0,y1,a	(r0)+
 	move	a0,y1			; Y1 = from the edge to the first centre
-	IF	PAIR_STREAM==0
 	move	r0,x:<seen
 	ENDIF
 	move	x:(r0)+n0,x0
 	move	x:(r0)-,a
 	sub	x0,a	(r0)-
-	move	a,x1
-	mpy	x1,y0,a
-	tfr	x0,b	a1,x1
+	tfr	x0,b	a,x1
+	mpy	x1,y0,a	x:(r0)+n0,x0
+	move	a1,x1
 	mac	x1,y1,b	x1,n4
-	move	b1,r4			; u, and its step
-	move	x:(r0)+n0,x0
 	move	x:(r0)+,a
-	sub	x0,a
-	move	a,x1
+	sub	x0,a	b1,r4
+	tfr	x0,b	a,x1
 	mpy	x1,y0,a
-	tfr	x0,b	a1,x1
+	move	a1,x1
 	mac	x1,y1,b	x1,n5
-	move	b1,r5			; v
-	move	l:<kcount,x
-	mpy	x0,x1,a	l:<texture,y
 	IF	PAIR_STREAM
-	move	a1,r6
-	lsr	a	r4,x0		; full pairs. A span of one must skip DO
-	move	y:(r6+n6),x1
-	move	x1,x:(r3)+
-	move	x:<disp,x1
-	move	x1,x:(r3)+
+	move	r6,a
+	lsr	a	b1,r5
+	move	l:<texture,y
+	move	r4,x0			; a one-pixel span skips DO
 	jeq	<odd_tail
 	do	a1,pair_end
 	PAIR_TEXEL	0
@@ -598,11 +660,17 @@ odd_tail
 	move	y:(r1),x1
 	move	x1,x:(r3)+
 row_next
+	IF	SHIP
+	move	n2,r1
+	ENDIF
 	move	x:<line,a
 	move	#$01,x0
 	add	x0,a
 	move	a1,x:<line
 	ELSE
+	move	b1,r5
+	move	l:<kcount,x
+	mpy	x0,x1,a	l:<texture,y
 	move	l:<disp,b		; B0 = end x > 0, so even a displacement of
 					; $3cc0 cannot compare equal to a move.w
 	move	r4,x0
@@ -661,6 +729,11 @@ piece_more
 	move	b1,y:<piece
 	jmp	<piece_next
 row_none
+	IF	SHIP
+	move	(r1)+
+	move	(r1)+
+	move	r1,n2
+	ENDIF
 	IF	PAIR_STREAM
 	move	(r0)+n0
 	move	(r0)+n0
@@ -718,6 +791,11 @@ cull_next
 	move	(r3)+n3
 cull_end
 	rts
+	IF	PAIR_STREAM
+project
+	PROJECT_VERTICES
+	rts
+	ENDIF
 	IF	*-main>$1c0
 	FAIL	'on-chip program overflow'
 	ENDIF
@@ -771,37 +849,11 @@ konsty_copied
 	move	#>XSV,r0
 	move	#>XSV+NVERT,r2
 	move	#>XSV+2*NVERT,r5
-	do	#NVERT,corners_end
-	move	x:(r1)+,x0	y:(r4)+,y0
-	move	y:<kzoff,a
-	mac	x0,y0,a	x:(r1)+,x0	y:(r4)+,y0
-	mac	x0,y0,a	x:(r1)+,x0	y:(r4)+n4,y0
-	mac	x0,y0,a	x:(r1)+,x0	y:(r4)+,y0
-	mpy	x0,y0,b	x:(r1)+,x0	y:(r4)+,y0
-	mac	x0,y0,b	x:(r1)+,x0	y:(r4)+n4,y0
-	mac	x0,y0,b	a1,x:(r5)+
-	move	a1,x1
-	move	y:<knear,a
-	andi	#$fe,ccr
-	rep	#24
-	div	x1,a
-	move	a0,y1			; near / z
-	move	b1,x0
-	mpy	x0,y1,a	x:<kx,y0
-	move	y:<kcx,b
-	move	a1,x0
-	mac	x0,y0,b
-	move	b1,x:(r0)+
-	move	x:(r1)+,x0	y:(r4)+,y0
-	mpy	x0,y0,b	x:(r1)+,x0	y:(r4)+,y0
-	mac	x0,y0,b	x:(r1)+,x0	y:(r4)+,y0
-	mac	x0,y0,b	x:<ky,y0
-	move	b1,x0
-	mpy	x0,y1,a	y:<kcy,b
-	move	a1,x0
-	mac	x0,y0,b
-	move	b1,x:(r2)+
-corners_end
+	IF	PAIR_STREAM
+	jsr	<project
+	ELSE
+	PROJECT_VERTICES
+	ENDIF
 	move	#>-1,m1
 
 	; ---- Front faces, into buckets of equal depth
@@ -837,6 +889,15 @@ chain_walk
 chain_next
 	nop
 chain_end
+
+	IF	SHIP
+	move	#>XDIRTY,r1
+	clr	a	#>256*512,x0
+	do	#240,clear_bounds
+	move	x0,x:(r1)+
+	move	a,x:(r1)+
+clear_bounds
+	ENDIF
 
 	; ---- The code
 	move	#>XRING,r3
@@ -885,10 +946,22 @@ picture_end
 	IF	PAIR_STREAM
 	move	#>(PAIR_PAL+2)*256,x0
 	move	x0,x:(r3)+
+	IF	SHIP
+	; The host returns before the bounds. Split the 480 words at ROOM.
+	move	#>XDIRTY,r1
+	do	#2,bounds_sent
+	do	#240,half_sent
+	move	x:(r1)+,x0
+	move	x0,x:(r3)+		; SSI takes x * 2, a byte offset
+half_sent
+	jsr	<ring_wait
+	nop
+bounds_sent
+	ENDIF
 	ENDIF
 	move	#>$4e7500,x0		; rts
 	move	x0,x:(r3)+
-	move	#>1+PAIR_STREAM,x0
+	move	#>1+PAIR_STREAM-SHIP,x0	; SHIP counted the return at ring_wait
 	move	y:<total,a
 	add	x0,a	#>$4e7100,x0	; nop
 	move	a1,x1

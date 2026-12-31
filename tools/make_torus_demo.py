@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Tables of the torus demo (TREX/torus) and a model of its DSP program.
 
-  make_torus_demo.py data DIR [NU NT [lava|blocks [native|pairs]]]   DIR/torus_data.bin, torus_data.i, torus.inc
+  make_torus_demo.py data DIR [NU NT [lava|blocks|ship [native|pairs]]]   DIR/torus_data.bin, torus_data.i, torus.inc
   make_torus_demo.py dsp LOD DIR           DIR/torus_dsp.bin, torus_dsp.i
   make_torus_demo.py test DIR STEP HATARI [OPTION...]    run DIR/check and DIR/bench,
                                            compare every STEP-th picture with the model
@@ -22,13 +22,18 @@ import sys
 import time
 import zlib
 
+if __package__:
+    from . import spaceship
+else:
+    import spaceship
+
 NU, NT = 36, 20                 # faces along the ring and around the tube
 PATCH_U, PATCH_T = 4, 2         # textures along and around
 RING_R, TUBE_R = .162, .088     # their sum is .25, the reach of the DSP's numbers
 TEX, COLOURS, LEVELS = 96, 14, 32
 TEXTURES = 4
 PHASES = 32                     # palettes of the lava, one after the other
-SETS = ("lava", "blocks")
+SETS = ("lava", "blocks", "ship")
 STREAMS = ("native", "pairs")
 # Byte offsets in draw_pairs. The common ends of the loops are 128 bytes
 # apart modulo the 68030's 256-byte instruction cache.
@@ -378,20 +383,36 @@ class Tables:
         if nu < 12 or nt < 8 or self.nf > most:
             raise SystemExit("at least 12 x 8 faces (a span is %d pixels at most), %d at most (the DSP's memory)" % (MAX_COUNT, most))
         self.set = SETS.index(name)
-        if name == "lava":                      # one palette for all four
+        self.ship = name == "ship"
+        if self.ship:
+            if not self.pairs or (nu, nt) != (NU, NT):
+                raise SystemExit("use make spaceship for the fixed pair mesh")
+            self.textures, self.phases, self.palette_of = spaceship.textures(), 8, [0] * TEXTURES
+        elif name == "lava":                      # one palette for all four
             self.textures, self.phases, self.palette_of = lava(), PHASES, [0] * TEXTURES
         else:
             self.textures, self.block_colours = zip(*blocks())
             self.phases, self.palette_of = 1, range(TEXTURES)
         self.pals = self.palettes()
         self.back = space()
-        self.ball_tables = self.balls()
+        if not self.ship:
+            self.ball_tables = self.balls()
         self.sin = [round(math.sin(i * math.pi / 512) * 16384) for i in range(1024 + 256)]
         # texel column -> word of the row * 96 and the factor that brings the
         # texel down to bits 0..3; 2^23 is -1.0, so those texels lie negated
         self.colx = [c // 6 * TEX for c in range(TEX)]
         self.coly = [1 << 23 >> 4 * (c % 6) for c in range(TEX)]
         self.inv = [min(M24 >> 1, int((1 << 23) / max(1, (i + 1) / 16))) for i in range(2048)]
+        side, start = TEX * 65536 // UV - 2 * INSET, UV0 * 65536 // UV + 1 + INSET
+        if self.ship:
+            vertices, panels = spaceship.mesh()
+            self.nv, self.nf = len(vertices), len(panels)
+            assert XSV + 3*self.nv + 6*H <= 0x3EA9 and YBASE + 3*self.nv + RECORD*self.nf <= 0x4000
+            self.du, self.dv = side // 14, side // 16
+            self.base = [[frac(c / 1000) for c in v] for v in vertices]
+            self.faces = [(v, [frac(c) for c in n], t, start + i*self.du, start + (15-j)*self.dv)
+                          for v, n, t, i, j in panels]
+            return
         self.base = []
         for i in range(nu):
             for j in range(nt):
@@ -399,7 +420,6 @@ class Tables:
                 q = RING_R + TUBE_R * math.cos(b)
                 self.base.append((frac(q * math.cos(a)), frac(q * math.sin(a)), frac(TUBE_R * math.sin(b))))
         fu, ft = nu // PATCH_U, nt // PATCH_T
-        side, start = TEX * 65536 // UV - 2 * INSET, UV0 * 65536 // UV + 1 + INSET
         self.du, self.dv = side // fu, side // ft
         self.faces = []
         for i in range(nu):
@@ -412,6 +432,18 @@ class Tables:
                 self.faces.append(([v(i, j), v(i, j + 1), v(i + 1, j + 1), v(i + 1, j)],
                                    [frac(c) for c in n], t,
                                    start + i % fu * self.du, start + (ft - 1 - j % ft) * self.dv))
+
+    def span_limit(self):
+        """Conservative maximum projected width at full zoom, in whole pixels."""
+        # For a radius .25 mesh the largest horizontal scale is at the
+        # nearest point (519.92 pixels/unit). Allow for fixed-point rounding.
+        diameter = max(math.dist(self.base[a], self.base[b])
+                       for v, *_ in self.faces for a in v for b in v) / (1 << 23)
+        scale = NEAR * KX * 2048 / (ZOFF - .25)
+        width = math.ceil(scale * 1.02 * diameter) + 1
+        if width > MAX_COUNT:
+            raise ValueError("mesh exceeds the resident span loops")
+        return width
 
     def texture_words(self, t):
         """Column of words after column of words, 96 rows each."""
@@ -432,7 +464,9 @@ class Tables:
         for phase in range(self.phases):
             for p in range(max(self.palette_of) + 1):
                 for level in range(LEVELS):
-                    if self.set:
+                    if self.ship:
+                        colours = spaceship.colours(phase, level)
+                    elif self.set:
                         colours = [[v * level / 25 for v in c] for c in self.block_colours[p]]
                     else:
                         colours = lava_colours(phase, level)
@@ -441,7 +475,7 @@ class Tables:
                         r, g, b = (min(255, v) for v in c)
                         v = int(r / 255 * 31 + .5) << 11 | int(g / 255 * 63 + .5) << 5 | int(b / 255 * 31 + .5)
                         row.append(v << 16 | v)
-                    out += row + [0, 0]
+                    out += row + [0] * (16 - len(row))
         return out
 
     def write(self, where):
@@ -481,16 +515,17 @@ class Tables:
             add("TD_PAL", "L", self.pals)
         add("TD_BACK", "H", self.back)
         add("TD_SIN", "h", self.sin)
-        add("TD_BALL", "H", [v for pair in self.ball_tables[0] for v in pair])
-        add("TD_WIDTH_AT", "H", self.ball_tables[1])
-        add("TD_WIDTH", "H", self.ball_tables[2])
+        if not self.ship:
+            add("TD_BALL", "H", [v for pair in self.ball_tables[0] for v in pair])
+            add("TD_WIDTH_AT", "H", self.ball_tables[1])
+            add("TD_WIDTH", "H", self.ball_tables[2])
         add("TD_FONT", "B", [int(FONT[c][y * 5:y * 5 + 5], 2) << 3 for c in "0123456789. " for y in range(7)])
         while len(blob) & 3:
             blob.append(0)
         open(where + "/torus_data.bin", "wb").write(blob)
         numbers = [("NVERT", self.nv), ("NFACE", self.nf), ("TILE_U", self.du), ("TILE_V", self.dv)]
         numbers += [("PAIR_STREAM", int(self.pairs)), ("PAIR_ODD", PAIR_ODD), ("PAIR_PAL", PAIR_PAL),
-                    ("MOST", MAX_COUNT)]
+                    ("MOST", MAX_COUNT), ("SHIP", int(self.ship)), ("SPAN_LIMIT", self.span_limit())]
         q = lambda n, v: "%-15s equ\t%d\n" % (n, v)
         open(where + "/torus.inc", "w").write("; Written by tools/make_torus_demo.py\n" + "".join(
             q(*n) for n in numbers + [("FACES_U", self.nu), ("FACES_T", self.nt), ("K_Z", frac(ZOFF)), ("K_NEAR", frac(NEAR)), ("LEVEL_SPAN", LEVEL_SPAN),
@@ -501,7 +536,7 @@ class Tables:
             + "".join(q(n, v & M24) for n, v in (("K_X", frac(KX / 8)), ("K_Y", frac(KY))))
             + "".join(q("LIGHT_" + a, round(v * 16384)) for a, v in zip("XYZ", self.light()))
             + "".join(q("STEP_%d" % i, v) for i, v in enumerate(STEP_ANGLES))
-            + q("BALLS", BALLS) + "".join(map(q, ("SHRINK", "GROW"), self.margins()))
+            + ("" if self.ship else q("BALLS", BALLS) + "".join(map(q, ("SHRINK", "GROW"), self.margins())))
             + q("PHASES", self.phases) + q("PHASE_BYTES", (max(self.palette_of) + 1) * LEVELS * (1024 if self.pairs else 64)))
         print("%d faces, %d bytes of tables; a texture is %d words" % (self.nf, len(blob), TEX * TEX // 6))
 
@@ -612,6 +647,8 @@ class Tables:
         if self.pairs:
             st["units"] += 1  # two-word end command
             st["tails"] = 0
+            if self.ship:
+                st["units"] += H * 2
         last, where = None, -9999
         pals = self.pals
         now = step % self.phases * (max(self.palette_of) + 1) * LEVELS * 16
@@ -800,7 +837,7 @@ def test(t, where, step, hatari):
     for p in runs.values():
         p.terminate()
         p.wait()
-    bad = outline(t, 80)
+    bad = 0 if t.ship else outline(t, 80)
     for name in ("check", "bench"):
         if name not in results:
             print("%s: no result, see %s/%s/hatari.log" % (name, where, name))
@@ -810,6 +847,10 @@ def test(t, where, step, hatari):
         print("%s: %d pictures, %d with lost units" % (name, n, errors)
               + ("; picture %d: %d sent, then %d" % (bad_at, bad_units, bad_flush) if errors else ""))
         bad += errors
+        if n != (128 if name == "bench" else 120):
+            print("  incomplete run")
+            bad += 1
+            continue
         if name == "bench":
             ms = lambda v: v * 5 / n
             # run calls take before the BENCH stop test, including the final
@@ -831,10 +872,25 @@ def test(t, where, step, hatari):
         for k, v in st.items():
             total[k] = total.get(k, 0) + v
         print("  step %3d: %d of %d pixels differ" % (i * step, wrong, W * H))
+        if t.ship:
+            # Compare the exact SSI bounds even where the following picture
+            # would hide a missed restore. Empty rows carry (512, 0).
+            covered = t.picture(i * step, cover=True)[0]
+            filename = os.path.join(where, "check", f.replace("SHOT", "ROWS"))
+            with open(filename, "rb") as rows:
+                bounds = list(struct.iter_unpack(">HH", rows.read()))
+            expected = []
+            for y in range(H):
+                xs = [x for x in range(W) if covered[y * W + x] is None]
+                expected.append((2 * xs[0], 2 * (xs[-1] + 1)) if xs else (2 * W, 0))
+            if bounds != expected:
+                print("  incorrect background bounds")
+                bad += 1
         if wrong:
             png("%s/check/shot%02d.png" % (where, i), shot)
             png("%s/check/model%02d.png" % (where, i), page)
-    if not shots:
+    if len(shots) != len(range(0, 120, step)):
+        print("  missing or extra screenshots")
         bad += 1
     else:
         print("  the model's mean of these: " + ", ".join("%d %s" % (v / len(shots), k) for k, v in total.items()))
