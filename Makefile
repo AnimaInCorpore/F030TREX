@@ -829,7 +829,7 @@ trex_m68030_lores_backdrop_run: create_dirs $(VASM) $(VLINK) ./TREX/m68030/trex_
 	$(VASM) $(BACKDROP_PAGES) $(VASM_MODEL) ./TREX/m68030/trex_m68030.s -quiet -Felf -m68030 -DTREX_HIRES -DTREX_LORES -DTREX_DELTA_DSP -DTREX_BACKDROP -o $@ -L ./TREX/m68030/build/trex_lores_bg.lst
 
 ./TREX/m68030/build/trex_lores_bg_run.o: ./TREX/m68030/trex_m68030.s ./src/gemdos.s ./src/xbios.s $(TREX_MESH_DEPS) ./TREX/model/trex_animation.bin $(BACKDROP_LORES_ASSETS)
-	$(VASM) $(BACKDROP_PAGES) $(VASM_MODEL) ./TREX/m68030/trex_m68030.s -quiet -Felf -m68030 -DTREX_HIRES -DTREX_LORES -DTREX_DELTA_DSP -DTREX_BACKDROP -DTREX_RUN -o $@ -L ./TREX/m68030/build/trex_lores_bg_run.lst
+	$(VASM) $(BACKDROP_PAGES) $(VASM_MODEL) ./TREX/m68030/trex_m68030.s -quiet -Felf -m68030 -DTREX_HIRES -DTREX_LORES -DTREX_DELTA_DSP -DTREX_BACKDROP -DTREX_RUN -DTREX_INFO -o $@ -L ./TREX/m68030/build/trex_lores_bg_run.lst
 
 ./TREX/m68030/trex_lores_bg.tos ./TREX/m68030/trex_lores_bg_run.tos: ./TREX/m68030/%.tos: ./TREX/m68030/build/%.o ./TREX/m68030/build/ssi_dma4.o
 	$(VLINK) $^ -tos-fastload -b ataritos -s -e start -o $@
@@ -957,7 +957,7 @@ trex_m68030_fbseq: create_dirs $(VASM) $(VLINK) ./TREX/m68030/trex_fbseq.tos ./T
 # binary whose output is compared or dumped (trex_prepass*, the fb.res capture
 # path, the span validator) must stay without it.
 ./TREX/m68030/build/TREX.o: ./TREX/m68030/trex_m68030.s ./src/gemdos.s ./src/xbios.s $(TREX_MESH_DEPS) ./TREX/model/trex_animation.bin
-	$(VASM) $(VASM_MODEL) $< -quiet -Felf -m68030 -DTREX_RUN -DTREX_RELEASE -DTREX_FPS -o $@ -L ./TREX/m68030/build/TREX.lst
+	$(VASM) $(VASM_MODEL) $< -quiet -Felf -m68030 -DTREX_RUN -DTREX_RELEASE -DTREX_FPS -DTREX_INFO -o $@ -L ./TREX/m68030/build/TREX.lst
 
 ./TREX/m68030/TREXOLD.TOS: ./TREX/m68030/build/TREX.o ./TREX/m68030/build/ssi_dma4.o ./TREX/m68030/TREX.LOD
 	$(VLINK) ./TREX/m68030/build/TREX.o ./TREX/m68030/build/ssi_dma4.o -tos-fastload -b ataritos -s -e start -o $@
@@ -1052,10 +1052,16 @@ trex_ps1_hires_bench: create_dirs $(VASM) $(VLINK) $(PS1_HI_DEPS) ./TREX/m68030/
 spaceship spaceship_run spaceship_test:
 	$(MAKE) TORUS_DIR=./TREX/torus/build/ship TORUS_FACES="36 20" TORUS_STREAM=pairs TORUS_TEXTURE=ship $(subst spaceship,torus,$@)
 	@cp ./TREX/torus/build/ship/TORUS.TOS ./TREX/torus/build/SHIP.TOS
+# The same with 640x240 pixels, RGB or TV only: SHIPHI.TOS
+.PHONY: spaceship_hires spaceship_hires_run spaceship_hires_test
+spaceship_hires spaceship_hires_run spaceship_hires_test:
+	$(MAKE) TORUS_DIR=./TREX/torus/build/ship_hires TORUS_FACES="36 20" TORUS_STREAM=pairs TORUS_TEXTURE=ship TORUS_WIDTH=640 $(subst spaceship_hires,torus,$@)
+	@cp ./TREX/torus/build/ship_hires/TORUS.TOS ./TREX/torus/build/SHIPHI.TOS
 
 TORUS_FACES=36 20
 TORUS_TEXTURE=lava
 TORUS_STREAM=native
+TORUS_WIDTH=256
 TORUS_DIR=./TREX/torus/build
 TORUS_DEPS=./TREX/torus/torus.s $(TORUS_DIR)/torus_data.i $(TORUS_DIR)/torus_dsp.bin ./src/xbios.s
 TORUS_VASM=$(VASM) ./TREX/torus/torus.s -quiet -Felf -m68030 -I. -I$(TORUS_DIR)
@@ -1063,10 +1069,10 @@ TORUS_LINK=$(VLINK) $(1) ./TREX/m68030/build/ssi_dma4.o -tos-fastload -b atarito
 .PHONY: torus torus_run torus_test torus_faces
 torus: create_dirs $(VASM) $(VLINK) $(TORUS_DIR)/TORUS.TOS
 torus_faces:
-	@mkdir -p $(TORUS_DIR); echo "$(TORUS_FACES) $(TORUS_TEXTURE) $(TORUS_STREAM)" | cmp -s - $(TORUS_DIR)/faces.stamp || echo "$(TORUS_FACES) $(TORUS_TEXTURE) $(TORUS_STREAM)" > $(TORUS_DIR)/faces.stamp
+	@mkdir -p $(TORUS_DIR); echo "$(TORUS_FACES) $(TORUS_TEXTURE) $(TORUS_STREAM) $(TORUS_WIDTH)" | cmp -s - $(TORUS_DIR)/faces.stamp || echo "$(TORUS_FACES) $(TORUS_TEXTURE) $(TORUS_STREAM) $(TORUS_WIDTH)" > $(TORUS_DIR)/faces.stamp
 $(TORUS_DIR)/faces.stamp: torus_faces ;
 $(TORUS_DIR)/torus_data.i: ./tools/make_torus_demo.py ./tools/spaceship.py $(TORUS_DIR)/faces.stamp
-	python3 ./tools/make_torus_demo.py data $(TORUS_DIR) $(TORUS_FACES) $(TORUS_TEXTURE) $(TORUS_STREAM)
+	python3 ./tools/make_torus_demo.py data $(TORUS_DIR) $(TORUS_FACES) $(TORUS_TEXTURE) $(TORUS_STREAM) $(TORUS_WIDTH)
 $(TORUS_DIR)/torus_dsp.bin: ./TREX/torus/torus_dsp.asm ./src/ioequ.inc $(TORUS_DIR)/torus_data.i
 	mkdir -p $(TORUS_DIR)/dsp
 	cp ./TREX/torus/torus_dsp.asm $(TORUS_DIR)/dsp/torus.asm
@@ -1139,7 +1145,9 @@ FILM_ROOM_manta=0x7aa 0x4000
 FILM_ROOM_ridge=0x82a
 FILM_TABLES_ridge=./tools/make_ridge_demo.py $(RIDGE_RUN) $(FILM_DIR)
 FILM_MEMORY_ridge=14
-FILM_VASM=$(VASM) ./TREX/ps1/ps1_demo.s -quiet -Felf -m68030 -I. -I$(FILM_DIR) -ITREX/ps1 -DSCENE $(FILM_FLAGS)
+# The start page's text is per film (TREX/ps1/film_info.s); FILM_INFO_$(FILM) where two share one.
+FILM_INFO_chase_hires=chase
+FILM_VASM=$(VASM) ./TREX/ps1/ps1_demo.s -quiet -Felf -m68030 -I. -I$(FILM_DIR) -ITREX/ps1 -DSCENE -DINFO_$(or $(FILM_INFO_$(FILM)),$(FILM)) $(FILM_FLAGS)
 .PHONY: film_data
 film_data: create_dirs $(VASM) $(VLINK) ./TREX/m68030/build/ssi_dma4.o
 	@test -n "$(FILM_TABLES_$(FILM))" || { echo "FILM is frost, keep, keep_lit, church, church_hires, hoth, hoth_hires, chase, chase_hires, destroyer, manta or ridge"; exit 1; }

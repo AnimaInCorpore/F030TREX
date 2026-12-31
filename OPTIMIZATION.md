@@ -181,6 +181,29 @@ two emulators are not a strict A/B. The older release draws 354.3 ms a picture
   button pairs no longer do. Recordings of the original that hold those pairs
   no longer give the same pictures.
 
+**Start page (2026-12-29).** Every demo prints a page on TOS's text screen
+before anything else: what it shows, its counts and picture size, and its keys.
+`TREX.TOS`, `TREXHI.TOS` and `TREXTOUR.TOS` have their text in `ps1_demo.s`; the
+`SCENE` builds (the manta, the films, Ridge Racer) in `film_info.s`, chosen by
+`-DINFO_<name>` from the Makefile, with the counts and size from `scene.i`. The
+DSP and the sound DMA are already claimed during the wait, so Esc there gives
+them back. It waits 20 s (4,000 ticks of `$4BA`) for a key. `PS1_BENCH` and
+`PS1_TRACE` builds have none (`INFO_PAGE`), so measured and compared runs are
+as before; the T-Rex's three releases are byte for byte the same as before the
+films got theirs.
+
+The release up to v1.3 (`TREXOLD.TOS`) and the single AT-AT walker of 6.6l
+(`trex_lores_bg_run.tos`) have one too, both by `-DTREX_INFO`. Its call
+takes the 14 bytes of the banner it replaces and its code is 512 bytes at the
+end of the text, so the old code keeps its addresses and the data moves by a
+multiple of the caches' 256 bytes; only the call differs from the build without
+it. Its speed was not measured again.
+
+Checked in Hatari bb1c5b80: page, start on a key, and back to the desktop on
+quitting for the manta, all ten films, Ridge Racer, `TREXOLD.TOS` and the
+walker; for the T-Rex a key starts, Esc there returns to the desktop, and
+without a key it starts by itself.
+
 **Division of work.** The 68030 runs the motion, copies music, clears the page by
 8-row bands and copies texels. The DSP morphs, transforms, culls, sorts by
 depth, finds what is visible, lights it and sets up every span.
@@ -469,8 +492,8 @@ the DMA playback, which has not been measured on a Falcon with more than one tra
 In real time, with music, `TREXTOUR.TOS` shows 4.94 pictures a second, 4.48 with four tracks (`-DPS1_TRACE`, the
 first 580 and 520 pictures, 117 and 116 s): its camera stays closer than the show's.
 
-**Two playback tracks instead of four (2026-12-29).** `MUSIC_TRACKS` in `ps1_demo.s`: 2 with `HIRES`, 4 for the
-256-column T-Rex, the manta and Ridge. `music_open` calls `Settracks(1,1)` once the file is known to be good, with both channels stopped; $FF8920's low bits and $FF8936 are then 1, a frame has 8 bytes and the ring
+**Two playback tracks instead of four (2026-12-29).** `MUSIC_TRACKS` in `ps1_demo.s`: 2 with `HIRES`, 3 for Ridge (1.5c), 4 for the
+256-column T-Rex and the manta. `music_open` calls `Settracks(1,1)` once the file is known to be good, with both channels stopped; $FF8920's low bits and $FF8936 are then 1, a frame has 8 bytes and the ring
 256 KB instead of 512. Without `TREX.SND` the claim's four tracks stay. Why two: 1.7. Checked with the sources as they are now: the 330 pictures of the show (`9104dd04…`) and the first 520 of
 the tour equal those with four tracks; in three rings all 256 chunks of the first track equal the samples worked out from `TREX.SND`, the second track is silent. T-Rex 640, `chase`, T-Rex 256 and T-Rex 640 again in one session
 leave $FF8900/01, $FF8920 and $FF8930 to $FF8937 as they found them. Price: with the music switched off (M) a picture takes 150.7 instead of 148.8 ms, as the DSP's link stays at two tracks.
@@ -681,7 +704,42 @@ hides as everywhere. It keeps 1,376 quads (`N_SLOT`); a picture brings only new 
 the pixels differ by more than 4 of 31, nearly all at edges and in fine patterns (its dither, its rounding of the corners); in patches wider
 than an edge 0.039 %, at worst 1.23 % (a picture with a board right before the camera). With and without music the pictures are the same.
 
-**Speed**, cycle-exact Hatari `a305097b`, stock 16 MHz, 14 MiB, RGB, Videl contention ([raw figures](docs/performance/ps1-ridge-2026-12-26.json)).
+**Current Ridge measurements (2026-12-29).** Cycle-exact Hatari `bb1c5b80`, stock 16 MHz, Videl contention, TOS 4.02, RGB,
+14 MiB, 256x240 with the same `RIDGE.SND` and the same 659 pictures. No physical Falcon measurement.
+[Timings, run settings and hashes](docs/performance/ps1-ridge-hatari-bb1c5b80-2026-12-29.json).
+
+| Build | Unpaced ms/picture | Unpaced FPS | Driving pictures displayed | Skipped | Pictures per scheduled driving second |
+|---|---:|---:|---:|---:|---:|
+| `e704d00`, four tracks | 146.35 | 6.83 | 606 | 52 | 6.80 |
+| Three tracks and page base in D4 | 140.62 | 7.11 | 627 | 31 | 7.04 |
+
+The unpaced 95th percentile fell from 185.6 to 181.6 ms. The single slowest picture rose from 218.3 to 228.2 ms.
+The two drives last 89.122 s and contain 658 pictures, so this schedule tops out at 7.38 driving pictures/s.
+`PS1_TRACE` with `TRACES=665` counts flips from step 0 to its return, excluding the standings from the numerator.
+The whole lap including the standings took 4,850 blanks before and 4,848 after. The standings (step 289) now stay up
+for 377 blanks, about 7.54 s. The old player waited for the next step before queuing the finished page, holding step 288 for
+372 blanks and the standings for just 14. When the DSP has finished and no next picture is in flight, paced Ridge now
+queues the page first, with recording stopped, then waits and feeds playback. The overlapped path still starts the next
+picture as soon as it can. Use the flip blank in the second long of each trace record, since the first long can include the wait.
+
+- **DMA.** After validating the file, with both channels stopped, `Settracks(2,2)` selects three stereo pairs
+  ($FF8920 low bits and $FF8936 both 2). Without the file the four-track claim stands. The DAC still gets pair 0,
+  with the same interpolation and rate. A playback frame is 12 bytes, a chunk 1,536 and the ring 384 KiB instead
+  of 512, still 0.67 s. The writer wraps explicitly. Playback traffic falls from 787 to 590 KB/s (calculated).
+  The DSP wire slows too. Over pictures 1–99 with dumps, four, three and two tracks took 157.6, 153.2 and 160.4 ms.
+  This balance depends on the emulator's model of multi-track DMA. A synthetic input check matched every byte
+  of 19 ring snapshots across four wraps (39,776 input samples). Analogue output remains untested.
+- **68030.** D4 holds the draw page base across row and triangle commands. The pair loop reuses D3.w for the colour
+  after its texel lookup. Padding preserves the DSP's command offsets. No change to the stream or the DSP binary.
+- **Checks.** Build with `FILM_PICTURES=659 film_bench` and run `FILMBNCH.TOS` with the same settings as `film_run`.
+  Omit startup row 0. Sum each row's six **signed** 32-bit deltas before converting from 38,400 ticks/s.
+  A short phase can go slightly negative around the 200 Hz timer reload. In a separate run with
+  `FILM_BENCH_FLAGS=-DPS1_DUMP`, all 80,977,920 bytes of `FRAMES.BIN` matched. With dumps, the mean went from
+  146.29 to 141.87 ms with three tracks alone, then 140.59 ms with D4. The T-Rex release binary was unchanged.
+  For a host-only rebuild with existing matching scene and DSP tables, use `make -o film_data FILM=ridge film`.
+  `film_run` launches the existing binary.
+
+**Historical measurements (2026-12-26)**, cycle-exact Hatari `a305097b`, stock 16 MHz, 14 MiB, RGB, Videl contention ([raw figures](docs/performance/ps1-ridge-2026-12-26.json)).
 No physical Falcon. Unpaced, all pictures:
 
 | | ms/picture | Pictures a second | 68030 draws | DSP alone |
@@ -693,12 +751,10 @@ No physical Falcon. Unpaced, all pictures:
 In real time with music: 659 pictures in 96.7 s, **7.4 a second**; 9 of 700 were left out, 98 % came within 0.13 s of their time. The original
 shows 30 a second.
 
-**Both processors are equally long at it**, so a gain needs both. The DSP: 15 ms for the corners and the next entry, then the rows of wide
+On that build both processors took about the same time. The DSP: 15 ms for the corners and the next entry, then the rows of wide
 triangles and the texture gradients (simulator, 16 pictures: 104 ms in all). Copying the sky and the pairs took the first 100 pictures from 139.1 to
-134.3 ms, less than the 68030 saved, as the DSP then set the pace. The code layout for small triangles (`SMALL`) gave 0.9 ms. The music takes 9.5 ms a
-picture: each sample becomes 64 bytes for the DMA. Not done: corners shared between neighbours (973 of 1,880 are different ones; in the lists of 2026-12-29 1,061 of 2,128, see 1.7).
-
-The programs of the T-Rex (three) and of the other films (ten) and their DSP programs are the same to the byte as before.
+134.3 ms, less than the 68030 saved, as the DSP then set the pace. The code layout for small triangles (`SMALL`) gave 0.9 ms. The old four-track player spent 9.5 ms a
+picture on music, expanding each sample to 64 bytes for the DMA. Not done: corners shared between neighbours (973 of 1,880 are different ones; in the lists of 2026-12-29 1,061 of 2,128, see 1.7).
 
 ### 1.6 Films on the same renderer (2026-12-24)
 
@@ -724,6 +780,7 @@ the repository (`blender/films/`).
 |---|---|
 | Playing a film, 68030 side | [`TREX/ps1/scene.s`](TREX/ps1/scene.s), included by `ps1_demo.s` |
 | Its drawing loop | [`TREX/ps1/draw_film.s`](TREX/ps1/draw_film.s), the same |
+| Its start page's texts, a block per film | [`TREX/ps1/film_info.s`](TREX/ps1/film_info.s) |
 | The endless chase, 68030 side | [`TREX/ps1/chase.s`](TREX/ps1/chase.s), included by `scene.s` |
 | Frostline, 68030 side | [`TREX/ps1/frost.s`](TREX/ps1/frost.s), the same |
 | The chase's sound: mixer; what is heard when | [`TREX/ps1/sound.s`](TREX/ps1/sound.s), included by `scene.s`; [`TREX/ps1/chase_sound.s`](TREX/ps1/chase_sound.s), by `chase.s` |
@@ -1557,8 +1614,7 @@ Hatari `bb1c5b80`, stock 16 MHz, Videl contention, TOS 4.02, RGB, unpaced, start
 **Wait for the DSP**: with `PS1_SERIAL` the 68030 draws only when the DSP has finished, so what its fourth stage grows by is the wait. That is the most any
 speed-up of the DSP alone can bring:
 
-(T-Rex 640 and `chase` still with four playback tracks; with two they take 171.1 and 51.9 ms. Ridge Racer here and below with three tracks and the
-page's address kept in D4, which is not in the repository yet; as committed it takes 146.4 ms.)
+(T-Rex 640 and `chase` still with four playback tracks; with two they take 171.1 and 51.9 ms.)
 
 | Program | Pictures | ms/picture | Wait for the DSP, ms | Limited by |
 |---|---:|---:|---:|---|
@@ -9000,14 +9056,15 @@ Use `make torus_test` with `TORUS_STREAM=pairs` for the torus pair rows.
 | Torus 720, pairs, VGA | 20,987 | 15.6 | 64.2 | 21.5 | 41.4 | 0.5 |
 | Torus 24 × 12, pairs, RGB | 17,344 | 20.3 | 49.3 | 19.7 | 28.4 | 0.4 |
 | Torus 12 × 8, blocks, pairs, RGB | 14,422 | 19.7 | 50.7 | 25.9 | 23.7 | 0.3 |
-| Ship 768, pairs, RGB | 13,895 | 22.5 | 44.5 | 6.8 | 19.3 | 17.9 |
-| Ship 768, pairs, VGA | 13,895 | 22.4 | 44.6 | 9.0 | 23.7 | 11.2 |
+| Ship 768, pairs, RGB | 13,209 | 23.4 | 42.8 | 7.3 | 17.7 | 17.3 |
+| Ship 768, pairs, VGA | 13,209 | 23.3 | 42.9 | 8.8 | 22.1 | 11.4 |
 
 The same 720-face torus pair stream went from 57.9 to 55.2 ms on RGB. It still costs the host 51.3 ms
 to restore and draw. **The ship reaches 20 FPS with more faces because it covers fewer pixels.**
-At full size on steps 0, 17, …, 119 the ship model averages 363 front faces, 2,915 spans and 12,150 pixels
-including overdraw, against about 320, 3,849 and 23,500 for the torus. The earlier 768-face ship used
-14,936 units per stream and measured 21.3 pictures/s on RGB. Face count alone is a poor predictor of frame time.
+At full size on steps 0, 17, …, 119 the ship model averages 348 front faces, 2,755 spans and 11,690 pixels
+including overdraw, against about 320, 3,849 and 23,500 for the torus. The two earlier 768-face ships used
+14,936 and 13,895 units per stream and measured 21.3 and 22.5 pictures/s on RGB. Face count alone is a poor
+predictor of frame time.
 
 **DSP changes.** The generator finds the largest distance between any two corners of a single face.
 For these meshes inside radius 0.25, the maximum horizontal projection scale is at the nearest point,
@@ -9028,29 +9085,47 @@ the ship selected palette 497 and drew 14 incorrect pixels despite the right str
 replacement costs no extra program words and applies to both formats. The model clips at the same point.
 
 **Geometry and memory.** `tools/spaceship.py` joins successive cross sections, sharing vertices and
-repeating a pole in a quad record for triangular caps. The wedge hull, canards, swept wings, dorsal fin,
-shoulder rails, engine housings and ducts use 696 vertices and 768 face records. Projected vertices
-start at X:$3000, edge scratch at X:$3828 and the last reserved word is X:$3DC7. Source vertices
-start at Y:$C00 and face records span Y:$1428–$3827. Depth buckets still allow overdraw and approximate
-ordering at intersections.
+repeating a pole in a quad record for triangular caps. The chisel nose, framed canopy and grey spine, rails, engine
+blocks, guns on their mounts, swept wings, canards, fin and nozzles use 770 vertices and 768 face records. **Vertices are
+the limit, not faces**: 771 fit. Projected vertices start at X:$3000, edge scratch at X:$3906 and the last reserved word
+is X:$3EA5. Source vertices start at Y:$C00 and face records span Y:$1506–$3905. The canopy is part of the hull's own
+section, so the two cannot be sorted wrongly. Depth buckets still allow overdraw and approximate ordering at intersections.
 
 **Ship textures.** The four 96 × 96 sheets share a 16-colour palette with 32 light levels and eight
-phases, 256 KiB of pair colours on the host. Mirrored panels share the same source tile. Packing 516
-unique tiles into 576 slots gives each face 8 × 8 texels, about 56% more area than the previous 14 × 16
-grid per sheet. Each tile has its own UV inset of 102 units on both ends and U and V steps of 3,072.
-The generator verifies the extreme texel indices even with rounding. The paint wraps the canopy frames,
-access ports, louvres, chevrons, hazard tape and running lights around the mesh.
+phases, 256 KiB of pair colours on the host. Each face has 8 × 8 texels. Tiles that look the same are stored once:
+large calm surfaces leave 140 different ones in 576 slots (516 when every panel had its own).
+Each tile has its own UV inset of 102 units on both ends and U and V steps of 3,072.
+The generator verifies the extreme texel indices even with rounding.
 
-**Flight.** The generator interpolates 16 keys with a periodic Catmull–Rom spline. It converts heading,
-pitch and bank to the existing Z-X-Z angles and limits scale to keep the projected sphere inside the
-page and below the counter. TD_FLIGHT holds 4,096 records of six words (three angles, scale, x, y).
-That adds 49,152 bytes to the host table image, now 516,016 bytes in total. The 68030 indexes it by the
-low 12 bits of elapsed unpaused 200 Hz ticks, giving a 20.48-second loop. R and F multiply the flight
-scale by the manual zoom divided by 256, with a final minimum of 64. Engine phases follow the clock
+**Flight.** Until 2026-12-31 the flight interpolated screen position, size and three angles independently of each
+other. The nose was off the direction of travel by 32 degrees in the median and by 98 at worst. Now the ship flies a path:
+
+- `COURSE` has 36 control points of a closed quintic B-spline in the space before the camera. An optimizer outside the
+  repository rounded it off: even speed, little jerk, always enough lift, inside the page. The speed stays within 0.91 to 1.02 units/s.
+- The nose follows the velocity, up to 8 degrees ahead of it in a turn. The top follows the acceleration plus a constant
+  weight, smoothed over 0.3 s, so each turn has the bank it needs. One roll of 2.4 s comes on top.
+  **Lift near zero flips the ship over within a few pictures** (2,328 degrees/s in a draft); the generator asserts a least lift.
+- Near a camera that stands still, a ship that has to stay on the page can only turn away and shows its belly.
+  So twice the camera flies along (`ALONGSIDE`). The stars are at infinity and rightly do not move.
+- The matrix is what the camera sees along the line of sight to the ship, since the DSP projects the ship straight ahead
+  and only shifts the picture.
+- The DSP does not clip. The generator projects the outermost vertices at every fifth tick and asserts 3 free pixels at the
+  sides and the bottom, 12 at the top.
+
+TD_FLIGHT has 6,000 records of 12 words: nine matrix elements (1 = 16384), the scale (1024 = full) and the centre x and y in
+1/256 of a pixel. The angles before had 1,024 steps a turn and the centre whole pixels, which shows in slow motion. The table
+is 144,000 bytes and the host table image 611,752 bytes. The 68030 takes the elapsed unpaused 200 Hz ticks modulo 6,000, a
+30-second loop, and turns no matrices for the flight; `make_matrix` is left to the timed spin.
+R and F multiply the scale by the manual zoom, with a final minimum of 64/1024. Engine phases follow the clock
 even while paused.
 
+**True perspective without a change in the DSP.** `K_Z` is constant, so a scaled picture of a distant ship had the strong
+perspective of a near one. The host now multiplies the matrix's depth row by the flight's scale q as well:
+`q*x / (K_Z + q*z)` is the projection at the distance `K_Z/q`. The light still uses the unscaled matrix. A distant ship
+gets proportionally fewer depth buckets; no wrong order was seen in the close and middle views looked at.
+
 Only the ship changes the last two words of the PICTURE request. The host sends `x * 512 + 255`
-at X:$1E and `y * 4096` at X:$1F. PROJECT_VERTICES reads these instead of the two constant centres.
+at X:$1E and `y * 4096` at X:$1F, x and y in pixels with eight binary places. PROJECT_VERTICES reads these instead of the two constant centres.
 The ship's resident pair loops already keep both page and palette addresses on the host. Request
 length, SSI commands, ring capacity and page ownership are unchanged.
 
@@ -9064,28 +9139,105 @@ marker. Each page owns a 960-byte copy because its DMA buffer is reused first. W
 restore each old interval rounded out to whole longwords and replace it with the incoming interval.
 A rejected picture erases the previous view and leaves empty records. This also handles abrupt zoom changes.
 
-**Validation.** `make spaceship_test` drives 120 views at 35 ticks per frame (`FLY_STEP=CHECK_TICKS`).
+**Validation.** `make spaceship_test` drives 120 views at 50 ticks per frame (`FLY_STEP=CHECK_TICKS`).
 On RGB and VGA, the eight pages sampled every 17 frames and all 240 row bounds per page matched
-the model. The 128-frame timed run keeps the same full-size spin as the torus. All 1,792,427 units over
+the model. The 128-frame timed run keeps the same full-size spin as the torus. All 1,704,015 units over
 129 receipts matched the model on both displays. The native and pair 720-face torus checks also passed
-on RGB, including the 80 outline pairs each. All runs had zero lost units.
+on RGB. All runs had zero lost units.
 
-Three additional RGB sequences passed in the same Hatari build.
+Temporary builds in the same Hatari, flight and ship as above:
 
-- A temporary zoom trace matched the model on all 72 pages from §3.23, all stream lengths, return
-  offsets and 17,280 row intervals. The formerly failing view now matches.
-- Extending the full-size spin to `BENCH=1024` and 6,500 VBLs gave 9,108 ticks, 44.47 ms per frame
-  or 22.5 pictures/s, with 14,302,212 units over 1,025 streams.
-- `BENCH=512` with `FLY_STEP=8` samples the whole flight at equal time intervals. The timed build
-  took 3,104 ticks (30.31 ms per frame, 33.0 pictures/s). With separate capture enabled and three
-  filename digits, all 512 pages matched pixel for pixel. Playback at 25 FPS preserves the 200 Hz clock.
+- `BENCH=500` with `FLY_STEP=12` samples the whole flight at equal time intervals: 25.2 ms per frame (39.7 pictures/s) on
+  RGB, 25.1 on VGA. All 2,521,005 units over 501 streams matched the model, and so did all 100 pages of a run that
+  kept every fifth one.
+- The same with the manual zoom at its minimum of 64: 50 of 50 pages matched, down to a scale of 64/1024.
 
-**Live flight in cycle-exact Hatari.** For a separate measurement, keep the release clock, zoom
-and rate display active. Stop after `take` when `moved >= FLIGHT_TICKS` and write the usual result
-file on exit. This temporary build delivered 711 frames in 4,104 ticks on RGB (34.6 FPS) and 709 in
-4,108 ticks on VGA (34.5 FPS), with zero lost units. These are averages for a moving ship. Distant
-passes cover fewer pixels and allow more frames per second, so the live loop samples them more often
+With the ship and flight before, a zoom trace over the 72 zoom views of §3.23 and a full-size spin of 1,024 frames
+(44.47 ms per frame) had passed as well; they were not repeated.
+
+**Live flight in cycle-exact Hatari.** A temporary build keeps the release clock, zoom and rate display, stops after `take`
+when `moved >= FLIGHT_TICKS` and writes the usual result file. It delivered 1,253 frames in 6,004 ticks on RGB (41.7 FPS)
+and 1,278 in 6,005 ticks on VGA (42.6 FPS), with zero lost units. The flight before had 34.6 and 34.5. The new one is not
+faster code: the ship is smaller on the average (scale 0.46), and only at full size do the two ships compare (first table).
+These are averages; distant passes allow more frames per second, so the live loop samples them more often
 than the fixed-step test. These results do not establish a minimum frame rate or hardware timing.
+
+#### 3.23c The interceptor at 640 x 240 (2026-12-31)
+
+`make spaceship_hires` builds `TREX/torus/build/SHIPHI.TOS`, `_run` starts it, `_test` checks it. Same ship, flight, paint and view as 3.23b with 2.5 times the
+columns, in the T-Rex's 640 x 240 mode: RGB or TV, not interlaced, 4 MB. The Videl cannot fetch 640 true-colour columns on VGA; there the program says so and ends.
+More rows were not chosen: 480 would need an interlaced picture, and the DSP's work for each row would double, while more columns only make its spans longer.
+
+**Measured in cycle-exact Hatari `6754f703`, 16 MHz, 4 MB, RGB, Videl contention.** No physical Falcon. The contention at 1,280 bytes a line is extrapolated (1.6). Times in ms.
+Spin = 128 steps at full size as in 3.23b; flight = 500 (256 columns) and 250 (640) pictures at equal time intervals over the whole loop.
+
+| | Units/stream | Pictures/s | Frame | Background | Draw | Host wait |
+|---|---:|---:|---:|---:|---:|---:|
+| Spin, 256 columns | 13,209 | 23.4 | 42.8 | 7.3 | 17.7 | 17.3 |
+| **Spin, 640 columns** | 22,510 | 14.8 | 67.4 | 21.4 | 43.8 | 1.8 |
+| Flight, 256 columns | 5,032 | 39.7 | 25.2 | 2.1 | 6.0 | 13.3 |
+| **Flight, 640 columns** | 7,581 | 32.7 | 30.6 | 5.0 | 13.2 | 11.1 |
+
+Live, by the clock, one loop of the flight: 1,102 pictures in 6,007 ticks, 36.7 a second (41.7 at 256 columns), no lost unit.
+
+At full size the DSP sets the pace at 256 columns and the 68030 at 640. There it draws 29,000 pixels instead of 11,600, and restores the whole interval of each row, much of which the new
+picture covers anyway. In the flight the ship is smaller, and the 68030 still waits for the DSP a third of the time. Restoring only what it will not cover would need a second, solid interval per row from the DSP; not built.
+
+**What a pixel costs the pair loops** (*fit*, not measured by itself: drawing time against the model's means over 16 of the 128 steps, 50 to 60 clocks assumed for a palette):
+
+| Hatari, RGB | Pixels | Spans | Draw, ms | Clocks a span | Clocks a pixel |
+|---|---:|---:|---:|---:|---:|
+| Torus 24 x 12, 256 columns | 23,080 | 2,477 | 28.4 | 45 | 14.6 |
+| Torus 36 x 20, 256 columns | 23,405 | 3,870 | 33.2 | 45 | 14.7 |
+| Ship, 256 columns | 11,607 | 2,752 | 17.7 | 45 | 12.5 |
+| Ship, 640 columns | 29,018 | 2,946 | 43.8 | 60 (assumed) | 17.5 |
+
+**More pixels than 16 bits count.** A span's second word is a pixel index, and 640 x 240 are 153,600. So the index counts from a base row, of which it reaches 102 (`REACH`):
+
+- Offset `PAIR_BASE` is a third command. Its argument is the base row times 160; the 68030 sets A2 = page + 8 times that (A3 keeps the page). No span costs it anything more.
+- The DSP sends one at the start of each picture, centred on the ship's middle row, and another only if a face does not lie within the window, then centred on that face.
+  In the flight that makes 1.5 more a picture on average and 66 at most, 42 in the spin at full size.
+- Rows are clamped so that the window stays on the page. `face_base` and `base_move` lie in external memory, once a face.
+
+| | 256 | 640 |
+|---|---|---|
+| Pixels of a span at most (`MOST`), entries at Y:$A0 | 78, to Y:$EE | 128, to Y:$120: from $100 on external memory, where P: has its on-chip part |
+| `PAIR_ODD`, `PAIR_PAL`, `PAIR_BASE` | 384, 768, - | 640, 1,056, 1,060; again the ends of both loops and the commands do not displace each other in the cache |
+| 1/width table, 2,048 entries | 1/16 of a pixel | 1/8, so that it reaches 256 pixels |
+| x in TD_FLIGHT | 1/256 of a pixel | 1/64, or it would not fit 16 bits (`X_SHIFT`) |
+| DSP program | P:$1FF, P:$2A6 | P:$1F6, P:$2D3 |
+
+Everything is under `HIRES` in both assemblers. The generator takes the columns as its last argument (`TORUS_WIDTH`), and `WIDTH` comes from the tables. The background is painted at
+640 columns, its stars two pixels wide. Tables, meshes and vertex limit are the same, as the edges of a face go by rows.
+
+**Checked:** `make spaceship_hires_test`: eight pages with all row bounds and 2,903,732 units equal the model's, none lost. Of the whole flight, 84 pages and, with the zoom at its least,
+42 pages equal. The tables and DSP programs of the ship at 256 columns and of both torus streams did not change by a byte; in `SHIP.TOS` one instruction differs (`lsl.l #1` for `add.l`).
+
+#### 3.23d Would the chase gain from this renderer? (2026-12-31)
+
+Looked into for `chase` and `chase_hires` (1.6); **nothing built**. Counted with the project's own model of their DSP program: 240 pictures of flights 2, 5, 7, 11, 129, 350, and 120
+of flights 2, 5, 7, 180 at 640 columns, every twelfth picture.
+
+| A picture, mean (95 % below) | `chase` | `chase_hires` |
+|---|---:|---:|
+| Triangles with a visible pixel | 288 (517) | 405 (645) |
+| Visible spans | 1,296 (2,310) | 3,227 (5,059) |
+| Visible pixels | 4,373 (8,447) | 19,074 (39,803) |
+| of these rocks | 55 % | 50 % |
+| Pixels with overdraw, if drawn back to front | 1.37 times | 1.25 times |
+| Units as pairs, visible pixels only | 5,760, 12 ms of link | 17,760, 36 ms of link |
+
+- **What it can save is only the drawing, about 20 of 48.7 ms** (44 of 88.6 in `chase_hires`). The 68030 sets the pace there, but model, upload and clearing take the rest and stay.
+  With the clocks fitted in 3.23c the same visible spans would take 8 to 9 ms (34 to 35). *Estimate:* a picture of about 38 to 41 ms instead of 48.7, and about 79 instead of 88.6. The DSP's path,
+  30 to 40 ms before the huge rocks, would grow by some 3 ms, because it would fetch the texels, and so be as long as the 68030's.
+- **On the screen little of it would show:** `chase` is shown every three blanks, 60 ms, and 88 % of the pictures keep that. Two blanks, 40 ms, would stay out of reach for the slower half. The gain would be fewer late pictures.
+- **The textures do not fit.** The triangles of a set touch 129,000 to 147,000 texels, 21,500 to 24,600 words at 4 bits. At half the width and height it is 5,400 to 6,100, and free are 53 X and about 1,600 Y words.
+- **Sixteen colours are not the problem.** Against the page's own colours (rms of 255; 16 light levels stay): rocks 2.6 and 2.7 with 16 colours, 0.7 and 0.8 with 256; X-wing 4.6 and 1.4; TIE 2.2 and 0.5.
+  Half the resolution costs more: rocks 5.9 and 6.8, ships 11 to 13. And the rocks come close.
+- **Hidden surfaces have to stay as they are:** front to back against the free mask. From back to front as the ship does it, the stream would be 30 % longer.
+- **The part that could be done:** the rocks alone. Both their textures at half resolution are 2,820 words, about 1,200 more than are free, which some 250 to 300 of the 2,534 triangles would have to give up. *Estimate:* 4 to 6 ms a
+  picture, and blurred rocks near by. Not recommended for that price.
+- `chase_hires` would gain memory rather than time: its texels lit for all levels take 7.7 of 13.5 MB, pair palettes about 100 KB. With its skies and pages it still needs more than 4 MB.
 
 ## 4. Work already assigned to the DSP
 

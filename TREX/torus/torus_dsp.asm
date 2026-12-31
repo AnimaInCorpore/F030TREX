@@ -21,9 +21,12 @@
 ; A span carries a byte offset into draw_pairs and an absolute pixel index,
 ; then colour pairs (left + 16 * right) and a single if the count is odd.
 ; PAIR_PAL changes palettes. PAIR_PAL+2 ends with the same $4e75 marker.
+; HIRES has 640 x 240 pixels, more than 16 bits count.  There the index is from a base
+; row that PAIR_BASE moves (its argument is row * 160, 8 bytes each).
 ; SHIP inserts first and past byte offsets for all 240 rows between
 ; PAIR_PAL+2 and $4e75. X:$600..$7df holds them in subpixels.
-; X:0 and Y:0 hold shifted nibbles, Y:$a0..$ee holds span entry offsets.
+; X:0 and Y:0 hold shifted nibbles, Y:$a0..$ee holds span entry offsets (HIRES: up to
+; $120, from $100 on in external memory).
 ;
 ; Faces come from back to front: buckets of equal depth, no hidden surfaces.
 ;
@@ -38,7 +41,7 @@
 ; X:0      colour -> move.l (a unit)                Y:0    -> move.w
 ; X:$40    texel column -> word of the row * 96     Y:$40  -> factor for the shift
 ; X:$200   depth buckets                            Y:$200 = P:$200, the program
-; X:$800   1/width in 1/16 of a pixel
+; X:$800   1/width in 1/16 of a pixel (HIRES: 1/8)
 ; X:$1000  transmit ring                            Y:$c00 vertices, then faces
 ; X:$1800  textures                                 (link, 4 corners, normal,
 ; X:$3000  corners on the screen: x, y, z;          texture, palette, u, v)
@@ -197,6 +200,7 @@ mark	ds	1			; ring_wait: units counted up to here
 total	ds	1
 where	ds	1			; row of a6 * 6
 where0	ds	1
+kstride	equ	kfar			; HIRES: a row in a pixel index << 8
 	org	y:$20
 corners	ds	20			; row, y, x, u, v of each; modulo 20
 count	ds	1
@@ -529,6 +533,9 @@ edge_end
 	move	m1,m2
 
 	IF	PAIR_STREAM
+	IF	HIRES
+	jsr	<face_base
+	ELSE
 	move	y:<top,x0
 	move	#>$8000,y0		; row * 256 pixels, shifted for SSI
 	mpy	x0,y0,a
@@ -538,6 +545,7 @@ edge_end
 	asl	a	#>XDIRTY,x1
 	add	x1,a
 	move	a1,r1
+	ENDIF
 	ENDIF
 	ELSE
 	; ---- Spans.  Each begins with lea d16(a6),a6.  If some row of the face may
@@ -673,7 +681,11 @@ row_next
 	move	n2,r1
 	ENDIF
 	move	x:<line,a
+	IF	HIRES
+	move	y:<kstride,x0
+	ELSE
 	move	#$01,x0
+	ENDIF
 	add	x0,a
 	move	a1,x:<line
 	ELSE
@@ -815,7 +827,7 @@ project
 	org	p:$200
 constants
 	dc	2048,128,32,3,255,$fffe00,511
-	dc	$040000			; width -> 1/16 of a pixel
+	dc	$040000>>HIRES		; width -> 1/16 of a pixel, HIRES 1/8
 	dc	8192
 	dc	LEVEL_SPAN,LEVEL_MIN
 	dc	XINV,$4dee00,RING-1,MARGIN,RING-24-ROOM,NVERT,XEDGE
@@ -824,7 +836,11 @@ constantsy
 	dc	K_Z,K_NEAR
 	dc	128*512+255,120*4096	; bias every x once for rounding at pixel centres
 	dc	1024
+	IF	HIRES
+	dc	WIDTH*256
+	ELSE
 	dc	6*FAR+1			; (see where: one more than the row * 6)
+	ENDIF
 	dc	PIECE*1024,2048,(MOST-1)*512
 
 picture
@@ -901,7 +917,7 @@ chain_end
 
 	IF	SHIP
 	move	#>XDIRTY,r1
-	clr	a	#>256*512,x0
+	clr	a	#>WIDTH*512,x0
 	do	#240,clear_bounds
 	move	x0,x:(r1)+
 	move	a,x:(r1)+
@@ -932,7 +948,56 @@ clear_bounds
 	ENDIF
 	WAITTX
 	movep	#0,x:<<m_tx
+	IF	HIRES
+	move	x:<palette,x0		; the ship's middle row * 4096
+	move	x:<k2048,y0
+	mpy	x0,y0,a
+	jsr	<base_move
+	ENDIF
 	jmp	<face_next
+
+	IF	HIRES
+; LINE = the face's first row as a pixel index from the base row, which moves first if the
+; face is not within REACH rows of it.  R1 = the dirty bounds of that row.
+face_base
+	move	y:<top,b
+	tfr	b,a	y:<where,x0
+	sub	x0,a	y:<rows,x1
+	jmi	<base_new
+	move	a1,y0
+	add	x1,a	#>REACH,y1
+	cmp	y1,a	#>WIDTH*128,x1
+	jgt	<base_new
+	mpy	x1,y0,a
+	asl	b	a0,x:<line
+	move	#>XDIRTY,x0
+	add	x0,b
+	move	b1,r1
+	rts
+base_new
+	move	y:<rows,a
+	lsr	a	y:<top,x0
+	add	x0,a			; around the middle of the face
+	jsr	<base_move
+	jmp	<face_base
+; A = the row that shall be in the middle.  Changes a, b, x0, x1.
+base_move
+	move	a1,a			; drop a fraction
+	move	#>REACH/2,x0
+	sub	x0,a	#>240-REACH,x0
+	cmp	x0,a	#0,b
+	tgt	x0,a
+	tst	a
+	tmi	b,a
+	move	a1,y:<where
+	move	#>PAIR_BASE*256,x0
+	move	x0,x:(r3)+
+	move	a1,x0
+	move	#>WIDTH/4*128,x1	; row -> 8 bytes << 8
+	mpy	x0,x1,a
+	move	a0,x:(r3)+
+	rts
+	ENDIF
 
 	IF	PAIR_STREAM==0
 face_far

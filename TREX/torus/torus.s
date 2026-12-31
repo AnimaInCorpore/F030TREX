@@ -10,6 +10,7 @@
 ; With TORUS_STREAM=pairs the DSP sends offsets into draw_pairs and two
 ; palette indices per word. Only resident instructions run in this mode.
 ; make spaceship also sends the interval to restore per row after the return.
+; make spaceship_hires is the same with 640 columns, for RGB and TV only.
 ;
 ; The DSP works one picture ahead: its code goes to one buffer while the 68030
 ; runs the code in the other.  Code only runs when it is complete, when no unit
@@ -32,14 +33,14 @@
 	xref	ssi_dma_claim
 	xref	ssi_dma_release
 
-WIDTH		equ	256
-HEIGHT		equ	240
+HEIGHT		equ	240			; WIDTH is in torus_data.i
 LINE_BYTES	equ	WIDTH*2
 PAGE_BYTES	equ	LINE_BYTES*HEIGHT
 PAGES		equ	3
 CODE_BYTES	equ	192*1024		; two of them; seen: 60 KB
 ZOOM_MIN	equ	64
 ZOOM_MAX	equ	256
+SHIP_MIN	equ	64			; of 1024: the flight's scale times the zoom
 FLUSH		equ	33			; as in torus_dsp.asm
 
 HOST		equ	$ffffa202		; status; data long at HOST+2
@@ -177,6 +178,10 @@ check_machine
 	lea	text_monitor,a0
 	tst.w	d0				; 0 = ST monochrome
 	beq.s	.bad
+	if	HIRES
+	cmpi.w	#2,d0				; VGA cannot fetch 640 of these
+	beq.s	.bad
+	endc
 	moveq	#0,d0
 	rts
 .bad	moveq	#1,d0
@@ -323,6 +328,7 @@ run
 	if	PAIR_STREAM
 ; Each command starts with a byte offset from .even, then an unsigned
 ; page pixel index, palette offset in units of 8 bytes, or trailer.
+; HIRES counts the index from the row that the last .base command gave.
 ; D1 and D3 stay zero-extended. A2, A4 refer to this completed picture.
 NEXT_PAIR macro
 	move.w	(a0)+,d0
@@ -334,6 +340,9 @@ draw_pairs
 	move.l	draw_code,a0
 	addq.l	#2,a0
 	move.l	draw_page,a2
+	if	HIRES
+	move.l	a2,a3
+	endc
 	move.l	draw_palette,a4
 	lea	.even(pc),a5
 	moveq	#0,d1
@@ -357,6 +366,10 @@ draw_pairs
 	ds.b	PAIR_PAL-(*-.even)
 	bra.s	.pal
 	rts					; PAIR_PAL+2, terminal command
+	if	HIRES
+	lea	(a3,d1.l*8),a2			; PAIR_BASE
+	NEXT_PAIR
+	endc
 .pal	lea	(a4,d1.l*8),a1
 	NEXT_PAIR
 	endc
@@ -364,7 +377,7 @@ draw_pairs
 ; Have the DSP make a picture for the next page, into the other buffer.
 order
 	bsr	motion
-	bsr	make_matrix
+	bsr	matrix_words
 	moveq	#0,d0
 	move.w	order_page,d0
 	addq.w	#1,d0
@@ -391,12 +404,13 @@ order
 	moveq	#0,d1
 	move.w	zoom,d1
 	if	SHIP
-	mulu.w	flight_scale,d1
+	mulu.w	flight_scale,d1			; 1024 = full, finer than the zoom
 	lsr.l	#8,d1
-	cmpi.w	#ZOOM_MIN,d1
+	cmpi.w	#SHIP_MIN,d1
 	bhs.s	.scale_ok
-	moveq	#ZOOM_MIN,d1
+	moveq	#SHIP_MIN,d1
 .scale_ok
+	moveq	#10,d2
 	else
 	move.w	d1,order_zoom
 	move.l	matrix,order_ring		; two of a row's three
@@ -405,22 +419,28 @@ order
 	endc
 	move.l	#K_X,d0
 	mulu.l	d1,d0
+	if	SHIP
+	lsr.l	d2,d0
+	else
 	lsr.l	#8,d0
+	endc
 	bsr	dsp_send
 	move.l	#K_Y,d0
 	mulu.l	d1,d0
+	if	SHIP
+	lsr.l	d2,d0
+	else
 	lsr.l	#8,d0
+	endc
 	bsr	dsp_send
 	if	SHIP				; pair addresses stay on the host
 	moveq	#0,d0
-	move.w	flight_x,d0
-	lsl.l	#8,d0
-	add.l	d0,d0
+	move.w	flight_x,d0			; 1/256 of a pixel, HIRES 1/64
+	lsl.l	#X_SHIFT,d0
 	addi.l	#255,d0				; x * 512 + rounding bias
 	bsr	dsp_send
 	moveq	#0,d0
 	move.w	flight_y,d0
-	lsl.l	#8,d0
 	lsl.l	#4,d0				; y * 4096
 	bsr	dsp_send
 	else
@@ -507,9 +527,9 @@ motion
 	bra	.course
 	else
 	if	SHIP				; keep the timed spin at full size
-	move.w	#256,flight_scale
-	move.w	#128,flight_x
-	move.w	#120,flight_y
+	move.w	#1024,flight_scale
+	move.w	#(WIDTH*256)>>X_SHIFT,flight_x
+	move.w	#HEIGHT/2*256,flight_y
 	endc
 	move.w	d0,d1
 	andi.w	#PHASES-1,d1
@@ -566,15 +586,18 @@ motion
 	move.w	d0,(a0)+
 	move.w	d1,(a0)+
 	move.w	d2,(a0)
-	rts
+	bra.s	make_matrix
 
 	if	SHIP
-.course	andi.l	#FLIGHT_TICKS-1,d0		; 200 Hz, six words per tick
-	mulu.w	#12,d0
+.course	divul.l	#FLIGHT_TICKS,d1:d0		; 200 Hz, d1 = tick of the loop
+	mulu.w	#24,d1				; the matrix, scale, x and y
 	lea	data+TD_FLIGHT,a0
-	adda.l	d0,a0
-	move.l	(a0)+,angles
-	move.w	(a0)+,angles+4
+	adda.l	d1,a0
+	lea	matrix,a1
+	rept	4
+	move.l	(a0)+,(a1)+
+	endr
+	move.w	(a0)+,(a1)
 	move.w	(a0)+,flight_scale
 	move.l	(a0)+,flight_x
 	rts
@@ -588,8 +611,7 @@ sine
 	move.w	(a0,d0.w*2),d0
 	rts
 
-; Turned about z, then x, then z again.  The DSP gets its rows as fractions, z
-; first, and the light as the model sees it.
+; Turned about z, then x, then z again.
 make_matrix
 	movem.l	a5,-(sp)
 	lea	mat_a,a1
@@ -618,10 +640,24 @@ make_matrix
 	lea	mat_c,a1
 	lea	matrix,a2
 	bsr	multiply
+	movem.l	(sp)+,a5
+	rts
 
+; The DSP gets the matrix's rows as fractions, z first, and the light as the model
+; sees it.  A distant ship has less depth, too, or it would only look zoomed out.
+matrix_words
 	lea	dsp_matrix,a1
 	lea	matrix+12,a0
+	if	SHIP
+	moveq	#3-1,d7
+.deep	move.w	(a0)+,d0
+	muls.w	flight_scale,d0
+	asr.l	#1,d0
+	bsr.s	.clip
+	dbra	d7,.deep
+	else
 	bsr.s	.row
+	endc
 	lea	matrix,a0
 	bsr.s	.row
 	bsr.s	.row
@@ -640,7 +676,6 @@ make_matrix
 	addq.l	#2,a0
 	bsr.s	.fraction
 	dbra	d7,.light
-	movem.l	(sp)+,a5
 	rts
 .row	moveq	#3-1,d7
 .next	move.w	(a0)+,d0
@@ -651,7 +686,7 @@ make_matrix
 .fraction
 	moveq	#9,d1
 	lsl.l	d1,d0
-	cmpi.l	#$7fffff,d0
+.clip	cmpi.l	#$7fffff,d0
 	ble.s	.fits
 	move.l	#$7fffff,d0
 .fits	move.l	d0,(a1)+
@@ -1098,6 +1133,7 @@ fill_pages				; the background on all of them
 	rts
 
 	ifnd	BENCH
+DIGIT	equ	12<<HIRES			; bytes across
 ; Pictures a second over the last second, in the corner; behind it the pictures
 ; that were not drawn because a unit was lost, if there are any.
 show_rate
@@ -1144,21 +1180,29 @@ show_rate
 	moveq	#7-1,d1
 .line	move.b	(a0)+,d2
 	moveq	#6-1,d3
+	if	HIRES				; two pixels a dot
+.dot	move.l	(a2)+,d4
+	add.b	d2,d2
+	bcc.s	.around
+	moveq	#-1,d4
+.around	move.l	d4,(a1)+
+	else
 .dot	move.w	(a2)+,d4
 	add.b	d2,d2
 	bcc.s	.around
 	moveq	#-1,d4
 .around	move.w	d4,(a1)+
+	endc
 	dbra	d3,.dot
-	lea	LINE_BYTES-12(a1),a1
-	lea	LINE_BYTES-12(a2),a2
+	lea	LINE_BYTES-DIGIT(a1),a1
+	lea	LINE_BYTES-DIGIT(a2),a2
 	dbra	d1,.line
-	lea	-7*LINE_BYTES+12(a1),a1
+	lea	-7*LINE_BYTES+DIGIT(a1),a1
 .none	rts
 	endc
 
 ; -----------------------------------------------------------------------------
-; Video: 256x240 true colour with wide pixels, as in ps1_demo.s
+; Video: 256x240 true colour with wide pixels, HIRES 640x240, as in ps1_demo.s
 ; -----------------------------------------------------------------------------
 video_open
 	Physbase
@@ -1177,6 +1221,18 @@ video_open
 	clr.l	$ffff9800.w			; black border
 	move.l	page_base,d0
 	bsr	video_base
+	if	HIRES
+	; RGB/TV, 50 Hz, 32 MHz / 2 per pixel; lines $4f..$22f
+	move.l	#$01fe0199,$ffff8282.w
+	move.l	#$00500071,$ffff8286.w
+	move.l	#$012201b2,$ffff828a.w
+	move.l	#$0271022f,$ffff82a2.w
+	move.l	#$004f004f,$ffff82a6.w
+	move.l	#$022f026b,$ffff82aa.w
+	move.w	#$200,$ffff820a.w
+	move.w	#$181,$ffff82c0.w
+	moveq	#4,d0
+	else
 	cmpi.w	#2,monitor
 	beq.s	.vga
 	; RGB/TV, 50 Hz, 25.175 MHz / 4 per pixel; lines $4f..$22f
@@ -1200,6 +1256,7 @@ video_open
 	move.w	#$200,$ffff820a.w
 	move.w	#$182,$ffff82c0.w
 	moveq	#5,d0
+	endc
 .common	clr.w	$ffff8266.w
 	move.w	#$100,$ffff8266.w
 	move.w	d0,$ffff82c2.w
@@ -1357,7 +1414,11 @@ dsp_image	incbin	"torus_dsp.bin"
 data		incbin	"torus_data.bin"
 	even
 text_machine	dc.b	"This demo needs an Atari Falcon030.",13,10,0
+	if	HIRES
+text_monitor	dc.b	"640 columns need an RGB monitor or a TV.",13,10,0
+	else
 text_monitor	dc.b	"This demo needs a colour monitor.",13,10,0
+	endc
 text_locked	dc.b	"The DSP is in use by another program.",13,10,0
 text_dsp	dc.b	"The DSP did not start.",13,10,0
 text_dma	dc.b	"The sound DMA is in use or has no route from the DSP.",13,10,0

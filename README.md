@@ -25,6 +25,11 @@ it yet.
 | Space | Show every step instead of keeping time | |
 | M | Music off and on | |
 
+A start page comes first: what the demo shows, its figures and its keys. Every
+demo built from this source has one (the T-Rex, the manta, the films, Ridge
+Racer, the single AT-AT walker and the release up to v1.3; measuring builds do
+not). A key starts the demo, Esc leaves; after 20 seconds it starts by itself.
+
 The opening, about 10 seconds, runs by itself; only Esc, Space and M work during
 it. After that the T-Rex follows the keys for as long as they are held. Without
 input the demo ends after 100 seconds, like the original.
@@ -83,12 +88,15 @@ Hatari's real-time tour. V switches between rows and columns, rows only and the 
 Not tried on a Falcon yet ([section 1.7](OPTIMIZATION.md#17-which-processor-sets-the-pace-and-what-an-optimization-can-bring-2026-12-29)).
 
 **A 768-face spaceship.** `make spaceship` builds `TREX/torus/build/SHIP.TOS` for a 4 MB Falcon.
-`make spaceship_run` starts it and `make spaceship_test` checks it. The copper interceptor banks, rolls and
-makes two close passes in a 20.48-second loop. Look for the wing chevrons, hazard markings and pulsing
-shoulder lights. R and F zoom, Space pauses the flight and Esc exits.
-In cycle-exact Hatari `6754f703`, the flight averaged 34.6 pictures/s on RGB and 34.5 on VGA.
-The full-size 128-frame spin averaged 22.5 and 22.4 respectively.
-No physical Falcon measurements yet ([section 3.23b](OPTIMIZATION.md#323b-projection-on-chip-and-a-768-face-interceptor-2026-12-31)).
+`make spaceship_run` starts it and `make spaceship_test` checks it. The orange interceptor flies a path of 30 seconds: its nose
+follows the path and it banks as its turns need. It comes alongside, breaks away, returns for a roll close by and leaves.
+R and F zoom, Space pauses the flight and Esc exits.
+In cycle-exact Hatari `6754f703`, the flight averaged 41.7 pictures/s on RGB and 42.6 on VGA.
+The full-size 128-frame spin averaged 23.4 and 23.3 respectively.
+`make spaceship_hires` (`_run`, `_test`) builds `SHIPHI.TOS`, the same flight with 640x240 pixels, for RGB or TV: 36.7 pictures/s
+in the flight and 14.8 in the spin, 4 MB as well.
+No physical Falcon measurements yet ([section 3.23b](OPTIMIZATION.md#323b-projection-on-chip-and-a-768-face-interceptor-2026-12-31),
+[3.23c for 640 columns](OPTIMIZATION.md#323c-the-interceptor-at-640-x-240-2026-12-31)).
 
 **A torus drawn by code the DSP writes.** `make torus` builds `TREX/torus/build/TORUS.TOS` (any Falcon with 4 MB, RGB or VGA): 720 faces of
 rock and flowing lava before stars and a nebula. The 16-colour textures lie in the DSP, which sends the 68030 the instructions that draw each picture, about 15.5 a second on RGB and 14.0 on VGA in cycle-exact Hatari `6754f703`.
@@ -116,8 +124,7 @@ textured polygons (256x200, 6.9 a second, 4 MB; `keep_lit` has smooth light and 
 9.3 a second, and needs 14 MB). `FILM=church` is a slow flight through a church with coloured windows, its
 light computed by radiosity (256x176, 8.8 a second, 14 MB); `church_hires` shows it at 640x216
 in five minutes, also from behind the pillars (3.76 a second, 14 MB). Esc ends a film.
-The speeds of the films, the manta and Ridge Racer are from an older Hatari and
-have not been measured again.
+The figures above and those for the manta below come from an older Hatari build.
 [How they work](OPTIMIZATION.md#16-films-on-the-same-renderer-2026-12-24).
 
 **The manta of the same disc.** `make DOSBOX=/path/to/dosbox PS1_DISC=/path/to/disc.img FILM=manta film` builds Demo One's
@@ -127,7 +134,7 @@ other animal demo, a manta ray and 200 fish, faithful to the original like the T
 
 **Ridge Racer drives by itself.** `make DOSBOX=/path/to/dosbox RIDGE_RUN=/path/to/run FILM=ridge film` builds what the demo on
 PlayStation Picks shows without a pad: both drives through the course with the original's cameras, cars and music
-(256x240, 14 MB, about 7 pictures a second in cycle-exact Hatari). It needs a recorded run of the original
+(256x240, 14 MB, 7.04 pictures per scheduled driving second in cycle-exact Hatari `bb1c5b80`). It needs a recorded run of the original
 ([how to make one](docs/ridge-racer.md#recording-a-run)). [How it works](OPTIMIZATION.md#15c-ridge-racers-self-running-drive-2026-12-26).
 
 **The release up to v1.3** is `make trex_release_old`. The rest of this file

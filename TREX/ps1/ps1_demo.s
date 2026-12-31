@@ -57,6 +57,9 @@ SPRITES		equ	0
 	ifd	SCENE
 	ifd	LV_RIDGE			; the race's drive, ridge.s: a film with music
 MUSIC		equ	1
+	ifnd	PS1_BENCH
+RIDGE_PACED	equ	1
+	endc
 	else
 MUSIC		equ	0
 	endc
@@ -148,6 +151,13 @@ STAY		set	1
 STAY		set	1
 	endc
 
+	ifnd	PS1_BENCH		; a start page, but not where a program is
+	ifnd	PS1_TRACE		; measured
+INFO_PAGE	equ	1
+INFO_TICKS	equ	20*200			; then it starts without a key
+	endc
+	endc
+
 ; Pad bits of the original's input word
 P_L2		equ	0
 P_R2		equ	1
@@ -233,6 +243,9 @@ start
 	bsr	check_machine
 	tst.l	d0
 	bne	.refuse
+	ifd	INFO_PAGE
+	bsr	info_show			; read while the tables are built
+	endc
 	bsr	make_buffers
 	ifnd	SCENE
 	bsr	make_cluts
@@ -266,6 +279,11 @@ start
 	tst.l	d0
 	bne	.refuse_dsp
 	bsr	music_open
+	ifd	INFO_PAGE
+	bsr	info_wait
+	tst.l	d0
+	bne	.left
+	endc
 	bsr	video_open
 	bsr	flip_open
 	bsr	keys_open
@@ -283,6 +301,16 @@ start
 	Dsp_Unlock
 	moveq	#0,d3
 	bra.s	.leave
+
+	ifd	INFO_PAGE
+.left						; Esc on the start page: give back
+	bsr	dsp_stop			; what is taken so far
+	bsr	music_close
+	bsr	ssi_dma_release
+	Dsp_Unlock
+	moveq	#0,d3
+	bra.s	.leave
+	endc
 
 .refuse_dsp
 	move.l	a0,-(sp)
@@ -310,6 +338,73 @@ start
 ; -----------------------------------------------------------------------------
 ; Start-up
 ; -----------------------------------------------------------------------------
+
+	ifd	INFO_PAGE
+; The start page, on TOS's text screen.  Keys pressed before it do not count;
+; keys pressed while the demo gets ready do.
+info_show
+	ifd	SCENE			; what it is (film_info.s), then what
+	Cconws	text_about		; scene.i knows of it
+	if	VERTICES
+	Cconws	text_model
+	move.w	#VERTICES,d0
+	bsr	info_number
+	Cconws	text_vertices
+	move.w	#TRIANGLES,d0
+	bsr	info_number
+	Cconws	text_triangles
+	endc
+	Cconws	text_picture
+	move.w	#WIDTH,d0
+	bsr	info_number
+	Cconws	text_by
+	move.w	#HEIGHT,d0
+	bsr	info_number
+	Cconws	text_colour
+	Cconws	text_keys
+	else
+	Cconws	text_info
+	endc
+.old	Cconis
+	tst.w	d0
+	beq.s	.none
+	Cnecin
+	bra.s	.old
+.none	rts
+
+	ifd	SCENE
+info_number				; d0.w = a number to print
+	lea	info_digits_end,a0
+	clr.b	-(a0)
+.digit	andi.l	#$ffff,d0
+	divu.w	#10,d0
+	swap	d0
+	addi.b	#"0",d0
+	move.b	d0,-(a0)
+	swap	d0
+	tst.w	d0
+	bne.s	.digit
+	Cconws	(a0)
+	rts
+	endc
+
+; d0 = 0: start (a key, or INFO_TICKS without one), 1: Esc
+info_wait
+	move.l	HZ200.w,d3			; TOS keeps d3 over its traps
+	add.l	#INFO_TICKS,d3
+.poll	Cconis
+	tst.w	d0
+	bne.s	.key
+	cmp.l	HZ200.w,d3
+	bhi.s	.poll
+.go	moveq	#0,d0
+	rts
+.key	Cnecin
+	cmpi.b	#27,d0
+	bne.s	.go
+	moveq	#1,d0
+	rts
+	endc
 
 ; d0 = 0 on a Falcon with a colour monitor, else a0 = message
 check_machine
@@ -628,7 +723,9 @@ frame	bsr	next_page
 	tst.b	prepared
 	bne.s	.next_ready
 	bsr	read_bands
+	ifnd	RIDGE_PACED
 	bsr	prepare_now
+	endc
 .next_ready
 	move.w	page,d0				; the page keeps the new bands, its
 	lea	(bands_of,d0.w*4),a0		; old ones are spare
@@ -638,6 +735,12 @@ frame	bsr	next_page
 	bsr	show_page
 	bsr	music_switch
 	bsr	music_start
+	ifd	RIDGE_PACED			; queue the standings before waiting 7.5 s
+	tst.b	prepared			; for the second drive, with record stopped
+	bne.s	.queued
+	bsr	prepare_now
+.queued
+	endc
 	STAMP	5
 	ifd	PS1_BENCH
 	bsr	bench_frame
@@ -1858,10 +1961,14 @@ video_base				; d0 = address; the low byte goes last
 ; once per picture, while the record channel is idle: both share the address
 ; registers at $FF8903..$FF8913.
 ; -----------------------------------------------------------------------------
-	ifd	HIRES				; how many is measured: fewer save bus
-MUSIC_TRACKS	equ	2			; time but slow the DSP's link (1.7)
+	ifd	LV_RIDGE			; how many is measured: fewer save bus
+MUSIC_TRACKS	equ	3			; time but slow the DSP's link (1.5c, 1.7)
+	else
+	ifd	HIRES
+MUSIC_TRACKS	equ	2
 	else
 MUSIC_TRACKS	equ	4			; ssi_dma_claim's
+	endc
 	endc
 MUSIC_FRAME	equ	4*MUSIC_TRACKS
 MUSIC_RING	equ	8192*4*MUSIC_FRAME	; 0.67 s
@@ -1973,7 +2080,13 @@ music_fill_from				; d0 = playback's place in the ring
 	move.l	d0,d7
 	sub.l	music_write,d7
 	sub.l	#MUSIC_CHUNK,d7
+	if	MUSIC_TRACKS=3			; the ring is not a power of two
+	bpl.s	.room				; at worst -MUSIC_RING
+	add.l	#MUSIC_RING,d7
+.room
+	else
 	andi.l	#MUSIC_RING-1,d7
+	endc
 	divu.w	#MUSIC_CHUNK,d7			; whole chunks of room
 .next	subq.w	#1,d7
 	bmi	.full
@@ -1987,7 +2100,14 @@ music_fill_from				; d0 = playback's place in the ring
 	lea	music_ring,a2
 	add.l	d1,a2
 	add.l	#MUSIC_CHUNK,d1
+	if	MUSIC_TRACKS=3
+	cmpi.l	#MUSIC_RING,d1
+	blo.s	.inside
+	moveq	#0,d1
+.inside
+	else
 	andi.l	#MUSIC_RING-1,d1
+	endc
 	move.l	d1,music_write
 	move.l	music_last,d0			; both sides in one register: a carry
 	moveq	#32/2-1,d3			; between them is one step of 65536
@@ -2376,9 +2496,57 @@ text_monitor	dc.b	"This demo needs a colour monitor.",13,10,0
 text_locked	dc.b	"The DSP is in use by another program.",13,10,0
 text_dsp	dc.b	"The DSP did not start.",13,10,0
 text_dma	dc.b	"The sound DMA is in use or has no route from the DSP.",13,10,0
+	ifd	INFO_PAGE			; 40 columns at most, as ST low has
+	ifd	SCENE
+	include	"film_info.s"
+	else
+text_info	dc.b	27,"E",27,"f"		; clear, no cursor
+	dc.b	"T-REX - PlayStation Demo One, 1995",13,10
+	dc.b	"on the Atari Falcon030",13,10,13,10
+	dc.b	"Model     1376 vertices, 3610 normals",13,10
+	dc.b	"          2724 triangles",13,10
+	ifd	HIRES
+	dc.b	"Picture   640 x 240, true colour",13,10
+	else
+	dc.b	"Picture   256 x 240, true colour",13,10
+	endc
+	dc.b	"DSP56001  geometry, light, spans",13,10
+	dc.b	"68030     motion, music, drawing",13,10,13,10
+	ifd	SHOW				; TREXTOUR: the keys do not steer
+	dc.b	"The show, then a camera tour.",13,10,13,10
+	dc.b	"KEYS",13,10
+	dc.b	" Space   every step / keep time",13,10
+	dc.b	" M       music off, on",13,10
+	dc.b	" Esc     quit",13,10
+	else
+	dc.b	"KEYS  (after the 10 second opening)",13,10
+	dc.b	" Arrows  move        A, D  turn",13,10
+	dc.b	" W, S    tilt        R, F  zoom in, out",13,10
+	dc.b	" Q, E    head to you, away",13,10
+	dc.b	" 1       open mouth  3     bare teeth",13,10
+	dc.b	" Space   every step / keep time",13,10
+	dc.b	" M       music off, on",13,10
+	ifd	WINDOWED
+	dc.b	" V       display TEST: rows + columns,",13,10
+	dc.b	"         rows only, all",13,10
+	endc
+	dc.b	" Esc     quit",13,10,13,10
+	dc.b	"Without a key it ends after 100 s.",13,10
+	endc
+	dc.b	13,10
+	dc.b	"Press a key to start, Esc to leave.",13,10
+	dc.b	"It starts by itself in 20 seconds.",0
+	endc
+	endc
 	even
 
 	bss
+	ifd	INFO_PAGE
+	ifd	SCENE
+info_digits	ds.b	8			; of info_number
+info_digits_end
+	endc
+	endc
 	cnop	0,4
 old_ssp		ds.l	1
 old_cache	ds.l	1

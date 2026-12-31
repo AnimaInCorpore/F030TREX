@@ -988,7 +988,15 @@ start
 trex_init
 	movem.l	d0-d7/a0-a6,-(sp)
 
+	ifd	TREX_INFO
+	jsr	info_page.l		; the banner's 14 bytes, so that what
+	nop				; follows stays where it was
+	nop
+	nop
+	nop
+	else
 	Cconws	banner_text
+	endc
 
 	lea	trex_model_desc,a0
 	bsr	lib_tmd_parse
@@ -9498,6 +9506,58 @@ trail_advance
 	bne	.step
 	movem.l	(sp)+,d0-d1
 	rts
+	endc
+
+	ifd	TREX_INFO
+; The start page of the release up to v1.3 (make trex_release_old).  It is the
+; last of the code and fills 512 bytes, so the data keeps its place in the
+; 68030's 256-byte caches.  Supervisor mode, before anything is taken.
+info_page
+	Cconws	info_text
+.old	Cconis				; keys from before the page do not count
+	tst.w	d0
+	beq.s	.wait
+	Cnecin
+	bra.s	.old
+.wait	move.l	$4ba.w,d3		; _hz_200
+	add.l	#20*200,d3
+.poll	Cconis
+	tst.w	d0
+	bne.s	.key
+	cmp.l	$4ba.w,d3
+	bhi.s	.poll
+	rts
+.key	Cnecin
+	cmpi.b	#27,d0
+	beq.s	.leave
+	rts
+.leave	move.l	saved_super,-(sp)
+	move.w	#32,-(sp)
+	trap	#1
+	addq.l	#6,sp
+	Pterm0
+
+info_text	dc.b	27,"E",27,"f"		; 40 columns at most
+	ifd	TREX_BACKDROP		; the single walker (atat_hatari)
+	dc.b	"AT-AT - one walker in the snow",13,10
+	dc.b	"on the Atari Falcon030",13,10,13,10
+	dc.b	"Made from Battlefront's LOD4 model:",13,10
+	dc.b	"1729 vertices, 2299 triangles,",13,10
+	dc.b	"256 x 224 before a painted backdrop.",13,10,13,10
+	dc.b	"It plays by itself.  Any key quits.",13,10,13,10
+	else
+	dc.b	"T-REX - PlayStation Demo One's model",13,10
+	dc.b	"on the Atari Falcon030",13,10,13,10
+	dc.b	"The renderer of releases up to v1.3:",13,10
+	dc.b	"1376 vertices, 2724 triangles,",13,10
+	dc.b	"textured and lit.",13,10,13,10
+	dc.b	"It plays by itself.  Any key quits.",13,10
+	dc.b	"It locks the sound system meanwhile.",13,10,13,10
+	endc
+	dc.b	"Press a key to start, Esc to leave.",13,10
+	dc.b	"It starts by itself in 20 seconds.",0
+	even
+	ds.b	512-(*-info_page)
 	endc
 
 	data
