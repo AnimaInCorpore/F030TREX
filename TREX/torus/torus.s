@@ -11,6 +11,7 @@
 ; palette indices per word. Only resident instructions run in this mode.
 ; make spaceship also sends the interval to restore per row after the return.
 ; make spaceship_hires is the same with 640 columns, for RGB and TV only.
+; make xwing and xwing_hires show another ship with the same programs.
 ;
 ; The DSP works one picture ahead: its code goes to one buffer while the 68030
 ; runs the code in the other.  Code only runs when it is complete, when no unit

@@ -1058,6 +1058,17 @@ spaceship_hires spaceship_hires_run spaceship_hires_test:
 	$(MAKE) TORUS_DIR=./TREX/torus/build/ship_hires TORUS_FACES="36 20" TORUS_STREAM=pairs TORUS_TEXTURE=ship TORUS_WIDTH=640 $(subst spaceship_hires,torus,$@)
 	@cp ./TREX/torus/build/ship_hires/TORUS.TOS ./TREX/torus/build/SHIPHI.TOS
 
+# The X-wing of FILM=chase on the interceptor's flight: XWING.TOS and, with 640x240 pixels,
+# XWINGHI.TOS. Its mesh and page are a game's: blender/swbf/space/xwing_fine.obj and .png
+# from tools/blender_film_ship.py, not in this repository.
+.PHONY: xwing xwing_run xwing_test xwing_hires xwing_hires_run xwing_hires_test
+xwing xwing_run xwing_test:
+	$(MAKE) TORUS_DIR=./TREX/torus/build/xwing TORUS_FACES="36 20" TORUS_STREAM=pairs TORUS_TEXTURE=xwing $(subst xwing,torus,$@)
+	@cp ./TREX/torus/build/xwing/TORUS.TOS ./TREX/torus/build/XWING.TOS
+xwing_hires xwing_hires_run xwing_hires_test:
+	$(MAKE) TORUS_DIR=./TREX/torus/build/xwing_hires TORUS_FACES="36 20" TORUS_STREAM=pairs TORUS_TEXTURE=xwing TORUS_WIDTH=640 $(subst xwing_hires,torus,$@)
+	@cp ./TREX/torus/build/xwing_hires/TORUS.TOS ./TREX/torus/build/XWINGHI.TOS
+
 TORUS_FACES=36 20
 TORUS_TEXTURE=lava
 TORUS_STREAM=native
@@ -1071,7 +1082,7 @@ torus: create_dirs $(VASM) $(VLINK) $(TORUS_DIR)/TORUS.TOS
 torus_faces:
 	@mkdir -p $(TORUS_DIR); echo "$(TORUS_FACES) $(TORUS_TEXTURE) $(TORUS_STREAM) $(TORUS_WIDTH)" | cmp -s - $(TORUS_DIR)/faces.stamp || echo "$(TORUS_FACES) $(TORUS_TEXTURE) $(TORUS_STREAM) $(TORUS_WIDTH)" > $(TORUS_DIR)/faces.stamp
 $(TORUS_DIR)/faces.stamp: torus_faces ;
-$(TORUS_DIR)/torus_data.i: ./tools/make_torus_demo.py ./tools/spaceship.py ./tools/nebula.py $(TORUS_DIR)/faces.stamp
+$(TORUS_DIR)/torus_data.i: ./tools/make_torus_demo.py ./tools/spaceship.py ./tools/xwing.py ./tools/nebula.py $(TORUS_DIR)/faces.stamp $(if $(filter xwing,$(TORUS_TEXTURE)),$(wildcard ./blender/swbf/space/xwing_fine.*))
 	python3 ./tools/make_torus_demo.py data $(TORUS_DIR) $(TORUS_FACES) $(TORUS_TEXTURE) $(TORUS_STREAM) $(TORUS_WIDTH)
 $(TORUS_DIR)/torus_dsp.bin: ./TREX/torus/torus_dsp.asm ./src/ioequ.inc $(TORUS_DIR)/torus_data.i
 	mkdir -p $(TORUS_DIR)/dsp
@@ -1091,7 +1102,7 @@ torus_run: torus
 # rotation on both meshes without writing any screenshots.
 torus_test: torus
 	mkdir -p $(TORUS_DIR)/check $(TORUS_DIR)/bench
-	$(TORUS_VASM) -DBENCH=120 -DCHECK=17 $(if $(filter ship,$(TORUS_TEXTURE)),-DFLY_STEP=CHECK_TICKS) -o $(TORUS_DIR)/check/torus.o
+	$(TORUS_VASM) -DBENCH=120 -DCHECK=17 $(if $(filter ship xwing,$(TORUS_TEXTURE)),-DFLY_STEP=CHECK_TICKS) -o $(TORUS_DIR)/check/torus.o
 	$(call TORUS_LINK,$(TORUS_DIR)/check/torus.o,$(TORUS_DIR)/check/TORUS.TOS)
 	$(TORUS_VASM) -DBENCH=128 -o $(TORUS_DIR)/bench/torus.o
 	$(call TORUS_LINK,$(TORUS_DIR)/bench/torus.o,$(TORUS_DIR)/bench/TORUS.TOS)

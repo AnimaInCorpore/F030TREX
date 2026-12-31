@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Tables of the torus demo (TREX/torus) and a model of its DSP program.
 
-  make_torus_demo.py data DIR [NU NT [lava|blocks|ship [native|pairs [256|640]]]]   DIR/torus_data.bin, torus_data.i,
-                                           torus.inc; 640 columns are for the ship
+  make_torus_demo.py data DIR [NU NT [lava|blocks|ship|xwing [native|pairs [256|640]]]]   DIR/torus_data.bin, torus_data.i,
+                                           torus.inc; 640 columns are for the ships
   make_torus_demo.py dsp LOD DIR           DIR/torus_dsp.bin, torus_dsp.i
   make_torus_demo.py test DIR STEP HATARI [OPTION...]    run DIR/check and DIR/bench,
                                            compare every STEP-th picture with the model
@@ -24,10 +24,11 @@ import time
 import zlib
 
 if __package__:
-    from . import nebula, spaceship
+    from . import nebula, spaceship, xwing
 else:
     import nebula
     import spaceship
+    import xwing
 
 NU, NT = 36, 20                 # faces along the ring and around the tube
 PATCH_U, PATCH_T = 4, 2         # textures along and around
@@ -35,7 +36,8 @@ RING_R, TUBE_R = .162, .088     # their sum is .25, the reach of the DSP's numbe
 TEX, COLOURS, LEVELS = 96, 14, 32
 TEXTURES = 4
 PHASES = 32                     # palettes of the lava, one after the other
-SETS = ("lava", "blocks", "ship")
+SETS = ("lava", "blocks", "ship", "xwing")
+SHIPS = {"ship": spaceship, "xwing": xwing}     # one mesh each, on a flight
 STREAMS = ("native", "pairs")
 # Byte offsets in draw_pairs. The common ends of the loops are 128 bytes
 # apart modulo the 68030's 256-byte instruction cache.
@@ -53,24 +55,26 @@ MAX_COUNT = 78                  # pixels of a span
 FAR = 61                        # rows, as in torus_dsp.asm
 INV_BITS, X_SHIFT = 4, 1        # 1/16 of a pixel in the table of widths; TD_FLIGHT's x in 1/512 >> 1
 REACH = 0                       # hi-res: rows that a 16-bit pixel index covers
-XTEX, XSV = 0x1800, 0x3000      # X addresses, as in torus_dsp.asm
+XHEAD, XTEX, XSV = 0x200, 0x1800, 0x3000        # X addresses, as in torus_dsp.asm
 YBASE = 0x0C00
-RECORD = 12                     # words of a face; the ship's have no palette, but a tile's size
+RECORD = 12                     # words of a face; a ship's have no palette, but the tile's size, see display()
 BALLS = 32                      # on the ring, for the outline that torus.s makes
 STEP_ANGLES = (7, 5, 3)         # of 1024, a step of the benchmark
 M24 = (1 << 24) - 1
 
 
-def display(width, ship):
-    """640 columns for the ship: 2.5 to one of the usual 256, the same rows."""
+def display(width, name):
+    """640 columns for the ships: 2.5 to one of the usual 256, the same rows."""
     global W, NEAR, ZOFF, KX, KY, MAX_COUNT, PAIR_ODD, PAIR_PAL, PAIR_BASE, INV_BITS, X_SHIFT, REACH, RECORD
-    if ship and ZOFF == TORUS_ZOFF:
-        # Its radius is .25, and all of it lies beyond NEAR. The same lens as for the torus.
+    if name in SHIPS and ZOFF == TORUS_ZOFF:
+        # Their radius is .25, and all of it lies beyond NEAR. The same lens as for the torus.
         KX, KY = (k * NEAR / .15 for k in (KX, KY))
-        NEAR, ZOFF, RECORD = .15, .4, 13
+        NEAR, ZOFF = .15, .4
+        RECORD = 15 if name == "xwing" else 13      # and an offset to the depth, U of the last corner
     if width == 640 != W:
-        W, KX, MAX_COUNT, INV_BITS, X_SHIFT = 640, KX * 2.5, 144, 3, 3
-        PAIR_ODD, PAIR_PAL, PAIR_BASE = 640, 1104, 1108
+        W, KX, INV_BITS, X_SHIFT = 640, KX * 2.5, 3, 3
+        MAX_COUNT, PAIR_ODD, PAIR_PAL = (168, 640, 1168) if name == "xwing" else (144, 640, 1104)
+        PAIR_BASE = PAIR_PAL + 4
         REACH = 65536 // W
     elif width != W:
         raise SystemExit("256 or 640 columns")
@@ -418,15 +422,17 @@ class Tables:
         if nu < 12 or nt < 8 or self.nf > most:
             raise SystemExit("at least 12 x 8 faces (a span is %d pixels at most), %d at most (the DSP's memory)" % (MAX_COUNT, most))
         self.set = SETS.index(name)
-        self.ship = name == "ship"
+        self.offset = None
+        self.ship = name in SHIPS
         if REACH and not self.ship:
-            raise SystemExit("640 columns are for the ship")
+            raise SystemExit("640 columns are for the ships")
         if self.ship:
             if not self.pairs or (nu, nt) != (NU, NT):
-                raise SystemExit("use make spaceship for the fixed pair mesh")
-            vertices, panels = spaceship.mesh()
+                raise SystemExit("use make spaceship or make xwing for the fixed pair meshes")
+            self.model = SHIPS[name]
+            vertices, panels = self.model.mesh()
             self.flight = spaceship.flight(vertices, ZOFF, NEAR * KY * 2048, NEAR * KX * 2048, W, H, 512 >> X_SHIFT)
-            self.textures, panels = spaceship.pack(panels, TEX, TEXTURES)
+            self.textures, panels = self.model.pack(panels, TEX, TEXTURES)
             self.phases, self.palette_of = 8, [0] * TEXTURES
         elif name == "lava":                      # one palette for all four
             self.textures, self.phases, self.palette_of = lava(), PHASES, [0] * TEXTURES
@@ -459,9 +465,20 @@ class Tables:
 
             self.base = [[frac(c / 1000) for c in v] for v in vertices]
             self.faces = []
-            for v, n, t, i, j, texels, flipped in panels:
-                (u0, du), (v0, dv) = along(i, texels), along(j, texels)
-                self.faces.append((v, [frac(c) for c in n], t, u0, v0 + dv if flipped else v0, du, -dv if flipped else dv))
+            for v, n, t, i, j, wide, high, turn_u, turn_v, triangle in panels:
+                (u0, du), (v0, dv) = along(i, wide), along(j, high)
+                if turn_u:
+                    u0, du = u0 + du, -du
+                if turn_v:
+                    v0, dv = v0 + dv, -dv
+                # A triangle's last corner is its first one again, U as well.
+                self.faces.append((v, [frac(c) for c in n], t, u0, v0, du, dv, u0 if triangle else u0 + du))
+            if RECORD == 15:
+                # A face's middle turns on a sphere of its own: how far may the depth move?
+                reach = lambda v: 1024 * math.dist(self.base[v[0]], [-c for c in self.base[v[2]]]) / (1 << 24)
+                self.offset = self.model.offsets([f[0] for f in self.faces],
+                                                 [self.corners(*self.view(t, flight=True)[1:]) for t in range(0, spaceship.TICKS, 60)],
+                                                 W, lambda v: min(60, int(266 - reach(v))))
             return
         self.base = []
         for i in range(nu):
@@ -481,7 +498,8 @@ class Tables:
                 # clockwise from outside, on a screen whose rows go down
                 self.faces.append(([v(i, j), v(i, j + 1), v(i + 1, j + 1), v(i + 1, j)],
                                    [frac(c) for c in n], t,
-                                   start + i % fu * self.du, start + (ft - 1 - j % ft) * self.dv, self.du, self.dv))
+                                   start + i % fu * self.du, start + (ft - 1 - j % ft) * self.dv, self.du, self.dv,
+                                   start + (i % fu + 1) * self.du))
 
     def span_limit(self):
         """Maximum projected width of a face, in whole pixels: a bound for all views at the
@@ -523,7 +541,7 @@ class Tables:
             for p in range(max(self.palette_of) + 1):
                 for level in range(LEVELS):
                     if self.ship:
-                        colours = spaceship.colours(phase, level)
+                        colours = self.model.colours(phase, level)
                     elif self.set:
                         colours = [[v * level / 25 for v in c] for c in self.block_colours[p]]
                     else:
@@ -561,9 +579,10 @@ class Tables:
             add("TD_OPY", "L", [(0x3CC0 + n) << 8 for n in range(16)])  # move.w Rn,(a6)+
         add("TD_BASE", "L", word(c for v in self.base for c in v))
         rec = []
-        for v, n, t, u0, v0, du, dv in self.faces:
-            rec += [0] + [XSV + i for i in v] + n + [XTEX + t * TEX * TEX // 6 - UV0]
-            rec += [u0, v0, du, dv] if self.ship else [self.palette_of[t] * LEVELS * 64, u0, v0]
+        for i, (v, n, t, u0, v0, du, dv, last_u) in enumerate(self.faces):
+            rec += [0] + [XSV + c for c in v] + ([XHEAD + self.offset[i]] if self.offset else [])
+            rec += n + [XTEX + t * TEX * TEX // 6 - UV0]
+            rec += [u0, v0, du, dv, last_u][:4 + (self.offset is not None)] if self.ship else [self.palette_of[t] * LEVELS * 64, u0, v0]
         add("TD_FACES", "L", word(rec))
         add("TD_TEX", "L", [w for t in range(TEXTURES) for w in self.texture_words(t)])
         if self.pairs:
@@ -726,7 +745,7 @@ class Tables:
             p = [sv[i] for i in v]
             if (p[2][0] - p[0][0]) * (p[3][1] - p[1][1]) - (p[2][1] - p[0][1]) * (p[3][0] - p[1][0]) <= 0:
                 continue
-            heads.setdefault((p[0][2] + p[2][2] >> 1) >> 13, []).append(n)
+            heads.setdefault(((p[0][2] + p[2][2] >> 1) >> 13) + (self.offset[n] if self.offset else 0), []).append(n)
         assert all(0 <= key - first_bucket() < 544 for key in heads)
         page = self.back[:]
         st = {"faces": 0, "spans": 0, "pixels": 0, "units": 2, "palettes": 0, "pairs": 0, "far": 0}
@@ -744,13 +763,13 @@ class Tables:
         for key in sorted(heads, reverse=True):
             for n in reversed(heads[key]):
                 st["faces"] += 1
-                v, normal, t, u0, v0, size_u, size_v = self.faces[n]
+                v, normal, t, u0, v0, size_u, size_v, last_u = self.faces[n]
                 lit = min(M24 >> 1, max(0, sum(2 * a * b for a, b in zip(light, normal)) >> 24))
                 level = (2 * lit * LEVEL_SPAN >> 24) + LEVEL_MIN
                 px, t = self.textures[t], self.palette_of[t]
                 u1, v1 = u0 + size_u, v0 + size_v
                 low, high = min(v0, v1) - INSET, max(v0, v1) + INSET
-                c = [(sv[i][0], sv[i][1], a, b) for i, a, b in zip(v, (u0, u0, u1, u1), (v1, v0, v0, v1))]
+                c = [(sv[i][0], sv[i][1], a, b) for i, a, b in zip(v, (u0, u0, u1, last_u), (v1, v0, v0, v1))]
                 f = [p[1] + 2047 >> 12 for p in c]
                 side = {0: {}, 1: {}}
                 for k in range(4):
@@ -811,7 +830,7 @@ class Tables:
                         continue
                     held = None
                     for x in range(count):
-                        assert -INSET < u - u0 < size_u + INSET and low < w < high
+                        assert min(u0, u1) - INSET < u < max(u0, u1) + INSET and low < w < high
                         col = px[((w * UV >> 16) - UV0) * TEX + (u * UV >> 16) - UV0]
                         page[here + x] = pals[now + (t * LEVELS + level) * 16 + col] & 65535
                         if not self.pairs and col == held:
@@ -876,8 +895,9 @@ def dsp(lod, where):
 def sizes(where):
     found = dict(line.split("equ") for line in open(where + "/torus.inc") if "equ" in line)
     found = {k.strip(): int(v) for k, v in found.items()}
-    display(found["WIDTH"], found["SHIP"])
-    return found["FACES_U"], found["FACES_T"], SETS[found["TEXTURE_SET"]], STREAMS[found["PAIR_STREAM"]]
+    name = SETS[found["TEXTURE_SET"]]
+    display(found["WIDTH"], name)
+    return found["FACES_U"], found["FACES_T"], name, STREAMS[found["PAIR_STREAM"]]
 
 
 def trails(job):
@@ -1002,7 +1022,7 @@ def main():
         raise SystemExit(__doc__)
     where = sys.argv[2]
     if sys.argv[1] == "data":
-        display(int(sys.argv[7]) if len(sys.argv) > 7 else W, "ship" in sys.argv[5:6])
+        display(int(sys.argv[7]) if len(sys.argv) > 7 else W, *sys.argv[5:6] or SETS[:1])
         Tables(*map(int, sys.argv[3:5]), *sys.argv[5:7]).write(where)
         return
     if sys.argv[1] == "dsp":

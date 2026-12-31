@@ -108,7 +108,7 @@ way from its saved scene, has the documented 1,729 vertices, 2,299 triangles and
 - **`space/xwing_*`, `space/tiefighter_*`:** the ships, 256x256 texels each, exactly
   symmetric. Blender makes them from the 2015 game's own coarse meshes: `lod5` is LOD5
   (X-wing 476 triangles, its wings opened; TIE 446, with a window), `fine` the X-wing with LOD4's
-  engines, guns and droid (926). Sources are `xwing_mesh.obj`, `tiefighter_mesh.obj` and their
+  engines, guns and droid (926), which `make xwing` uses, too. Sources are `xwing_mesh.obj`, `tiefighter_mesh.obj` and their
   textures in `lodbench/export/`. Collapsed versions had holes (OPTIMIZATION.md 1.6):
 
   ```sh

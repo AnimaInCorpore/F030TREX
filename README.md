@@ -100,6 +100,12 @@ in the flight and 17.0 in the spin, 4 MB as well.
 No physical Falcon measurements yet ([section 3.23b](OPTIMIZATION.md#323b-projection-on-chip-and-a-textured-interceptor-2026-12-31),
 [3.23c for 640 columns](OPTIMIZATION.md#323c-the-interceptor-at-640-x-240-2026-12-31)).
 
+**The same flight with the X-wing of the chase.** `make xwing` (`_run`, `_test`) builds `XWING.TOS`, `make xwing_hires` (`_run`, `_test`)
+`XWINGHI.TOS` with 640x240 pixels: 660 faces, the chase's textures and glowing engines, same nebula and keys, 4 MB. In the same Hatari
+22.9 pictures/s in the flight on RGB, 22.0 on VGA and 10.5 at 640 columns. The model comes from a locally installed game, as for the chase
+([how to make it](docs/asset-conversion.md#models-of-the-films)), so neither it nor the programs are in this repository
+([section 3.23e](OPTIMIZATION.md#323e-the-chases-x-wing-on-the-interceptors-flight-2026-12-31)).
+
 **A torus drawn by code the DSP writes.** `make torus` builds `TREX/torus/build/TORUS.TOS` (any Falcon with 4 MB, RGB or VGA): 720 faces of
 rock and flowing lava before stars and a nebula. The 16-colour textures lie in the DSP, which sends the 68030 the instructions that draw each picture, about 15.5 a second on RGB and 14.0 on VGA in cycle-exact Hatari `6754f703`.
 `make TORUS_STREAM=pairs torus` sends shorter commands and pairs of colour indices to drawing loops on the 68030.

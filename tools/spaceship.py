@@ -187,7 +187,8 @@ def colours(phase, level):
 
 def pack(panels, size, count):
     """Paint a tile for each panel, once for all that look the same, also in a mirror, and
-    spread the tiles over the sheets. -> panels with sheet, column, row, texels, flipped."""
+    spread the tiles over the sheets. -> panels with sheet, column, row, width and height of the
+    tile, whether it is turned round in U and in V, and whether it is a triangle's."""
     tiles, wanted = {TILE: {}, FINE: {}}, []
     for vertices, normal, paint, i, j in panels:
         port, j = j < 0, max(j, ~j)
@@ -215,7 +216,7 @@ def pack(panels, size, count):
             for y in range(n):
                 dst = (row+n-1-y)*size + col
                 sheets[s][dst:dst+n] = tile[y]
-    return sheets, [(v, normal, *tiles[n][tile], n, flip) for v, normal, n, tile, flip in wanted]
+    return sheets, [(v, normal, *tiles[n][tile], n, n, False, flip, False) for v, normal, n, tile, flip in wanted]
 
 
 # ---- paint: ring i from the bow, the root or the bottom, panel j around it ----------

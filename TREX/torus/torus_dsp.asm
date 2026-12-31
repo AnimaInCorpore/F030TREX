@@ -26,7 +26,7 @@
 ; SHIP inserts first and past byte offsets for all 240 rows between
 ; PAIR_PAL+2 and $4e75. X:$600..$7df holds them in subpixels.
 ; X:0 and Y:0 hold shifted nibbles, Y:$a0..$ee holds span entry offsets (HIRES: up to
-; $130, from $100 on in external memory).
+; $130 or, for the X-wing, $148; from $100 on in external memory).
 ;
 ; Faces come from back to front: buckets of equal depth, no hidden surfaces.
 ;
@@ -47,6 +47,9 @@
 ; X:$3000  corners on the screen: x, y, z;          texture, palette, u, v; SHIP
 ;          edges of a face                          has no palette, but the tile's
 ; X:$3ea9  TOS's loader: not touched                size after u and v, < 0 flips it)
+;
+; RECORD = 15, the X-wing: after the corners XHEAD + an offset to the face's depth, for a
+; better order, and at the end U of the last corner. A triangle's is its first one again.
 ;
 ; x is in 1/512 of a pixel with 255 added at projection for rounding. Its upper
 ; bits are a byte distance shifted left by 8. y is in 1/4096.
@@ -340,7 +343,11 @@ corner_end
 
 	; Light: cosine -> level -> palette
 	move	#light,r2
+	IF	RECORD==15
+	clr	b	(r6)+		; not the offset to the depth
+	ELSE
 	clr	b
+	ENDIF
 	move	x:(r2)+,x0	y:(r6)+,y0
 	mpy	x0,y0,a	x:(r2)+,x0	y:(r6)+,y0
 	mac	x0,y0,a	x:(r2)+,x0	y:(r6)+,y0
@@ -402,6 +409,9 @@ same_palette
 	move	x1,y:(r4)+n4
 	move	a1,y:(r4)+
 	move	x1,y:(r4)+n4
+	IF	RECORD==15
+	move	y:(r6)+,a		; a triangle ends where it started
+	ENDIF
 	move	a1,y:(r4)+
 	move	b1,y:(r4)+
 
@@ -790,7 +800,12 @@ cull_faces
 	move	y:(r6)+,r0
 	move	y:(r6)+,r1
 	move	y:(r6)+,r2
+	IF	RECORD==15
+	move	y:(r6)+,r5
+	move	y:(r6)+n6,r4		; XHEAD + the face's offset to the depth
+	ELSE
 	move	y:(r6)+n6,r5
+	ENDIF
 	move	x:(r2)+n2,a
 	move	x:(r0)+n0,x0
 	sub	x0,a	x:(r5)+n5,b
@@ -809,7 +824,11 @@ cull_faces
 	move	x:(r0),a		; the depth of two opposite corners
 	move	x:(r2),x0
 	add	x0,a	y:<k1024,y0
+	IF	RECORD==15
+	asr	a	r4,b
+	ELSE
 	asr	a	#>XHEAD,b
+	ENDIF
 	move	a1,x0
 	mac	x0,y0,b
 	move	b1,r4
@@ -897,7 +916,7 @@ konsty_copied
 	move	a,x:(r0)+
 	move	#>-1,m3
 	move	#>YFACE+1,r6
-	move	#RECORD-3,n6
+	move	#RECORD-3-(RECORD==15),n6
 	move	#>YFACE,r3
 	move	#RECORD,n3
 	move	#>NVERT,n0

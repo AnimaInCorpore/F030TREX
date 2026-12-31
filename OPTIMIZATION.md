@@ -9270,6 +9270,65 @@ of flights 2, 5, 7, 180 at 640 columns, every twelfth picture.
   picture, and blurred rocks near by. Not recommended for that price.
 - `chase_hires` would gain memory rather than time: its texels lit for all levels take 7.7 of 13.5 MB, pair palettes about 100 KB. With its skies and pages it still needs more than 4 MB.
 
+#### 3.23e The chase's X-wing on the interceptor's flight (2026-12-31)
+
+`make xwing` builds `TREX/torus/build/XWING.TOS`, `make xwing_hires` `XWINGHI.TOS` (640 x 240, RGB or TV); `_run` starts them, `_test` checks them. Programs, nebula, keys and
+`COURSE` are those of 3.23b and 3.23c, the distance is computed for this ship (0.46 to 0.63, 0.53 on average). What differs is `tools/xwing.py`, which needs only Python. It reads `blender/swbf/space/xwing_fine.obj`
+and `.png`, the chase's own files (1.6), local and not in this repository; without them it says so and ends.
+
+**Measured in cycle-exact Hatari `6754f703`, 16 MHz, 4 MB, Videl contention, RGB unless stated.** No physical Falcon. Times in ms. Spin and flight as in 3.23b and 3.23c.
+
+| | Units/stream | Pictures/s | Frame | Background | Draw | Host wait |
+|---|---:|---:|---:|---:|---:|---:|
+| Spin, 256 columns | 11,990 | 25.4 | 39.3 | 9.9 | 17.1 | 11.7 |
+| Spin, 640 columns | 20,714 | 13.4 | 74.6 | 32.3 | 40.8 | 0.9 |
+| Flight, 200 pictures at equal intervals, 256 columns | 14,736 | 22.5 | 44.5 | 12.8 | 21.9 | 9.4 |
+| The same, zoomed out with F as far as it goes | 2,617 | 50.1 | 19.9 | 1.2 | 3.8 | 0.5 |
+| The same at full size, 640 columns | 26,991 | 10.2 | 98.3 | 41.4 | 56.3 | 0.5 |
+| Live by the clock, 256 columns: 688 in 6,015 ticks | | **22.9** | 43.7 | 12.7 | 21.5 | 8.8 |
+| Live, 256 columns, VGA: 662 in 6,017 | | **22.0** | 45.4 | 16.4 | 26.7 | 1.5 |
+| Live, 640 columns: 316 in 6,041 | | **10.5** | 95.6 | 40.1 | 54.2 | 0.3 |
+
+In the flight it is faster than the interceptor (19.2, 19.0 and 9.5 live), as it has less surface: 15,400 pixels a picture with overdraw at 256 columns, 38,400 at 640. In the spin at 640 it is slower:
+between the open wings lies much background, and the whole interval of a row is restored.
+
+**Mesh.** 926 triangles, of which the second half mirrors the first. `mesh` treats one half and mirrors the result:
+
+- Two triangles within 8 degrees that make a convex quad become one face, the most rectangular pairs first. A single triangle is a face whose last corner is its first one.
+- Edges above 90 units (of a radius of 250) are halved, in all faces that have them and on through the opposite edge of a quad, so no corner lies on a neighbour's edge, but for the housing that is trimmed below. This is only for the length of spans:
+  165 pixels at 640 columns (`SPAN_LIMIT`), 67 at 256. The loops there have 168 pixels, `PAIR_PAL` 1,168 and `PAIR_BASE` 1,172, and the entries reach Y:$148. More than 166 would leave only two rows a piece.
+- The engines' light is four hexagons of six triangles each, as large and at the same places as in the chase.
+- 732 vertices and 660 faces: X to $3E33, Y to $3B3F.
+
+**An offset to each face's depth, against sorting errors.** The game's mesh was made for a depth buffer, and one depth for a face cannot be right for long narrow faces beside wide ones. So each record has a word more, which is added
+to the depth of the face's middle (in 1/1024, the width of a bucket). The generator finds them (`offsets`): in 100 views of the flight it notes, on every third row and as many columns, which face must come after which other; then each face in turn takes the offset with the
+fewest wrong pixels while the others keep theirs, until nothing changes, at most 12 rounds. That takes a few seconds of each build. An offset may go 60 buckets far and never out of the 544 there are.
+
+In the DSP it costs one external read a face and no program word: the record holds `XHEAD + offset`, which goes through R4 and replaces the constant that was added there.
+
+**Trimmed.** What goes through another face has no right place in any order. `trim` lets the wings' inner sides start in the hull's side instead of its middle and ends the upper engines' housing at the wing's front, where the
+game's mesh ends the lower one. It leaves out what no direction shows, or next to nothing: the wing's skin inside the hull and the nozzles' inside behind the light.
+
+| Pixels that show another face than a depth buffer would, 99 views at 256 columns, others than those fitted | A picture | Of the ship | At most |
+|---|---:|---:|---:|
+| Neither (618 faces) | 238 | 2.15 % | 735 |
+| Offsets only (618 faces) | 84 | 0.76 % | 188 |
+| Trimmed only | 143 | 1.29 % | 398 |
+| **Both** | 52 | 0.47 % | 157 |
+
+The first row was counted at every 60th tick, the others at every 61st. The offsets fit this flight; free views would need a fit to views from all sides (a trial, which could also turn the corners of a face, brought 2.7 to 0.6 %, counted on the fitted views).
+The interceptor has room for them, 12,821 of 13,312 words, but only 0.26 % without.
+
+**Textures.** Each face of a half has a tile of its own, 319 with the light, sampled nine times a texel from the chase's 256 x 256 page, with the chase's contrast. The largest density at which all tiles fit the four sheets is found by bisection: 17.9 texels a metre,
+about one a row at the usual distance. Port and starboard share a tile. A triangle has one half of a tile and its mirror image the other, which holds the same colours turned about the longest side. 13 colours are the page's, by k-means; three are the
+engines', which ignore the light and pulse in the eight phases. The light levels are tinted as in the chase.
+
+**The 15-word record:** link, four corners, `XHEAD + offset`, normal, texture, u, v, their steps, u of the last corner. That last word is what makes a triangle's picture exact: with corners a, b, c, a the usual u1 would tear it. It costs one program word.
+Everything is under `RECORD==15`: the interceptor's and the torus's programs are the same to the byte as before. DSP program: P:$1FD and P:$2A6 at 256 columns (two on-chip words left), P:$1F4 and P:$2D3 at 640.
+
+**Checked:** `make xwing_test` and `xwing_hires_test`, on RGB: eight pages each with all row bounds, and 1,546,758 and 2,672,096 units, equal to the model's. Of the whole flight 50 pages at each width and 25 zoomed out equal, and all units over 201 streams. No unit lost in any run.
+The model asserts for every pixel that it stays in its tile.
+
 ## 4. Work already assigned to the DSP
 
 The current DSP program keeps the static vertex mesh, the packed triangle
