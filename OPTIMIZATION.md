@@ -9037,6 +9037,45 @@ the outline checks. The 72 zoom views of 3.23 also matched the native pages and 
 of stream words in every view. The pair benchmark now checks total units including the extra stream against
 the model, since every span length determines its word count regardless of colours.
 
+**Two indices with one read: priced, not built (2027-01-01).** `move.l (a0)+,d3`, draw with `d3.w`, `swap d3`, draw again, instead of two `move.w (a0)+,d3`.
+Throwaway test: 32 pairs unrolled, 4,096 a pass, both caches on, 320 x 200 desktop mode with Videl contention, no DMA running. Hatari `6754f703`, cycle-exact; no physical Falcon.
+
+| Clocks for two pixels | 256 pairs at random | 8 different pairs |
+|---|---:|---:|
+| Now, two `move.w` | 28.2 | 22.8 |
+| One `move.l`, one `swap`: draws the second pair first | 27.1 | 21.5 |
+| The same with a second `swap`, in the right order | 29.2 | 23.6 |
+
+It saves no bus cycles: the RAM is 16 bits wide, so a long takes two, and the data cache has fetched the second word already. A `swap` behind a write is partly hidden by it; the one behind the read costs its full 4 clocks.
+The faster form needs pairs swapped in the stream, entries in steps of four pixels and three kinds of tail. *Upper limit, computed without these:* 0.3 ms of a 45 ms asteroid picture at 256 columns, 0.8 ms of 92 at 640. Spans there have 4.7 and 10.4 pixels on average, so the tails may well cost more.
+
+**`movem.w (a0)+,d0-d6`, then a `move.l (a1,dn.l*4),(a6)+` for each register: priced, not built (2027-01-01).** `movem.w` extends the sign, so indices of 0 to 255 need nothing else, and the order is right. Same test; blocks of 20 to 32 pairs, and their own loop's overhead (0.5 to 0.9 clocks) is in the numbers.
+
+| Clocks for two pixels, by registers a `movem` | `move.w` each | 1 | 2 | 3 | 4 | 5 | 7 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 256 pairs at random | 28.8 | 38.3 | 30.7 | 28.5 | 27.1 | 26.7 | 25.7 |
+| 8 different pairs | 23.3 | 32.8 | 24.8 | 22.5 | 21.0 | 20.4 | 19.4 |
+
+About 15 clocks a `movem` and 23 or 17 a pair (fitted), against 28 or 23: it pays from three pairs on, and 11 to 18 % with seven.
+In the asteroid film (model, 128 pictures) 72 % of the spans have at most two full pairs at 256 columns, and 47 % at 640, where spans of eight pairs and more hold 62 % of the pairs.
+*Upper limit, computed with the best choice for every span and nothing for choosing:* 0.3 to 0.4 ms a picture at 256 columns, where the DSP sets the pace and the 68030 would only wait longer, and 1.4 to 1.7 ms of 92 at 640.
+One cannot jump into the middle of a `movem`, so each length below seven needs code of its own, for even and odd spans, in an instruction cache of 256 bytes that the two loops share now. D2 is taken as well.
+
+**`movem.l` with two indices a register and a `swap` between them: no better (2027-01-01).** The DSP would have to send the two words of each long the other way round. Same test, 24 or 28 pairs a block, the empty loop taken off:
+
+| Clocks for two pixels | 256 pairs at random | 8 different pairs |
+|---|---:|---:|
+| Now, `move.w` each | 28.2 | 22.8 |
+| `movem.w`, 4 registers, 4 pairs | 26.5 | 20.5 |
+| `movem.w`, 7 registers, 7 pairs | 25.2 | 18.8 |
+| `movem.l`, 2 registers, 4 pairs | 27.7 | 22.0 |
+| `movem.l`, 4 registers, 8 pairs | 25.8 | 20.0 |
+| `movem.l`, 7 registers, 14 pairs | 25.1 | 19.0 |
+| The same, first all lower halves, then all upper ones | 25.1 | 19.0 |
+
+One `movem` less for 14 pairs is paid for by seven `swap`. Below eight pairs `movem.w` is faster, above it the difference is 5 clocks a span at most, less than 0.1 ms a picture of the film at 640 columns (computed).
+What is left is mostly the bus: an index, a table entry and two pixels are five accesses of 16 bits, and at 4 clocks each that is 20 of the 25 clocks. With few different pairs the data cache saves table reads.
+
 #### 3.23b Projection on chip and a textured interceptor (2026-12-31)
 
 `make spaceship` builds `TREX/torus/build/SHIP.TOS` in a separate build from the torus.
