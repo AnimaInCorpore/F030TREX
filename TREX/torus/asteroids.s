@@ -1,5 +1,5 @@
 ; -----------------------------------------------------------------------------
-; Asteroid field: an X-wing among rocks, in shots with cameras that move and pan
+; Asteroid field: an X-wing dodges rocks, in one endless take with a camera that moves and pans
 ;
 ; Counterpart of asteroids_dsp.asm; OPTIMIZATION.md section 3.23f has the results.  The
 ; textures lie in the DSP, 4 bits a texel, and come over the SSI and the sound DMA's record
@@ -14,7 +14,8 @@
 ; + 640 * row of it whatever the window shows, so that a row that leaves on one side runs into the
 ; next on the other.  Only what a pan uncovers has to be copied, see restore_page.
 ;
-; The 68030 has the film: camera, ship and window, and the rocks of each shot.  For each picture
+; The 68030 has the film: camera, ship and window, and for each of its parts ("shots", without a
+; cut between them) the rocks that are seen in it.  For each picture
 ; it sends the DSP the objects that are seen, farthest first, each with its matrix, light
 ; and place.  Every object is a ball for all this: balls that do not touch each other can
 ; be sorted by the length of the tangent to them, whatever their size.
@@ -22,7 +23,8 @@
 ; The DSP works one picture ahead.  Of its stream the bounds of each object stay in memory until
 ; the page is used again: that is what gets the sky back then.  So there are PAGES + 2 buffers.
 ;
-; Keys: Space stops and starts the film, the right arrow goes to the next shot, Esc leaves.
+; Keys: Space stops and starts the film, the right arrow goes ten seconds on, Esc leaves.  Before
+; the film a picture is shown, if there is one; these keys end it.
 ;
 ; BENCH=n   n pictures FLY_STEP ticks apart, then TORUS.RES (see results)
 ; CHECK=k   save every k-th picture to SHOTnn.BIN
@@ -41,7 +43,7 @@ PAGES		equ	3
 CODES		equ	PAGES+2
 	if	HIRES
 PAGE_BYTES	equ	LINE_BYTES*SKY_ROWS+SKY_BYTES-LINE_BYTES
-CODE_BYTES	equ	80*1024			; seen: 67 KB
+CODE_BYTES	equ	80*1024			; the longest: 75 KB
 	else
 PAGE_BYTES	equ	LINE_BYTES*SKY_ROWS
 CODE_BYTES	equ	64*1024
@@ -49,6 +51,7 @@ CODE_BYTES	equ	64*1024
 FLUSH		equ	33			; as in asteroids_dsp.asm
 OBJECT		equ	18			; longs the DSP gets for one
 LISTED		equ	(MOST_OBJECTS+1)*4	; bytes of a page's list of bounds
+SKIP		equ	FILM_TICKS/8			; a power of 2
 
 ; The film: a record every EVERY ticks
 F_EYE		equ	0			; 3 longs, 1/65536 of a unit
@@ -65,7 +68,7 @@ S_BYTES		equ	16
 ; A rock; the ship is made to look like one
 R_PLACE		equ	0			; 3 longs
 R_SIZE		equ	12			; 65536 * K_Z * radius / the mesh's radius
-R_SQUARE	equ	16			; (256 * radius)^2
+R_SQUARE	equ	16			; (128 * radius)^2
 R_TURNS		equ	20			; matrix and light for each step of a turn, from data on
 R_PHASE		equ	24			; 65536 a turn
 R_RATE		equ	26			; a tick
@@ -126,14 +129,21 @@ start
 	move.l	#page_memory+255,d0
 	clr.b	d0
 	move.l	d0,page_base
-	bsr	fill_pages
-	bsr	video_open
+	bsr	video_open			; dark: nothing is on the pages yet
 	bsr	keys_open
 	movec	cacr,d0
 	move.l	d0,old_cache
 	ori.w	#$0900,d0			; enable and clear the data cache
 	movec	d0,cacr
+	ifnd	BENCH
+	if	INTRO
+	bsr	intro
+	endc
+	endc
+	tst.b	leave
+	bne.s	.left
 	bsr	run
+.left
 	move.l	old_cache,d0
 	ori.w	#$0808,d0
 	movec	d0,cacr
@@ -284,6 +294,13 @@ run
 	move.l	d0,rate_ticks
 	move.l	d0,start_ticks
 	bsr	scene
+	move.l	HZ200.w,-(sp)			; two pages get their sky while the first one is dark
+	moveq	#2,d0
+	bsr	fill_page
+	moveq	#1,d0
+	bsr	fill_page
+	move.l	(sp)+,d0
+	bsr	stand_still
 	bsr	order
 	bsr	scene
 .picture
@@ -329,7 +346,17 @@ run
 	move.l	d0,flip_blank
 	move.l	draw_window,d0
 	bsr	video_base
-	addq.l	#1,pictures
+	tst.l	pictures
+	bne.s	.lit
+	move.l	HZ200.w,-(sp)			; the dark page goes off the screen now
+.off	move.l	BLANKS.w,d0
+	cmp.l	flip_blank,d0
+	beq.s	.off
+	moveq	#0,d0
+	bsr	fill_page
+	move.l	(sp)+,d0
+	bsr	stand_still
+.lit	addq.l	#1,pictures
 	tst.b	leave
 	beq	.picture
 	bsr	dsp_answer
@@ -340,6 +367,12 @@ run
 	rts
 .dead	st	dead
 	bra	record_stop
+stand_still				; the film did not go on since D0
+	sub.l	HZ200.w,d0
+	sub.l	d0,last_ticks
+	sub.l	d0,rate_ticks
+	sub.l	d0,start_ticks
+	rts
 
 ; Each command starts with a byte offset from .even, then an unsigned pixel index from the row
 ; that the last .base gave, or what the handler wants.  D1 and D3 stay zero-extended.
@@ -498,12 +531,8 @@ motion
 	tst.b	skip_shot
 	beq.s	.stay
 	sf	skip_shot
-	divul.l	#FILM_TICKS,d1:d0
-	lea	data+TD_SHOTS,a0
-.later	lea	S_BYTES(a0),a0			; the last shot is followed by the end of the film
-	cmp.l	(a0),d1
-	bhs.s	.later
-	move.l	(a0),d0
+	addi.l	#SKIP,d0			; to the next eighth of the film
+	andi.l	#-SKIP,d0
 .stay	move.l	d0,moved
 	endc
 	divul.l	#FILM_TICKS,d1:d0
@@ -695,6 +724,11 @@ look
 	neg.l	d5
 .right	cmp.l	d4,d5
 	bge	.out
+	move.l	d2,d6				; up and down 27/16: beyond that the matrix's row
+	lsr.l	#2,d6				; for y would not fit into 24 bits
+	sub.l	d6,d4
+	lsr.l	#2,d6
+	sub.l	d6,d4
 	move.l	d1,d6
 	bpl.s	.below
 	neg.l	d6
@@ -714,18 +748,19 @@ look
 	blo	.out
 	move.l	d3,a2				; Q
 
-	; Tangent to the ball: (d / 256)^2 - radius^2
+	; Tangent to the ball: (d / 512)^2 - radius^2; 370 units fit
 	move.l	d0,a0				; signs
 	move.l	d1,a1
+	moveq	#9,d4
 	moveq	#0,d3
-	asr.l	#8,d0
+	asr.l	d4,d0
 	muls.l	d0,d0
 	add.l	d0,d3
-	asr.l	#8,d1
+	asr.l	d4,d1
 	muls.l	d1,d1
 	add.l	d1,d3
 	move.l	d2,d0
-	asr.l	#8,d0
+	asr.l	d4,d0
 	muls.l	d0,d0
 	add.l	d0,d3
 	sub.l	R_SQUARE(a3),d3
@@ -769,7 +804,12 @@ look
 	move.w	a2,d4
 	mulu.w	#5,d4
 	lsr.l	#4,d4
-	move.w	d4,d5
+	cmpa.w	#LOD_3+(127<<LOD_SLOW_3),a2
+	bge.s	.inside
+	move.w	d4,d5				; the coarsest body sticks out of its ball
+	lsr.w	#1,d5
+	add.w	d5,d4
+.inside	move.w	d4,d5
 	mulu.w	d5,d5
 	moveq	#14,d0
 	lsr.l	d0,d5
@@ -786,22 +826,54 @@ look
 	bne.s	.rock
 	lea	ship_turn,a4
 	moveq	#0,d5				; its mesh is the first
-	bra.s	.turned
+	bra	.turned
 .rock	move.w	shot_tick,d0
 	muls.w	R_RATE(a3),d0
 	add.w	R_PHASE(a3),d0
-	lsr.w	#6,d0
+	moveq	#127,d1
+	and.w	d0,d1				; from one step of the table to the next
+	lsr.w	#7,d0
 	mulu.w	#24,d0
 	lea	data,a4
 	add.l	R_TURNS(a3),a4
 	add.l	d0,a4
 	moveq	#1*8,d5				; the nearer, the more faces
 	cmpi.w	#LOD_1,d7
-	bhs.s	.turned
+	blo.s	.smaller
+	lea	rock_turn,a2			; a large one: between the steps
+	moveq	#12-1,d4
+.mix	move.w	24(a4),d2
+	move.w	(a4)+,d3
+	sub.w	d3,d2
+	muls.w	d1,d2
+	asr.l	#7,d2
+	add.w	d3,d2
+	move.w	d2,(a2)+
+	dbra	d4,.mix
+	lea	rock_turn,a4
+	move.w	d7,d0
+	subi.w	#LOD_1,d0
+	lsr.w	#LOD_SLOW_1,d0
+	bra.s	.grown
+.smaller
 	addq.w	#8,d5
-	cmpi.w	#LOD_2,d7
-	bhs.s	.turned
+	move.w	d7,d0
+	subi.w	#LOD_2,d0
+	bhs.s	.middle
 	addq.w	#8,d5
+	addi.w	#LOD_2-LOD_3,d0
+	bcs.s	.little
+	addq.w	#8,d5
+	bra.s	.turned
+.little	lsr.w	#LOD_SLOW_3,d0
+	bra.s	.grown
+.middle	lsr.w	#LOD_SLOW_2,d0
+.grown	moveq	#127,d1				; as it comes nearer it grows from the coarser mesh's
+	sub.w	d0,d1				; body into its own: how much of that is left
+	bcs.s	.turned
+	swap	d6
+	move.w	d1,d6
+	swap	d6
 .turned	andi.w	#1,d6
 	or.w	d5,d6				; mesh and clipping
 
@@ -872,10 +944,8 @@ look
 	moveq	#11,d1
 	lsl.l	d1,d0
 	move.l	d0,(a6)+
-	moveq	#0,d0
-	move.w	d6,d0
-	or.w	R_SHAPE(a3),d0
-	move.l	d0,(a6)+
+	or.w	R_SHAPE(a3),d6
+	move.l	d6,(a6)+
 
 	; Into the row, before what is nearer
 	move.l	distance,d0
@@ -996,17 +1066,17 @@ restore_page
 	movem.l	(sp)+,d7/a5
 	rts
 
-fill_pages				; the sky on all of them
-	move.l	page_base,a1
-	moveq	#PAGES-1,d1
-.page	lea	data+TD_BACK,a0
+fill_page				; the sky on page D0
+	mulu.l	#PAGE_BYTES,d0
+	add.l	page_base,d0
+	move.l	d0,a1
+	lea	data+TD_BACK,a0
 	move.w	#PAGE_BYTES/16-1,d0
 .copy	move.l	(a0)+,(a1)+
 	move.l	(a0)+,(a1)+
 	move.l	(a0)+,(a1)+
 	move.l	(a0)+,(a1)+
 	dbra	d0,.copy
-	dbra	d1,.page
 	rts
 	else
 ; First the sky where the old picture's objects were, in the old window; then what the new
@@ -1169,20 +1239,16 @@ sky_block
 	dbra	d7,.row
 	rts
 
-fill_pages				; WINDOWS says that all show the sky's corner
-	moveq	#PAGES-1,d0
-.page	move.l	d0,-(sp)
+fill_page				; the sky on page D0, as far as the next picture shows it
+	lea	windows,a0
+	move.l	scene_at,(a0,d0.l*4)
 	mulu.l	#PAGE_BYTES,d0
 	add.l	page_base,d0
 	move.l	d0,draw_page
-	moveq	#0,d0
-	moveq	#0,d1
+	movem.w	scene_at,d0/d1
 	move.w	#WINDOW,d2
 	move.w	#WINDOW_ROWS,d7
-	bsr.s	sky_block
-	move.l	(sp)+,d0
-	dbra	d0,.page
-	rts
+	bra	sky_block
 	endc
 
 	ifnd	BENCH
@@ -1270,6 +1336,169 @@ show_rate
 .none	rts
 	endc
 
+	ifnd	BENCH
+	if	INTRO
+; -----------------------------------------------------------------------------
+; The picture before the film comes out of the dark, stays and goes again; Space, the right arrow
+; and Esc end it.  Each row has one colour, and in some lie pixels (tools/intro_picture.py).
+; Ends with the first page on the screen, dark.
+; -----------------------------------------------------------------------------
+INTRO_DARK	equ	100			; ticks: a monitor needs a moment for the new mode
+INTRO_IN	equ	400
+INTRO_STAY	equ	200
+INTRO_OUT	equ	400
+intro
+	moveq	#INTRO_DARK,d0
+	add.l	HZ200.w,d0
+	move.l	d0,intro_start
+.look	move.b	keys+KEY_SPACE,d0
+	or.b	keys+KEY_RIGHT,d0
+	or.b	leave,d0
+	bne.s	.end
+	move.l	HZ200.w,d0
+	sub.l	intro_start,d0
+	bmi.s	.look
+	move.l	#INTRO_IN+INTRO_STAY+INTRO_OUT,d1
+	sub.l	d0,d1				; what is left
+	bls.s	.end
+	lsl.l	#8,d0
+	divu.w	#INTRO_IN,d0
+	lsl.l	#8,d1
+	divu.w	#INTRO_OUT,d1
+	cmp.w	d1,d0
+	bls.s	.rising
+	move.w	d1,d0
+.rising	cmpi.w	#256,d0
+	bls.s	.level
+	move.w	#256,d0
+.level	cmp.w	intro_level,d0
+	beq.s	.look
+	move.w	d0,intro_level
+	bsr.s	intro_show
+	bra.s	.look
+.end	clr.w	intro_level
+.dark	bsr.s	intro_show			; all three pages
+	tst.w	intro_page
+	bne.s	.dark
+.off	move.l	BLANKS.w,d0
+	cmp.l	flip_blank,d0
+	beq.s	.off
+	sf	stopped				; these keys were not for the film
+	sf	skip_shot
+	rts
+
+intro_show				; on the next page
+	moveq	#0,d0
+	move.w	intro_page,d0
+	addq.w	#1,d0
+	cmpi.w	#PAGES,d0
+	blo.s	.page
+	moveq	#0,d0
+.page	move.w	d0,intro_page
+	mulu.l	#PAGE_BYTES,d0
+	add.l	page_base,d0
+	move.l	d0,-(sp)
+	move.l	d0,a2
+	bsr.s	intro_draw
+.blank	move.l	BLANKS.w,d0			; the page before the last one has to be off the screen
+	cmp.l	flip_blank,d0
+	beq.s	.blank
+	move.l	d0,flip_blank
+	move.l	(sp)+,d0
+	bra	video_base
+
+; A pixel \2 of colour D0-D2 at place \1 of four, which round differently.  Changes d4; D5 = 11.
+DITHER	macro
+	move.w	d0,\2
+	addi.w	#(2*\1+1)*256,\2
+	andi.w	#$f800,\2
+	move.w	d1,d4
+	addi.w	#(2*\1+1)*128,d4
+	andi.w	#$fc00,d4
+	lsr.w	#5,d4
+	or.w	d4,\2
+	move.w	d2,d4
+	addi.w	#(2*\1+1)*256,d4
+	lsr.w	d5,d4
+	or.w	d4,\2
+	endm
+; The next colour at (A0)+, as bright as D7 says, 256 = as it is
+COLOUR	macro
+	movem.w	(a0)+,d0-d2
+	mulu.w	d7,d0
+	lsr.l	#8,d0
+	mulu.w	d7,d1
+	lsr.l	#8,d1
+	mulu.w	d7,d2
+	lsr.l	#8,d2
+	endm
+
+intro_draw				; A2 = the page
+	move.w	intro_level,d7
+	moveq	#11,d5
+	lea	data+TD_INTRO_COLOURS,a0	; the pixels' colours at each of the four places
+	lea	intro_colours,a1
+	move.w	#INTRO-1,d6
+.colour	COLOUR
+	DITHER	0,d3
+	move.w	d3,(a1)
+	DITHER	2,d3
+	move.w	d3,2*INTRO(a1)
+	DITHER	3,d3
+	move.w	d3,4*INTRO(a1)
+	DITHER	1,d3
+	move.w	d3,6*INTRO(a1)
+	addq.l	#2,a1
+	dbra	d6,.colour
+
+	lea	data+TD_INTRO_ROWS,a0
+	lea	intro_colours,a5
+	moveq	#WINDOW_ROWS/2-1,d6
+.rows	COLOUR
+	DITHER	0,d3
+	swap	d3
+	DITHER	2,d3
+	bsr.s	.row
+	lea	4*INTRO(a5),a5
+	COLOUR
+	DITHER	3,d3
+	swap	d3
+	DITHER	1,d3
+	bsr.s	.row
+	lea	-4*INTRO(a5),a5
+	dbra	d6,.rows
+	rts
+
+; A row of the two pixels D3, and the pixels in it
+.row	lea	WINDOW*2(a2),a3
+	move.l	d3,d0
+	move.l	d3,d1
+	move.l	d3,d2
+	move.l	d3,d4
+	move.l	d3,a1
+	move.l	d3,a4
+	move.l	d3,a6
+	rept	WINDOW/16
+	movem.l	d0-d4/a1/a4/a6,-(a3)
+	endr
+	movem.w	(a0)+,d0/d1			; where, how many pairs less 1
+	move.l	(a0)+,a1
+	tst.w	d1
+	bmi.s	.none
+	add.l	#data,a1
+	lea	(a2,d0.w),a3
+	lea	2*INTRO(a5),a6
+	moveq	#0,d0
+.pair	move.b	(a1)+,d0
+	move.w	(a5,d0.w*2),(a3)+
+	move.b	(a1)+,d0
+	move.w	(a6,d0.w*2),(a3)+
+	dbra	d1,.pair
+.none	lea	LINE_BYTES(a2),a2
+	rts
+	endc
+	endc
+
 ; -----------------------------------------------------------------------------
 ; Video: 256x240 true colour with wide pixels out of longer lines, HIRES 640x240, as in torus.s
 ; -----------------------------------------------------------------------------
@@ -1346,14 +1575,27 @@ video_close
 	move.w	old_spshift,$ffff8266.w
 	move.b	old_shift,$ffff8260.w
 	move.w	old_sync,$ffff820a.w
-	move.l	old_physbase,d0
+	move.l	old_physbase,d0				; and on into VIDEO_BASE
+
+; The Videl takes the address when it fetches the first line.  If that comes between two of the
+; three bytes, a whole frame shows the wrong place.  So no interrupt may part them, and they wait
+; while the beam is near that line: from 4 half lines before VDB to 3 after it.  Changes d0, d1.
 video_base				; d0 = address; the low byte goes last
+	move.w	sr,-(sp)
+.near	move.w	(sp),sr				; interrupts may come in here
+	ori.w	#$700,sr
+	move.w	$ffff82a0.w,d1			; VFC, the half line the beam is in
+	sub.w	$ffff82a8.w,d1			; VDB
+	addq.w	#4,d1
+	cmpi.w	#8,d1
+	blo.s	.near
 	swap	d0
 	move.b	d0,$ffff8201.w
 	swap	d0
 	move.w	d0,-(sp)
 	move.b	(sp)+,$ffff8203.w
 	move.b	d0,$ffff820d.w
+	move.w	(sp)+,sr
 	rts
 
 ; -----------------------------------------------------------------------------
@@ -1476,7 +1718,8 @@ dsp_loads
 	dc.l	1,0,16,data+TD_OPX
 	dc.l	2,0,16,data+TD_OPY
 	dc.l	2,$a0,MOST+1,data+TD_DISP
-	dc.l	1,$800,2048,data+TD_INV
+	dc.l	1,$800,INV_WORDS,data+TD_INV
+	dc.l	1,XSHAPES,SHAPE_WORDS,data+TD_SHAPES	; mixtures, and the coarser bodies
 	dc.l	1,$1800,4*1536,data+TD_TEX
 	dc.l	2,LOW_ROOM,LOW_WORDS,data+TD_LOW	; meshes
 	dc.l	2,$c00,HIGH_WORDS,data+TD_HIGH
@@ -1551,6 +1794,14 @@ draw_list	ds.l	1
 draw_index	ds.w	1
 	even
 flip_blank	ds.l	1
+	ifnd	BENCH
+	if	INTRO
+intro_start	ds.l	1
+intro_level	ds.w	1
+intro_page	ds.w	1
+intro_colours	ds.w	4*INTRO
+	endc
+	endc
 step		ds.l	1
 moved		ds.l	1
 last_ticks	ds.l	1
@@ -1565,6 +1816,7 @@ place_y		ds.l	1
 distance	ds.l	1
 item		ds.l	1
 shot_tick	ds.w	1
+rock_turn	ds.w	12
 ship_turn	ds.w	9+3			; matrix and light
 seen_count	ds.w	1
 seen		ds.l	2*MOST_OBJECTS		; distance, address of what the DSP gets

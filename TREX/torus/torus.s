@@ -1283,13 +1283,27 @@ video_close
 	move.b	old_shift,$ffff8260.w
 	move.w	old_sync,$ffff820a.w
 	move.l	old_physbase,d0
+	bra.s	video_base
+
+; The Videl takes the address when it fetches the first line.  If that comes between two of the
+; three bytes, a whole frame shows the wrong place.  So no interrupt may part them, and they wait
+; while the beam is near that line: from 4 half lines before VDB to 3 after it.  Changes d0, d1.
 video_base				; d0 = address; the low byte goes last
+	move.w	sr,-(sp)
+.near	move.w	(sp),sr				; interrupts may come in here
+	ori.w	#$700,sr
+	move.w	$ffff82a0.w,d1			; VFC, the half line the beam is in
+	sub.w	$ffff82a8.w,d1			; VDB
+	addq.w	#4,d1
+	cmpi.w	#8,d1
+	blo.s	.near
 	swap	d0
 	move.b	d0,$ffff8201.w
 	swap	d0
 	move.w	d0,-(sp)
 	move.b	(sp)+,$ffff8203.w
 	move.b	d0,$ffff820d.w
+	move.w	(sp)+,sr
 	rts
 
 ; -----------------------------------------------------------------------------

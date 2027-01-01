@@ -6290,14 +6290,11 @@ video_restore_registers
 	move.l	video_old_physbase,d0
 	bra	video_set_base
 
-; Point Videl at the buffer in d0.  Clobbers d0.
+; Point Videl at the buffer in d0.  Clobbers d0.  The routine is the last thing
+; in the text section and this keeps the old one's 18 bytes, so nothing moves.
 video_set_base
-	move.b	d0,$ffff820d.w			; bits 7..0
-	lsr.l	#8,d0
-	move.b	d0,$ffff8203.w			; bits 15..8
-	lsr.l	#8,d0
-	move.b	d0,$ffff8201.w			; bits 23..16
-	rts
+	bra.w	video_set_base_safe
+	ds.b	14
 
 	ifd	TREX_BACKDROP
 ; Each row descriptor is (byte column, longword count minus one). Three
@@ -9559,6 +9556,30 @@ info_text	dc.b	27,"E",27,"f"		; 40 columns at most
 	even
 	ds.b	512-(*-info_page)
 	endc
+
+; Videl takes the address when it fetches the first line.  If that comes between
+; two of the three bytes, a whole frame shows the wrong place.  So no interrupt
+; may part them, and they wait while the beam is near that line: from 4 half
+; lines before VDB to 3 after it.
+video_set_base_safe
+	move.l	d1,-(sp)
+	move.w	sr,-(sp)
+.near	move.w	(sp),sr				; interrupts may come in here
+	ori.w	#$700,sr
+	move.w	$ffff82a0.w,d1			; VFC, the half line the beam is in
+	sub.w	$ffff82a8.w,d1			; VDB
+	addq.w	#4,d1
+	cmpi.w	#8,d1
+	blo.s	.near
+	move.b	d0,$ffff820d.w			; bits 7..0
+	lsr.l	#8,d0
+	move.b	d0,$ffff8203.w			; bits 15..8
+	lsr.l	#8,d0
+	move.b	d0,$ffff8201.w			; bits 23..16
+	move.w	(sp)+,sr
+	move.l	(sp)+,d1
+	rts
+	ds.b	256-(*-video_set_base_safe)	; the data stay in their cache lines
 
 	data
 

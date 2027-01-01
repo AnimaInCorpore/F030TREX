@@ -9331,30 +9331,38 @@ The model asserts for every pixel that it stays in its tile.
 
 #### 3.23f An X-wing in an asteroid field: many objects, a camera that moves and pans (2026-12-31)
 
-`make asteroids` builds `TREX/torus/build/ASTEROID.TOS` (256 x 240, RGB or VGA, 4 MB), `asteroids_run` starts it, `asteroids_test` checks it. Eight shots, 52.7 s, then again from the start: behind the ship round four great rocks, each on the other side; a loop close above a giant's ground; out of the
-depth in a corkscrew round a rock and past the camera; beside it, over one rock and under the next, with a sweep over the whole sky and a roll; an eight round two giants; ahead of it, looking back; behind the greatest rock and back past the camera; on edge through a gap, up behind
-one of the two and over the camera. 204 rocks, those it swings round with a radius of 1.02 to 2.1 units, 4 to 8 times the ship's. (Film and rocks were redone the same day: the first film had 45.9 s, 257 rocks and one shape in four stretches.)
-Space stops the film, the right arrow goes to the next shot (also while it is stopped), Esc leaves. It needs the X-wing's two local files, as 3.23e does.
-Programs of its own, `TREX/torus/asteroids.s` and `asteroids_dsp.asm`, made from 3.23e's; `torus.s`, `torus_dsp.asm` and `make_torus_demo.py` are unchanged, and the six programs built from them (native and pair torus, interceptor and X-wing at both widths) came out the same to the byte.
+`make asteroids` builds `TREX/torus/build/ASTEROID.TOS` (256 x 240, RGB or VGA, 4 MB), `asteroids_run` starts it, `asteroids_test` checks it. One take without a cut and without an end: a round of 16,384 ticks (81.9 s), after which ship, camera, rocks and their turns are where they were.
+The film is the fourth one (2027-01-01; the third, of the same day, turned from side to side every 2.3 s and had three levels of detail; before it eight shots of 52.7 s with 204 rocks, and a first one of 45.9 s). A picture comes before it, see *The intro*. Space stops the film, the right arrow goes on to its next eighth (10.2 s), Esc leaves. It needs the X-wing's two local files, as 3.23e does.
+Programs of its own, `TREX/torus/asteroids.s` and `asteroids_dsp.asm`, made from 3.23e's.
 
-**Measured in cycle-exact Hatari `bb1c5b80`, 16 MHz, 4 MB, Videl contention.** No physical Falcon. Times in ms.
+**Measured in cycle-exact Hatari `6754f703`, 16 MHz, 4 MB, Videl contention.** No physical Falcon. Times in ms.
 
 | | Pictures/s | Frame | Background | Draw | Host wait |
 |---|---:|---:|---:|---:|---:|
-| Live by the clock, RGB: 1,470 in 10,862 ticks | **27.1** | 36.9 | 5.9 | 10.1 | 15.7 |
-| Live, VGA: 1,470 in 10,852 | **27.1** | 36.9 | 7.2 | 12.5 | 11.2 |
-| 128 pictures at equal intervals of the film, RGB | 24.8 | 40.4 | 6.7 | 11.7 | 16.4 |
-| The same, VGA | 24.5 | 40.8 | 8.2 | 14.4 | 11.8 |
-| The first film at equal intervals, RGB | 24.2 | 41.4 | 6.6 | 11.8 | 15.6 |
+| Live by the clock, one round, RGB: 1,865 in 16,389 ticks | **22.8** | 43.9 | 6.7 | 12.2 | 16.0 |
+| Live, VGA: 1,863 in 16,395 | **22.7** | 44.0 | 8.5 | 14.9 | 9.7 |
+| 128 pictures at equal intervals of the film, RGB | 22.1 | 45.3 | 6.8 | 12.5 | 16.4 |
+| The third film, live, RGB | 19.3 | 51.9 | 8.1 | 14.9 | 20.0 |
+| The second film, live, RGB (Hatari `bb1c5b80`) | 27.1 | 36.9 | 5.9 | 10.1 | 15.7 |
 
-| Pictures/s in shot | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| RGB | 29.1 | 23.0 | 32.1 | 28.6 | 25.0 | 31.7 | 23.3 | 23.4 |
-| VGA | 29.1 | 23.0 | 32.4 | 28.4 | 25.0 | 31.6 | 23.1 | 24.0 |
-
-95 % of the pictures take 55 ms or less, the longest 65; the slowest second has 16 pictures. The picture at equal intervals has on average 496 faces, 1,489 spans, 7,405 pixels with overdraw and 8,445 units in 11 objects, 3 of them with clipping (model); in the first film it was 548, 1,607, 7,044 and 8,710 in 18 objects.
-So a few great rocks cost no more than many small ones. The first film gave the same 24.2 pictures/s in `6754f703`, where it ran live at 26.1 on both monitors.
+Median 45 ms, 95 % below 55 (VGA 60), the longest 70; 17 pictures in the slowest second (VGA 16), 38 in the fastest. The third film had 50, 70 and 85 ms, and 12 in its slowest second. The picture at equal intervals has on average 489 faces, 1,743 spans, 8,147 pixels with overdraw and 9,264 units in 20 objects, 4 of them with clipping (model).
 RGB and VGA are equally fast although VGA draws slower, and the 68030 waits in both: the DSP and its link set the pace (inferred from the waits, not profiled).
+
+**No slow passages: a budget of time.** A film of the generator can be as even as one likes, if the generator knows what a picture costs. A live picture of 256 columns takes about 6.8 to 8.7 ms, 0.0026 ms a unit, 0.02 ms a face and 0.006 ms a corner (fitted to live runs in Hatari, not a profile; the length of the stream counts most).
+`effort` turns that into milliseconds for a rock by its size and by what it covers, `Flight.time` adds them up for every step, the ship included, and a rock is only placed where the sum stays under 59 ms (64 with a great rock, `TIME`, `MOST_TIME`). Before, only the covered area was limited (`COVER`), and many small rocks at once were free.
+The level of detail for specks alone brought the third film from 19.3 to 19.9 pictures/s, the rest is the new film with its budget.
+
+**The film** (`tools/asteroids.py`). All of it is computed by the generator; the Falcon plays records.
+
+- *Course:* always the same way, 38 degrees to the right of straight ahead, 5 units a second. What it does besides is a list of banks (`TURNING`), climbs (`CLIMBING`) and leans without a turn (`LEANING`), written by hand and integrated to speed and place (`Course`), closed after a round. The bank is that of an aeroplane whose lift carries it and pulls it round: at most 60 degrees, 193 degrees a second; heading at most 38 degrees, pitch 28. No rolls.
+  *Why by hand:* the third film laid a smooth curve through the places beside the great rocks, which stood left and right by turns. That gave 36 changes of side, one every 2.3 s, and the ship swayed like a pendulum. Now there are 11 (beyond 20 degrees of bank), 1.5 to 13 s apart: long curves, hops and dives with level wings, two gates passed standing on a wing, quick left-right pairs, and quiet stretches. 57 % of the time the wings are within 20 degrees of level.
+- *Great rocks:* 25 (`DODGES`), radius 0.8 to 3.2 units, 3 to 13 times the ship's, each put where a manoeuvre avoids it, above and below as well as at the sides. The ship passes them at 0.5 to 2.8 units.
+- *Pressing rocks* (`press`): one in every 0.8 s, radius 0.11 to 0.6, where the ship would be if it had not begun to turn 0.9 s ago. 97 rocks pass within 0.6 units of it, the median at 0.10; the longest pause between two is 4.5 s.
+- *Strays* (`strew`) fill every moment up to 21 rocks, if there is time: 9 at least on the page and 18.6 on average, 594 rocks in all.
+- *The belt:* 1,300 rocks far away are painted into the sky (`belt`). They cost no time.
+- *Coming into the lists:* each of the 32 parts has its own list of rocks. A rock enters one while it is off the page, behind the ship or behind a great rock (`sight`, `hidden`), as late as that is possible; otherwise as a speck of two or three pixels. Looked at on all borders between the parts: nothing else appears on the page.
+- *Camera:* beside, behind and below the ship at 0.65 to 2.2 units, follows it with a slack of 0.16 to 0.5 s, moves away from a great rock and lets the window swing towards the free side.
+- *Limits kept by the generator:* ship and rocks may cover 42 % of the page, overdraw counted, 56 % with a great rock (`COVER`, `MOST_COVER`). That bounds the stream, see 3.23g.
 
 **The camera moves but never turns; what turns is a window.** A page is 640 x 360 pixels and holds the whole sky (`tools/chase_sky.py`, the chase's own sky for this size). The screen shows 256 x 240 of it: the Videl's base address and the words it
 skips after a line (`$ffff820e` = 384). Panning so costs nothing and moves no pixel of the sky. It is right in perspective, as the page is the picture plane of a camera that looks straight ahead: objects at its edge are stretched as a wide lens does it. The window's middle
@@ -9365,10 +9373,12 @@ again, and only pointers are kept (`lists`). That takes `PAGES + 2` = 5 stream b
 
 **Objects.** The 68030 has the film in records every 4 ticks and works out for each rock and the ship: distance, size, what lies off the window, whether it needs clipping, mesh, matrix, light. 18 words each go to the DSP, at most 26 objects, farthest first.
 
-- *Order:* by d^2 - r^2, the squared length of the tangent from the eye to the object's ball. For balls that do not touch each other this order is always right, whatever their sizes; the distance of the middles is not (a small rock before a giant one). The generator keeps all balls apart.
+- *Order:* by d^2 - r^2, the squared length of the tangent from the eye to the object's ball, in units of 1/512 (1/256 until 2027-01-01: that overflowed from 181 units on, and far giants that overlap came in the wrong order; 1/512 holds 370, and the model checks it). For balls that do not touch each other this order is always right, whatever their sizes; the distance of the middles is not (a small rock before a giant one). The generator keeps all balls apart.
+- *Up and down* an object is left out beyond 27/16 of its depth, to the sides beyond twice. Farther up, the matrix's row for y would not fit its 24 bits.
+- *Turning:* twelve axes at random (`kinds`), four of the rocks tumble: their axis turns as well. 6 to 13 degrees a second for great rocks, 8 to 30 for the others. A table has 512 steps of 9 matrix elements and the light in the rock's space, 24 bytes each, and the first step again at its end: 148 KB. For rocks of the finest mesh the 68030 works out the turn between two steps, twelve multiplications a rock; else a great one would be seen to jerk.
 - *Matrix:* the row for x is x - tan * z of the direction to the object's middle, so the DSP projects around the place given and needs no translation. Such rows can be longer than 1: x comes as a quarter, y as a half.
-- *Rocks:* cubes blown up to a relief, 150, 54 or 24 faces by size on the screen, one texture sheet with six sides, three tints as palettes. Light is worked out in the stretched rock's space.
-- *Shapes:* every rock is a mixture of four forms (`FORMS`: lumpy, broken with flat faces, two bodies grown together, eaten by great craters). All are heights over the same directions, so a mixture is a weighted sum of heights and needs no mesh of its own. There are 24 mixtures (`SHAPES`), some with a form taken away a little,
+- *Rocks:* cubes blown up to a relief, 150, 54, 24 or 6 faces by size on the screen, one texture sheet with six sides, three tints as palettes. Light is worked out in the stretched rock's space.
+- *Shapes:* every rock is a mixture of four forms (`FORMS`: a long lump with bumps, a shard with flat faces, a small body grown onto a greater one, one eaten by great craters). Their corners are moved aside by up to a quarter of a face, or the regular mesh shows. The sheet has 100 craters, many small and few great, with dark floors, worn rims and pale dust round them; the tints are stony, reddish and dark as coal. All are heights over the same directions, so a mixture is a weighted sum of heights and needs no mesh of its own. There are 24 mixtures (`SHAPES`), some with a form taken away a little,
   times six stretches. The object's last word names the mixture (`R_SHAPE`, shape * 2048 + mesh * 8 + clipping), so the 68030 still sends 18 words. When it is a rock's turn, the DSP makes its corners in `YWORK`, one place for all rocks, and after sorting the cosines of the faces that are seen, from the four forms' normals. A face's cosine goes where its normal was and
   the light becomes (1, 0, 0), so the drawing code on the chip is unchanged. Heights are 12 bits, two a word. Normals are 8 bits a part, three a word: a part is multiplied with what stands below it, an error of less than one step. Mixed normals are 0.7 to 2.5 degrees off on average and 20 at worst (computed); only the light sees that.
   *Estimate from the instructions:* 0.2 ms for the corners of a rock of 150 faces and as much for its light, 1 to 2 ms a picture.
@@ -9376,27 +9386,47 @@ again, and only pointers are kept (`lists`). That takes `PAGES + 2` = 5 stream b
   Now the heights are fitted (`fitted`): over fixed directions four corners lie in one plane exactly when a linear condition between their 1/height holds, so one least-squares fit in 1/height weighs the distance from the form against the bend (`FLAT`), for each level of detail. Craters and the waist of the two bodies became wider and shallower to suit 5 faces an edge.
   This happens in the generator only; the DSP's program and the tables' sizes are the same. The table is computed, in floating point.
 
-| Meshes in the model, 24 shapes from 20 sides each | 150 faces | 54 | 24 |
-|---|---:|---:|---:|
-| Pixels unlike a depth buffer's, before | 0.21 % | 0.29 % | 0.39 % |
-| The same, fitted | **0.07 %** | **0.06 %** | **0.04 %** |
-| Worst view, fitted | 0.6 % | 0.7 % | 1.1 % |
-| Outline that changes from the level before: before / fitted | | 5.9 / 6.1 % | 11.7 / 9.6 % |
+| Meshes in the model, 24 shapes from several sides each | 150 faces | 54 | 24 | 6 |
+|---|---:|---:|---:|---:|
+| Pixels unlike a depth buffer's | 0.17 % | 0.13 % | 0.07 % | 0.10 % |
+| Worst view | 0.8 % | 1.4 % | 1.0 % | 2.8 % |
 
-  What is left are rims of craters, still bent by up to 64 degrees. That the outline changes at all is the price of fewer faces; the levels change where a rock is small.
+  Nearly all of these are pixels at the outline that the depth buffer has and the program leaves out. (The forms before, 20 sides each: 0.21, 0.29, 0.39 % before the fit, 0.07, 0.06, 0.04 % with it.)
+  What is left are rims of craters, still bent (up to 64 degrees in the forms before).
+- *Levels of detail without a jump.* Four meshes, `LODS` = 5, 3, 2 and 1 faces along a side's edge: 150, 54, 24 and 6 faces, 152, 56, 26 and 8 corners. They are nested: a finer one has all the cuts and corners of the coarser one and some between them (`cuts`, `rock_mesh`), the coarser one's corners first in the list, so one table of directions serves all.
+  At the size where a finer mesh takes over (`LOD_AT`) it has exactly the coarser one's body: its additional corners lie on the coarser faces (`SAME`, heights computed by `between`), and each face is lit by the normal of the face it lies on (`parents`). From there it grows into its own body with its size on the page, by 1/128 a step (`coarse`, 127 to 0), and is done at 1.9, 2.6 and 2 times the size it began with (`LOD_SLOW`). Nothing depends on time, so it is the same in both directions.
+  The 68030 sends `coarse` in bits 16 to 22 of the object's last word, which were free: still 18 words an object. The DSP halves the work into two weights, one for a form's own heights and one for `SAME`, and adds the coarser face's normals to the light with the second weight. For a rock that is done growing the second part is left out.
+  The coarsest body of 8 corners would shrink a rock by a quarter, so it may stick out of its ball by half (`OUT`); the 68030 counts with the larger ball for clipping then (`.inside`).
+
+  | At a switch of levels, 256 columns (model) | Before | Now |
+  |---|---:|---:|
+  | Pixels of the rock's outline that change | 9 to 13 % | 0.1 to 0.4 % |
+  | Brightness of its pixels changes by, of 255 | 8.7 to 11.8 | 1.4 to 3.8 |
+
+  For comparison: a rock that turns by 1.4 degrees changes 1.2 to 2 % and 2.9.
 - *Steep walls:* mixtures whose faces lead almost straight up (`STEEP`) are refused. Lit and seen from the side they were bright strips on the dark side and looked like faults.
 - *Clipping* at the four sides of the window, per face (left and right with new texture coordinates per span), only for objects marked so. There is none at the near plane: the generator places no rock that would be on the window when the lens is too near, also between two steps, and `test` looks at every 7th tick.
   A rock whose middle is more than two units a unit to the side is not sent, even if its edge would be seen: with great rocks the film has to keep the window from panning so far (`limits` calls it "too near").
 - *Between objects* the SSI goes on: sorting and projecting go in pieces of 150 corners or faces and 34 buckets, and `ring_keep` between them starts or stops the transmitter by what the ring holds, without waiting.
 
-**DSP memory.** Nearly full. Program P:$1DB on chip and to P:$49D outside, up to $4B5 is free. Three texture sheets for the ship (278 tiles, 15.4 texels a metre) and one for the rocks. Y:$4B6 `YWORK` (152 corners), small rocks and the 24 mixtures (8 words each), Y:$C00 ship (651 corners, 578 faces), largest rock and
-the normals of two forms, to $3FE0. X:$A0 a rock's weights and lights, X:$420 objects, X:$600 row bounds, X:$3000 projected corners and the edges of a face of up to `REACH` rows, X:$3A05 to $3E96 directions and heights of the forms; TOS's loader begins at $3EA9.
-Program file 1,209,526 bytes, 352 KB of it the palettes' pair tables.
+**DSP memory.** Full outside the chip. Program P:$1DB on chip and to P:$51B outside, the last free word before the tables (P and Y share that memory). Three texture sheets for the ship (278 tiles, 15.4 texels a metre) and one for the rocks. Y:$51C `YWORK` (152 corners), small rocks and the 24 mixtures (8 words each), Y:$C00 ship (651 corners, 578 faces), largest rock and
+the normals of three forms, to $3FE0. X:$A0 a rock's weights and lights, X:$420 objects, X:$600 row bounds, X:$800 the table of 1/width, of which only the first 1,360 entries are used (`INV_WORDS`, the generator checks the index), X:$D50 the forms' heights and `SAME` (660 words, `XSHAPES`), X:$1000 ring, X:$3000 projected corners and the edges of a face of up to `REACH` rows, X:$3A05 to $3DB0 directions and heights (`XFORMS`); TOS's loader begins at $3EA9.
+Program file 1,321,562 bytes, 352 KB of it the palettes' pair tables and 9 KB the intro.
 
-**Light.** The chase's sun stands behind the scene as this camera sees it, so all would show its dark side. `LIGHT` stands on the camera's side of it. From ahead the ship still showed mostly its shaded belly, black before a black sky: `FILL` = .3 lifts its darkest level by that part of the way to the brightest. Palettes only, no time.
+**The intro** (2027-01-01, `tools/intro_picture.py`, `intro` in `asteroids.s`). Before the film the sign of a Falcon030's case comes out of the dark in 2 s, stays for 1 s and goes in 2 s (`INTRO_IN`, `INTRO_STAY`, `INTRO_OUT`, ticks of 1/200 s), after half a second of dark for the monitor to find the new mode (`INTRO_DARK`). Space, right arrow and Esc end it; the first two do nothing to the film then.
+The photograph is (c) 2014 zgodzinski.com and not in the repository: `blender/intro/falcon030.png` is a local file, and without it the demo begins with the film. The notice in the picture would be unreadable at this size, so the generator writes it again, legibly.
 
-**Checked:** 12 pages on RGB and the same 12 on VGA with the test of `make asteroids_test` are equal to the model's, and so are the 1,089,527 and 1,017,229 units of its two runs. No unit lost in any run. All 10,540 ticks of the film, not only the test's every 7th: no object that should be seen or clipped and is not,
-faces of at most 83 rows (102 fit) and 61 pixels (78), at most 21 objects (26). The longest stream seen has 17,397 units; a buffer holds 32,735, which the test now checks, too. Keys and the desktop after Esc were checked with the first film only; that code is unchanged.
+- A fade has to draw the whole page again and again. 61,440 or 153,600 pixels one by one would be far too slow. But the picture is brushed metal: outside the sign a row has one colour (at most 6 of 255 off). So a page is 240 rows filled by `movem.l`, and 6,000 (256 columns) or 15,000 pixels for the sign and the notice, bytes into 102 colours.
+- Brightness is a factor of 0 to 256 on colours with 11 bits behind the screen's 5 or 6, then ordered dither of 2 x 2 pixels. Without it the metal's soft shades would fade in visible bands. The sign has four tables of colours, one for each place in the 2 x 2.
+- Three pages in turn, and the brightness is taken from the clock. 54 new pictures in the 2 s of the fade at 256 columns, 21 in 2 s at 640 (counted in a recording of Hatari, RGB).
+
+**The start is dark, in all builds.** The pages are empty when the mode is set; they get their sky while the first, black one is shown, and the time for that is taken off the film's clock (`stand_still`). Before, the program filled all pages before it set the mode, and at 640 columns filled them with the sky's corner instead of what the film needs, which made its first second the slowest one. Now only the very first picture stands for 0.2 s, until the pages are ready (256 columns, recording).
+
+**Light.** One sun for everything: `LIGHT` is the direction to the sun of the painted sky (`chase_sky.sunlight()`), on the left, above and a little beyond the scene, for ship and rocks as for the planets and the belt. Until 2027-01-01 ship and rocks were lit from a place 54 degrees nearer to the camera; that showed more of them, but not what the planet beside them showed.
+For the sides that the sun does not reach the darkest levels are lifted: `FILL` = .42 for the ship, `AMBIENT` for the rocks. Palettes only, no time.
+
+**Checked:** the test of `make asteroids_test`: 12 pages equal the model's, and so are the 1,195,170 and 1,130,985 units of its two runs. No unit lost in any run. 50 more pages of a live run were equal with the nested meshes, but still with the third film's flight. The 2,341 ticks that the test looks at (more of them at 640 columns, 3.23g): no object that should be seen or clipped and is not, faces of at most 60 rows (102 fit) and 61 pixels (78), at most 26 objects (26 fit; counted at all 16,384 ticks, it is 26 at 24 of them).
+The test now looks for the longest stream at every 48th tick of the whole film: 16,366 units; a buffer holds 32,735. Space, right arrow and Esc with the desktop after it: by Hatari's screenshots, 2027-01-01; during the intro in both widths.
 On Windows start the test with `TMP` set to a Windows folder: MSYS2's `make` clears it, and Hatari then ends without a result ("GetTempFileName failed").
 
 #### 3.23g The asteroid field at 640 x 240 (2026-12-31)
@@ -9404,20 +9434,21 @@ On Windows start the test with `TMP` set to a Windows folder: MSYS2's `make` cle
 `make asteroids_hires` builds `TREX/torus/build/ASTERHI.TOS`, `_run` starts it, `_test` checks it. The film, objects, meshes, textures and keys of 3.23f with 2.5 times the columns, in the mode of 3.23c: RGB or TV, 4 MB. On VGA the program says so and ends.
 Same sources, under `HIRES`; the generator takes the columns as its last argument (`ASTEROIDS_WIDTH`).
 
-**Measured in cycle-exact Hatari `bb1c5b80`, 16 MHz, 4 MB, RGB, Videl contention.** No physical Falcon; the contention at 1,280 bytes a line is extrapolated, as in 3.23c. Times in ms. Film and rocks as they are now in 3.23f; the first film ran at 16.5 (in `6754f703`).
+**Measured in cycle-exact Hatari `6754f703`, 16 MHz, 4 MB, RGB, Videl contention.** No physical Falcon; the contention at 1,280 bytes a line is extrapolated, as in 3.23c. Times in ms.
 
 | | Pictures/s | Frame | Background | Draw | Host wait |
 |---|---:|---:|---:|---:|---:|
-| **Live by the clock: 900 in 11,467 ticks** | **15.7** | 63.7 | 33.6 | 23.5 | 0.9 |
-| The same at 256 columns (3.23f) | 27.1 | 36.9 | 5.9 | 10.1 | 15.7 |
-| 128 pictures at equal intervals of the film | 8.2 | 122.4 | 89.4 | 26.6 | 0.5 |
+| **Live by the clock, one round: 1,270 in 16,395 ticks** | **15.5** | 64.5 | 23.4 | 29.7 | 0.9 |
+| The same at 256 columns (3.23f) | 22.8 | 43.9 | 6.7 | 12.2 | 16.0 |
+| 128 pictures at equal intervals of the film | 10.8 | 92.5 | 51.2 | 30.4 | 0.9 |
+| The third film, live | 12.9 | 77.8 | 29.9 | 36.3 | 1.4 |
+| The second film, live (Hatari `bb1c5b80`) | 15.7 | 63.7 | 33.6 | 23.5 | 0.9 |
 
-| Shot | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| Pictures/s | 18.8 | 12.8 | 18.4 | 16.6 | 14.4 | 20.7 | 9.0 | 13.4 |
-
-Median 55 ms, 95 % at most 120, 7 pictures in the slowest second. Shot 7 is the slowest: the window goes fast round the greatest rock. The last row of the first table says nothing about the demo: its pictures are 82 ticks apart, so a page's window has moved for more than a second, and most of the sky is new. At equal intervals a picture has 1,676 spans, 18,525 pixels and 14,402 units (model; 35,246 units at most, seen at every 60th tick and every 24th of shot 4).
+Median 60 ms, 95 % below 95, the longest 125; 8 pictures in the slowest second, 34 in the fastest. The third film had 75, 125 and 215 ms, and 5 pictures in its slowest second, the first one; that is gone since the pages are filled in the dark (3.23f). The third row says nothing about the demo: its pictures are 128 ticks apart, so a page's window has moved for two seconds, and most of the sky is new. At equal intervals a picture has 1,947 spans, 20,373 pixels and 15,803 units (model).
+The budget of time in 3.23f is made for 256 columns. Here the sky counts more, so the frame rate still varies with the window's movement.
 Here the 68030 sets the pace, it hardly waits.
+
+**The longest picture** has 29,510 of 40,927 units, twice the mean (model, every 48th tick). A draft of the third film had 46,863 in one short passage, and the live run broke off there. More memory for the buffers is not free, so the generator limits how much of the page may be covered, and the test looks through the whole film.
 
 **A page is as large as the window, not as the sky.** The sky is 1,600 x 360 pixels, 1,152,000 bytes. Three pages of that and the sky itself would be 4.6 MB, and with rows of 1,600 pixels an index would reach only 40 rows, less than the tallest face (83). So:
 
@@ -9426,21 +9457,39 @@ Here the 68030 sets the pace, it hardly waits.
 - *What a pan uncovers is copied* (`restore_page`): first the sky where the old objects were, in the old window; then rows above or below, then columns beside (`sky_block`). If the old window is 640 or more columns away, only the latter.
 - The DSP's program is the same but for constants and ten variables that moved to Y:$150, as the entries of the spans reach Y:$148.
 
-| Background, pixels a picture (model, for the 833 pictures of the film played once live) | |
-|---|---:|
-| Behind the old objects | 15,100 |
-| Uncovered by pans; 114,400 at most | 13,800 |
-| After cuts, all three pages: 86,600 for each of 21 pictures | 2,200 |
+In the second film (model, its 833 pictures live) a picture had 15,100 pixels of sky to restore behind the old objects and 13,800 uncovered by pans, 2,200 more on average for cuts; about 1.08 us a pixel. Now there are no cuts.
 
-That is about 1.08 us a pixel. The film swings the window more than the first one, whose pans uncovered 6,000 pixels a picture; that is what it lost in speed at this width. **The price is at the cuts:** the first three pictures of a shot take longer, the farther its sky is from the last one's; the longest took 205 ms.
-
-**Memory:** 1.89 MB of tables, 1.39 MB of pages, five stream buffers of 80 KB (69 seen). In Hatari with TOS 4.02 and 4 MB some 280 KB stay free (computed: 350 KB before the rocks' forms, which take 70). A driver or a large desktop may take that.
+**Memory:** 2,006,832 bytes of tables, 1.39 MB of pages, five stream buffers of 80 KB. In all 3,867,506 bytes, which leaves 319 KB of 4 MB for TOS, its screen and drivers (computed from the program's header). It is tight: a driver or a large desktop may take that.
 
 **Numbers that had to change:** `SCALE_X` times a tangent is shifted by 10 instead of 11, or it would not fit 16 bits with its sign (`SHIFT_X`). Spans of up to 151 pixels, loops for 168, entries as in 3.23e. A star is two pixels wide, as in 3.23c.
 
 **Found on the way, corrected in both widths:** `order` multiplied the page's number as a long without having cleared its upper half. At 256 columns the error was a multiple of $08000000, which the Falcon's 24-bit bus does not see; at 640 it was a bus error. With a 32-bit bus it could have crashed there, too.
 
-**Checked:** the test of `make asteroids_hires_test`: 12 pages, 1,857,860 and 1,735,730 units equal the model's, none lost in any run. All 10,540 ticks are within the limits, spans too. These are tighter here than in 3.23f, 168 pixels stand for 67 there: a rock of shot 4 that was fine at 256 columns was too wide (174) and had to go farther off. So check a changed film at this width as well. With the first film: 50 pages at every 172nd tick and 50 at every 48th, across the first two cuts, equal. Space, right arrow, Esc and the desktop after it, and the message on VGA, by Hatari's screenshots.
+**Checked:** the test of `make asteroids_hires_test`: 12 pages, 2,038,703 and 1,930,410 units equal the model's, none lost in any run. The 2,341 ticks it looks at are within the limits, spans too: at most 152 pixels (168). These limits are tighter here than in 3.23f, 168 pixels stand for 67 there, so check a changed film at this width as well.
+Space, right arrow, Esc and the desktop after it, and the message on VGA were checked by Hatari's screenshots with the first film; that code is the same but for the arrow's step.
+
+#### 3.23h The screen's address goes in three bytes: a wrong frame now and then (2027-01-01)
+
+A video of the asteroid demo showed another part of the sky for one frame, 1/50 s. The Videl's base is three registers, `$ffff8201`, `$ffff8203` and `$ffff820d`, and the Videl takes them all when it fetches the first line of the picture. A page that becomes ready after the VBL is shown at once, so its three writes can come at any time. When the Videl takes the address between two of them, it is made of old and new bytes.
+In the trace of such a frame it was `$289000`, the address after the first write (`$ff8201` and `$ff8203` clear the low byte on a Falcon), on the way to `$289384`. An interrupt between two writes makes the gap longer.
+
+**When it is taken:** with the first burst, 0 to 1 half lines after the counter `$ffff82a0` (VFC) reaches `$ffff82a8` (VDB), some 2 to 2.7 ms after the VBL (Hatari, RGB and VGA).
+
+**The remedy** (`video_base` in `torus.s` and `asteroids.s`, `video_set_base_safe` in `trex_m68030.s`): with interrupts off, read VFC; from 4 half lines before VDB to 3 after it, let the interrupts in and look again; otherwise write the three bytes and only then let the interrupts in. The wait is at most 8 half lines, a quarter of a millisecond on RGB, and rare.
+All programs from these three sources have it: torus, interceptor, X-wing and asteroid field at both widths, and the first T. rex demo. The chase and the PS1-style T. rex (`ps1_demo.s`) write the address in the vertical blank, long before it is taken, and stay as they are.
+
+**Measured in cycle-exact Hatari `6754f703`, 4 MB, no skipped frames** (with skipped ones its video counter stands still). A test build notes in every VBL which address the Videl used; the frame at the return to the desktop is not counted.
+
+| | Frames with a wrong address, before | After |
+|---|---:|---:|
+| 512 pictures, the writes moved in steps of 1.5 us over the moment: torus, interceptor at 256 and 640 columns, asteroids at 256, 640 and on VGA | 5, 6, 6, 8, 8, 7 | **0** in all six |
+| The same in wide steps over both edges of the guard | not run | **0** in all six |
+| Asteroid film by the clock, three rounds, 256 columns | 3 of 7,792 | **0** of 7,791 |
+| The same, 640 columns | 1 of 7,933 | **0** of 7,939 |
+
+The speed is the same: 26.98 pictures/s before and after at 256 columns, 15.75 and 15.74 at 640 (the film of 2026-12-31). The X-wing's two programs come from the interceptor's source and were not run through this test, only through their own.
+
+*The T. rex program's speed depends on where its code lies* (see "layout" in the notes on `trex_m68030.s`), so its fix moves nothing: the old routine's 18 bytes became a jump and a pad, the new one lies behind all other code and fills 256 bytes. Compared byte by byte, only addresses and the module `ssi_dma4`, which is linked behind it, moved. Speed 3.073 pictures/s before, 3.072 after; the same picture at VBL 4,480 but for the last digit of its speed display.
 
 ## 4. Work already assigned to the DSP
 
@@ -11022,7 +11071,9 @@ to write to. Ending a frame is three register writes — `$ffff8201`,
 No vsync is taken. Videl latches the base at the start of the display period,
 so a write mid-frame simply takes effect at the next VBL, and at well under
 2 FPS waiting for it would idle away more than the copy this replaces ever
-cost. The buffer just released stays untouched for a whole DSP frame
+cost. That holds for each of the three bytes, not for the three together: when
+the latch came between them, a frame showed neither buffer. Since 2027-01-01
+the writes keep away from that moment ([section 3.23h](#323h-the-screens-address-goes-in-three-bytes-a-wrong-frame-now-and-then-2027-01-01)). The buffer just released stays untouched for a whole DSP frame
 transaction afterwards, which is longer than a VBL period.
 
 Both buffers are wiped once when the screen is taken over, before Videl is

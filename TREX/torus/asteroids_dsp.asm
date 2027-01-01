@@ -35,16 +35,19 @@
 ;
 ; X:0      colour << 12 (second of a pair)          Y:0    -> colour << 8 (first)
 ; X:$40    texel column -> word of the row * 96     Y:$40  -> factor for the shift
-; X:$a0    a rock's four weights, its four lights   Y:$a0  span length -> entry (HIRES: to $148)
+; X:$a0    a rock's weights and lights, to $cb      Y:$a0  span length -> entry (HIRES: to $148)
 ; X:$200   depth buckets                            Y:$200 = P:$200, the program
 ; X:$420   objects of this picture                  Y:LOW_ROOM   YWORK, a rock's corners, then
-; X:$600   XDIRTY, first and past x of each row            small meshes, YSHAPES
+; X:$600   XDIRTY, first and past x of each row            small meshes
 ; X:$800   1/width in 1/8 of a pixel                Y:$c00 the ship, then the largest rock
+; X:XSHAPES the mixtures, coarser bodies' heights
 ; X:$1000  transmit ring                            Corners are 3 words, faces 15: link,
 ; X:$1800  textures                                 4 corners, XHEAD + offset to the depth,
 ; X:$3000  corners x, y, z; edges of a face         normal, texture, u, v, their size, last u.
 ; X:XFORMS directions and heights of the rocks      A rock's normal is its cosine and those of
-; X:$3ea9  TOS's loader: not touched                two forms, 8 bits a part; the others' lie apart
+; X:$3ea9  TOS's loader: not touched                two forms, 8 bits a part; the others' lie apart.
+;                                                   The top byte of a rock's XHEAD + offset is the
+;                                                   number of the coarser mesh's face around this one
 ; -----------------------------------------------------------------------------
 	include	'ioequ.inc'
 	include	'torus.inc'		; numbers, and the table MESH_TABLE
@@ -66,8 +69,8 @@ XSV	equ	$3000
 XEDGE	equ	XSV+3*NVERT		; NVERT: the most corners of a mesh
 BUNCH	equ	34			; buckets between two looks at the ring
 MANY	equ	150			; corners or faces between them
-XMIX	equ	$a0			; at a multiple of 4
-XLIT	equ	$b0			; at a multiple of 16
+XMIX	equ	$a0			; at a multiple of 16
+XLIT	equ	$b0			; the same
 
 WAITTX	macro
 	jclr	#m_tde,x:<<m_sr,*
@@ -170,6 +173,7 @@ high	ds	1
 skip	ds	1			; pixels of a span left of the window
 mesh	ds	1
 rock	ds	1			; its row of FORM_TABLE, 0 for the ship
+coarse	ds	2			; normals of the mesh that it grows from, 0: none
 
 	org	l:$3e
 round	ds	1			; so that a multiplication by 2048 gives the
@@ -177,6 +181,27 @@ round	ds	1			; so that a multiplication by 2048 gives the
 
 	org	l:$3c
 faceplace ds	1			; a rock's face -> place of its two other normals
+
+; Two forms' parts of a corner's height: a word of their heights, 12 bits each, and X:(R0)+ their
+; weights.  Y1 = 2048.  Changes a, x0, y0.
+HEIGHTS	macro	from
+	move	x:from,x0
+	move	x:(r0)+,y0
+	mac	x0,y0,b	x:(r0)+,y0
+	mpy	x0,y1,a
+	move	a0,x0
+	mac	x0,y0,b
+	endm
+
+; The height B over the direction X:(R4)+ -> the corner Y:(R1)+
+CORNER	macro
+	move	x:(r4)+,x0
+	move	b1,y0
+	mpy	x0,y0,a	x:(r4)+,x0
+	mpy	x0,y0,b	x:(r4)+,x0	a,y:(r1)+
+	mpy	x0,y0,a	b,y:(r1)+
+	move	a,y:(r1)+
+	endm
 
 ; One form's part of a cosine: X:(R1)+ its light, X1 = 128.  The parts of a normal share a word;
 ; what is below a part is less than one step of it.  Changes a, x0, y1.
@@ -662,7 +687,8 @@ constantsy
 meshes					; corners, how many; faces, how many; depth ->
 	MESH_TABLE			; bucket, first bucket, BUNCHes of them; forms or 0
 forms					; directions, heights, how many; a long number
-	FORM_TABLE			; for FACEPLACE
+	FORM_TABLE			; for FACEPLACE; of the coarser mesh, normals
+					; of two forms, of the others, and heights
 
 picture
 	GETW	x1
@@ -740,7 +766,7 @@ object_next
 object_copied
 	move	r0,y:>next
 	move	x:<clip,a
-	move	#>$18,x0
+	move	#>$38,x0
 	and	x0,a	#>meshes,x0
 	add	x0,a	#>HEIGHT,x0
 	move	a1,r6
@@ -844,40 +870,82 @@ light_more
 	move	l:<faceplace,a
 	mac	x0,y0,a	y:(r4)+n4,n2
 	clr	b	a1,r5
-	NORMAL	(r4)+
-	NORMAL	(r4)-
-	NORMAL	(r5)+
-	NORMAL	(r5)+
+	jsr	>cosine
+	move	y:>coarse,a
+	tst	a	(r4)-
+	jeq	>light_made
+	; The coarser mesh's part: Y:-(R4) has the number of its face in the top byte
+	move	r4,r0
+	move	#>$ff0000,a
+	move	y:-(r4),x0
+	and	x0,a	#>15*128,y1
+	move	a1,x0
+	mpy	x0,y1,a	y:>coarse,y1
+	add	y1,a
+	move	#>2*128,y1
+	move	a1,r4
+	mpy	x0,y1,a	y:>coarse+1,y1
+	add	y1,a	#>XLIT+16,r1
+	move	a1,r5
+	jsr	>cosine
+	move	#>XLIT,r1
+	move	r0,r4
+light_made
 	asl	b	n2,a
-	tst	a	b,y:-(r4)
+	tst	a	b,y:(r4)
 	move	a1,r4
 	jne	>light_more
 	move	#>-1,m1
 	jsr	>ring_keep
 	jmp	<face_next
 
+; A face's normals at Y:(R4) and Y:(R5): adds its cosine to B.  Changes a, x0, y1, r5.
+cosine
+	NORMAL	(r4)+
+	NORMAL	(r4)-
+	NORMAL	(r5)+
+	NORMAL	(r5)+
+	rts
+
 ; A = a rock's row of FORM_TABLE, R6 its mesh.  Makes its corners and the lights of its forms.
+; As much of them as bits 16 to 22 of the object's last word say are the coarser mesh's.
 shape_rock
 	move	a1,r5
-	move	x:<clip,x0
-	move	#>$8000,y0
-	mpy	x0,y0,a	#>YSHAPES,x0	; shape * 8
+	move	x:<clip,a
+	move	#>$00f800,x0
+	and	x0,a	#>$8000,y0
+	move	a1,x0
+	mpy	x0,y0,a	#>XSHAPES,x0	; shape * 8
 	add	x0,a	#>XMIX,r0
 	move	a1,r4
-	do	#4,weights_copied
-	move	y:(r4)+,x0
-	move	x0,x:(r0)+
-weights_copied
+	move	x:<clip,a
+	move	#>$7f0000,x0
+	and	x0,a	#4,n0
+	move	a1,y1
+	do	#2,weights_made		; of the heights, of the normals
+	do	#4,weight_made
+	move	x:(r4)+,x0
+	mpy	x0,y1,b
+	tfr	x0,a	b,x:(r0+n0)	; the coarser mesh's
+	sub	b,a
+	move	a,x:(r0)+
+weight_made
+	move	(r0)+n0
+weights_made
 	move	#>XLIT,r0
-	do	#4,lights_made
+	move	#>XMIX+8,r4
+	do	#2,lights_made
+	do	#4,light_formed
 	move	#light,r1
-	move	y:(r4)+,y0
-	do	#3,light_made
+	move	x:(r4)+,y0
+	do	#3,part_made
 	move	x:(r1)+,x0
 	mpy	x0,y0,a
 	move	a1,x:(r0)+
-light_made
+part_made
 	nop
+light_formed
+	move	(r0)+n0
 lights_made
 	clr	a	#>$7fffff,x0	; the faces will hold their cosines
 	move	x0,x:<light
@@ -890,27 +958,35 @@ lights_made
 	move	y:(r5)+,a0
 	move	a10,l:<faceplace
 	move	#>XMIX,r0
-	move	#3,m0
 	move	#>YWORK,r1
-	move	x:<k2048,y1
+	tfr	y1,a	x:<k2048,y1
+	tst	a
+	jne	>shape_both
+	move	a,y:>coarse
+	move	#3,m0
 	do	x1,rock_shaped
-	move	x:(r2)+,x0		; two heights of 12 bits
-	move	x:(r0)+,y0
-	mpy	x0,y0,b	x:(r0)+,y0
-	mpy	x0,y1,a
-	move	a0,x0
-	mac	x0,y0,b	x:(r0)+,y0
-	move	x:(r2)+,x0
-	mac	x0,y0,b	x:(r0)+,y0
-	mpy	x0,y1,a
-	move	a0,x0
-	mac	x0,y0,b	x:(r4)+,x0
-	move	b1,y0
-	mpy	x0,y0,a	x:(r4)+,x0
-	mpy	x0,y0,b	x:(r4)+,x0	a,y:(r1)+
-	mpy	x0,y0,a	b,y:(r1)+
-	move	a,y:(r1)+
+	clr	b
+	HEIGHTS	(r2)+
+	HEIGHTS	(r2)+
+	CORNER
 rock_shaped
+	jmp	>shape_end
+shape_both
+	move	y:(r5)+,x0		; where the coarser mesh's normals are
+	move	x0,y:>coarse
+	move	y:(r5)+,x0
+	move	x0,y:>coarse+1
+	move	y:(r5)+,r5		; and its heights
+	move	#7,m0
+	do	x1,both_shaped
+	clr	b
+	HEIGHTS	(r2)+
+	HEIGHTS	(r2)+
+	HEIGHTS	(r5)+
+	HEIGHTS	(r5)+
+	CORNER
+both_shaped
+shape_end
 	move	#>-1,m0
 	jsr	>ring_keep
 	jmp	>shaped

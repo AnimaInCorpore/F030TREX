@@ -1069,8 +1069,9 @@ xwing_hires xwing_hires_run xwing_hires_test:
 	$(MAKE) TORUS_DIR=./TREX/torus/build/xwing_hires TORUS_FACES="36 20" TORUS_STREAM=pairs TORUS_TEXTURE=xwing TORUS_WIDTH=640 $(subst xwing_hires,torus,$@)
 	@cp ./TREX/torus/build/xwing_hires/TORUS.TOS ./TREX/torus/build/XWINGHI.TOS
 
-# The X-wing in an asteroid field, in shots with cameras that move and pan before the chase's
-# sky: ASTEROID.TOS, 256x240, RGB or VGA, 4 MB. Needs the same two local files.
+# The X-wing dodges asteroids in one endless take, with a camera that moves and pans before the chase's
+# sky: ASTEROID.TOS, 256x240, RGB or VGA, 4 MB. Needs the same two local files. With blender/intro/falcon030.png
+# (local, too; see tools/intro_picture.py) it begins with that picture.
 #   make DOSBOX=... asteroids               build it
 #   make HATARI=... asteroids_run           on an emulated Falcon
 #   make HATARI=... asteroids_test          its pictures against the model, and its speed
@@ -1084,7 +1085,7 @@ asteroids_hires asteroids_hires_run asteroids_hires_test:
 	$(MAKE) ASTEROIDS=./TREX/torus/build/asteroids_hires ASTEROIDS_WIDTH=640 ASTEROIDS_TOS=ASTERHI.TOS $(subst _hires,,$@)
 asteroids: create_dirs $(VASM) $(VLINK) $(ASTEROIDS)/TORUS.TOS
 	@cp $(ASTEROIDS)/TORUS.TOS ./TREX/torus/build/$(ASTEROIDS_TOS)
-$(ASTEROIDS)/torus_data.i: ./tools/make_asteroid_demo.py ./tools/asteroids.py ./tools/chase_sky.py ./tools/make_torus_demo.py ./tools/spaceship.py ./tools/xwing.py ./tools/nebula.py $(wildcard ./blender/swbf/space/xwing_fine.*)
+$(ASTEROIDS)/torus_data.i: ./tools/make_asteroid_demo.py ./tools/asteroids.py ./tools/chase_sky.py ./tools/make_torus_demo.py ./tools/spaceship.py ./tools/xwing.py ./tools/nebula.py ./tools/intro_picture.py $(wildcard ./blender/swbf/space/xwing_fine.*) $(wildcard ./blender/intro/falcon030.png)
 	mkdir -p $(ASTEROIDS)/dsp
 	python3 ./tools/make_asteroid_demo.py data $(ASTEROIDS) $(ASTEROIDS_WIDTH)
 $(ASTEROIDS)/torus_dsp.bin: ./TREX/torus/asteroids_dsp.asm ./src/ioequ.inc $(ASTEROIDS)/torus_data.i
