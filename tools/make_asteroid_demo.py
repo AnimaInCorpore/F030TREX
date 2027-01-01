@@ -59,9 +59,9 @@ def display(width):
     Q_LEAST = round(32768*m.ZOFF/asteroids.ROCK/asteroids.FAR)      # 1/32768: the smallest rock that is drawn
     STREAM = (64 if width == 256 else 80)*512 - 33  # units that fit into a buffer of asteroids.s before the flushing ones
     # Byte offsets in draw_pairs: the usual short spans, what is between them and the ends of both
-    # loops do not meet in the 68030's 256-byte instruction cache.
-    PAIR_ODD, PAIR_PAL = (384, 640) if width == 256 else (m.PAIR_ODD, m.PAIR_PAL)
-    PAIR_BASE, PAIR_ROWS, PAIR_END = PAIR_PAL+16, PAIR_PAL+32, PAIR_PAL+56
+    # loops do not meet in the 68030's 256-byte instruction cache.  With 640 columns asteroids.s
+    # itself makes the table of where a span begins.
+    PAIR_ODD, PAIR_PAL, PAIR_BASE, PAIR_ROWS, PAIR_END = (384, 640, 656, 672, 696) if width == 256 else (0, 0, 384, 400, 432)
     assert abs(W/2/FX - asteroids.TAN[0]) < .001 and abs(H/2/FY - asteroids.TAN[1]) < .001
     assert (SKY-W)/2/FX >= asteroids.PAN[0]-.001 and (ROWS-H)/2/FY >= asteroids.PAN[1]-.001
 
@@ -417,7 +417,8 @@ class Field:
         words("TD_INV", self.inv)
         words("TD_OPX", [n << 12 for n in range(16)])
         words("TD_OPY", [n << 8 for n in range(16)])
-        words("TD_DISP", [((MOST//2 - n//2)*6 + (n & 1)*PAIR_ODD) << 8 for n in range(MOST+1)])
+        if W == 256:
+            words("TD_DISP", [((MOST//2 - n//2)*6 + (n & 1)*PAIR_ODD) << 8 for n in range(MOST+1)])
         ship, rocks = self.meshes[0], self.meshes[1:]
         most = len(ship.base)
         faces = []

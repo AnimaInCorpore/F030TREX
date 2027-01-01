@@ -9049,7 +9049,7 @@ Throwaway test: 32 pairs unrolled, 4,096 a pass, both caches on, 320 x 200 deskt
 It saves no bus cycles: the RAM is 16 bits wide, so a long takes two, and the data cache has fetched the second word already. A `swap` behind a write is partly hidden by it; the one behind the read costs its full 4 clocks.
 The faster form needs pairs swapped in the stream, entries in steps of four pixels and three kinds of tail. *Upper limit, computed without these:* 0.3 ms of a 45 ms asteroid picture at 256 columns, 0.8 ms of 92 at 640. Spans there have 4.7 and 10.4 pixels on average, so the tails may well cost more.
 
-**`movem.w (a0)+,d0-d6`, then a `move.l (a1,dn.l*4),(a6)+` for each register: priced, not built (2027-01-01).** `movem.w` extends the sign, so indices of 0 to 255 need nothing else, and the order is right. Same test; blocks of 20 to 32 pairs, and their own loop's overhead (0.5 to 0.9 clocks) is in the numbers.
+**`movem.w (a0)+,d0-d6`, then a `move.l (a1,dn.l*4),(a6)+` for each register: priced here, built for the asteroid field at 640 columns (2027-01-01, 3.23g).** `movem.w` extends the sign, so indices of 0 to 255 need nothing else, and the order is right. Same test; blocks of 20 to 32 pairs, and their own loop's overhead (0.5 to 0.9 clocks) is in the numbers.
 
 | Clocks for two pixels, by registers a `movem` | `move.w` each | 1 | 2 | 3 | 4 | 5 | 7 |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -9059,7 +9059,7 @@ The faster form needs pairs swapped in the stream, entries in steps of four pixe
 About 15 clocks a `movem` and 23 or 17 a pair (fitted), against 28 or 23: it pays from three pairs on, and 11 to 18 % with seven.
 In the asteroid film (model, 128 pictures) 72 % of the spans have at most two full pairs at 256 columns, and 47 % at 640, where spans of eight pairs and more hold 62 % of the pairs.
 *Upper limit, computed with the best choice for every span and nothing for choosing:* 0.3 to 0.4 ms a picture at 256 columns, where the DSP sets the pace and the 68030 would only wait longer, and 1.4 to 1.7 ms of 92 at 640.
-One cannot jump into the middle of a `movem`, so each length below seven needs code of its own, for even and odd spans, in an instruction cache of 256 bytes that the two loops share now. D2 is taken as well.
+One cannot jump into the middle of a `movem`, so each length below seven needs code of its own, for even and odd spans, in an instruction cache of 256 bytes that the two loops share now. That decides whether it gains anything: 3.23g has 1.25 ms of these 1.4 to 1.7, its first drafts had nothing or lost 2 ms.
 
 **`movem.l` with two indices a register and a `swap` between them: no better (2027-01-01).** The DSP would have to send the two words of each long the other way round. Same test, 24 or 28 pairs a block, the empty loop taken off:
 
@@ -9477,15 +9477,37 @@ Same sources, under `HIRES`; the generator takes the columns as its last argumen
 
 | | Pictures/s | Frame | Background | Draw | Host wait |
 |---|---:|---:|---:|---:|---:|
-| **Live by the clock, one round: 1,270 in 16,395 ticks** | **15.5** | 64.5 | 23.4 | 29.7 | 0.9 |
+| **Live by the clock, one round: 1,287 in 16,397 ticks** | **15.7** | 63.7 | 23.4 | 28.6 | 0.9 |
+| The same before `movem.w` (below): 1,270 in 16,395 | 15.5 | 64.5 | 23.4 | 29.7 | 0.9 |
 | The same at 256 columns (3.23f) | 22.8 | 43.9 | 6.7 | 12.2 | 16.0 |
-| 128 pictures at equal intervals of the film | 10.8 | 92.5 | 51.2 | 30.4 | 0.9 |
+| 128 pictures at equal intervals of the film | 10.9 | 91.4 | 50.7 | 28.9 | 1.0 |
 | The third film, live | 12.9 | 77.8 | 29.9 | 36.3 | 1.4 |
 | The second film, live (Hatari `bb1c5b80`) | 15.7 | 63.7 | 33.6 | 23.5 | 0.9 |
 
-Median 60 ms, 95 % below 95, the longest 125; 8 pictures in the slowest second, 34 in the fastest. The third film had 75, 125 and 215 ms, and 5 pictures in its slowest second, the first one; that is gone since the pages are filled in the dark (3.23f). The third row says nothing about the demo: its pictures are 128 ticks apart, so a page's window has moved for two seconds, and most of the sky is new. At equal intervals a picture has 1,947 spans, 20,373 pixels and 15,803 units (model).
+Median 60 ms, 95 % below 95, the longest 120; 9 pictures in the slowest second, 34 in the fastest. The third film had 75, 125 and 215 ms, and 5 pictures in its slowest second, the first one; that is gone since the pages are filled in the dark (3.23f). The fourth row says nothing about the demo: its pictures are 128 ticks apart, so a page's window has moved for two seconds, and most of the sky is new. At equal intervals a picture has 1,947 spans, 20,373 pixels and 15,803 units (model).
 The budget of time in 3.23f is made for 256 columns. Here the sky counts more, so the frame rate still varies with the window's movement.
 Here the 68030 sets the pace, it hardly waits.
+
+**Long spans with `movem.w (a0)+,d0-d6` (2027-01-01).** Only at 640 columns; the program for 256 is the same to the byte. `draw_pairs` has two ways to draw a span:
+
+- *Up to 12 pairs (`SINGLES`)* one by one, as before, one chain for even and one for odd spans. Most spans end here.
+- *More:* a stub for each length. It puts the number of further rounds into D7, and the odd pixel into D7's sign; loads the first round, of 1 to 7 pairs, into the last registers; and jumps to the store where that many are left. `draw_group`, one loop for even and odd, loads seven at once from then on.
+
+The DSP does not know of this. It takes the entry of a span from its table at Y:$a0 (number of pixels -> offset from `draw_pal`), and that now comes from the assembler (`entries`) instead of the generator (`TD_DISP`, at 256 columns still). Any length can have code of its own that way without a change to the DSP's program. Offsets now: `PAIR_PAL` 0, `PAIR_BASE` 384, `PAIR_ROWS` 400, `PAIR_END` 432. D0 to D7, A0, A1, A2, A5 and A6 are in use, A3 and A4 hold the window and the palettes; the list of the objects' rows is no longer in D2 but in `draw_list`.
+
+| 128 pictures, times in ms (fine clock: 200 Hz and the count of its timer) | Draw | Picture |
+|---|---:|---:|
+| Before, all pairs one by one | 30.36 | 92.70 |
+| **Built: 12 singles, 7 registers, stubs all on one line of the cache** | **29.11** | **91.56** |
+| The same layout with `move.w` in the loop instead of `movem.w` | 30.52 | 92.85 |
+| 10, 11 or 13 singles | 29.42, 29.33, 29.85 | 91.72, 91.72, 92.11 |
+| Drafts: one loop of 7 each for even and odd, stubs one after another, 8 or 9 singles | 30.30, 30.39 | 92.73 |
+| First drafts, 200 Hz clock: every span of five pairs and more by the loop | 32.2 to 32.7 | 94.5 to 94.7 |
+
+So `movem.w` is worth 1.25 ms of drawing, 4 %, or 1.2 % of a picture. The estimate of 3.23a allowed for 1.4 to 1.7. What the drafts lost was not in the instructions but in the instruction cache: 256 bytes, each address has one place. All that runs often, `draw_pal` to the end of the odd chain, now has 242 bytes and does not displace itself. The stubs are 2.3 KB, each runs seldom, but one after another they pushed the chains out all the time. Now those of the 24 shortest lengths (26 to 49 pixels) lie 256 bytes apart, so all of them fall on the same 16 bytes, those of the longest single spans; the longer, rarer ones have the lines behind.
+A simulation of the cache over the stream of 16 pictures gave 1,649 fetched longs a picture before, 2,700 to 3,900 for the drafts and 1,040 to 1,260 for layouts with the stubs on one line (model, its order of the layouts agrees with Hatari's only roughly).
+The load address hardly matters: 2, 4, 8 and 12 bytes further on it is 29.17 to 29.20 ms. Not measured on a physical Falcon.
+At 256 columns spans are short and the DSP sets the pace, so nothing would be gained there.
 
 **The longest picture** has 29,510 of 40,927 units, twice the mean (model, every 48th tick). A draft of the third film had 46,863 in one short passage, and the live run broke off there. More memory for the buffers is not free, so the generator limits how much of the page may be covered, and the test looks through the whole film.
 
@@ -9498,13 +9520,13 @@ Here the 68030 sets the pace, it hardly waits.
 
 In the second film (model, its 833 pictures live) a picture had 15,100 pixels of sky to restore behind the old objects and 13,800 uncovered by pans, 2,200 more on average for cuts; about 1.08 us a pixel. Now there are no cuts.
 
-**Memory:** 2,006,832 bytes of tables, 1.39 MB of pages, five stream buffers of 80 KB. In all 3,867,506 bytes, which leaves 319 KB of 4 MB for TOS, its screen and drivers (computed from the program's header). It is tight: a driver or a large desktop may take that.
+**Memory:** 2,006,832 bytes of tables, 1.39 MB of pages, five stream buffers of 80 KB. In all 3,872,686 bytes, 5 KB of them the stubs and their gaps, which leaves 314 KB of 4 MB for TOS, its screen and drivers (computed from the program's header). It is tight: a driver or a large desktop may take that.
 
 **Numbers that had to change:** `SCALE_X` times a tangent is shifted by 10 instead of 11, or it would not fit 16 bits with its sign (`SHIFT_X`). Spans of up to 151 pixels, loops for 168, entries as in 3.23e. A star is two pixels wide, as in 3.23c.
 
 **Found on the way, corrected in both widths:** `order` multiplied the page's number as a long without having cleared its upper half. At 256 columns the error was a multiple of $08000000, which the Falcon's 24-bit bus does not see; at 640 it was a bus error. With a 32-bit bus it could have crashed there, too.
 
-**Checked:** the test of `make asteroids_hires_test`: 12 pages, 2,038,703 and 1,930,410 units equal the model's, none lost in any run. The 2,341 ticks it looks at are within the limits, spans too: at most 152 pixels (168). These limits are tighter here than in 3.23f, 168 pixels stand for 67 there, so check a changed film at this width as well.
+**Checked:** the test of `make asteroids_hires_test`: 12 pages, 2,038,703 and 1,930,410 units equal the model's, none lost in any run. With `movem.w` also 50 more pages of a run through the film, and a made-up stream with spans of every length from 0 to 168, three times each in random order: no pixel differs, none outside the spans is touched. The 2,341 ticks it looks at are within the limits, spans too: at most 152 pixels (168). These limits are tighter here than in 3.23f, 168 pixels stand for 67 there, so check a changed film at this width as well.
 Space, right arrow, Esc and the desktop after it, and the message on VGA were checked by Hatari's screenshots with the first film; that code is the same but for the arrow's step.
 
 #### 3.23h The screen's address goes in three bytes: a wrong frame now and then (2027-01-01)

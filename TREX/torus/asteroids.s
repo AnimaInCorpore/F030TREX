@@ -382,6 +382,7 @@ NEXT_PAIR macro
 	lea	(a2,d1.l*2),a6
 	jmp	(a5,d0.w)
 	endm
+	ifeq	HIRES
 draw_pairs
 	move.l	draw_code,a0
 	addq.l	#2,a0
@@ -425,6 +426,133 @@ draw_pairs
 	move.l	d2,a6
 	clr.l	(a6)
 	rts
+	else
+; With 640 columns half of the pairs lie in spans of ten and more, and there movem.w is faster than
+; a move.w for each: about 15 clocks for itself, but 5 less for every pair.  Up to SINGLES pairs
+; stay one by one.  For more there is a stub for each length: it puts the further rounds of
+; draw_group into D7 and the odd pixel into its sign, loads the first round, of 1 to GROUP pairs,
+; and enters draw_stores where that many are left.  The pair loaded last is always in D6.
+;
+; What matters as much is the 68030's instruction cache of 256 bytes.  All that is used often, from
+; draw_pal to draw_odd_end, has 242.  The stubs of the STUBS shortest lengths lie 256 bytes apart,
+; so that all of them come into the same 16 bytes of the cache: those of the longest single spans.
+; The next STUBS lengths, which are rare, have the 16 bytes behind them, and so on.
+; OPTIMIZATION.md 3.23g has the measurements.
+SINGLES		equ	12
+GROUP		equ	7			; D0-D6
+STUBS		equ	24			; pages of 256 bytes, each with a stub for every 24th length
+STUB_ROWS	equ	(MOST-2*SINGLES)/STUBS
+PAIR		macro
+	move.w	(a0)+,d3
+	move.l	(a1,d3.l*4),(a6)+
+	endm
+STUB		macro				; \1 pairs, \2 = 1: and a pixel
+rounds		set	(\1-1)/GROUP
+first		set	\1-GROUP*rounds
+	if	\2
+	move.l	#$80000000+rounds,d7
+	else
+	moveq	#rounds,d7
+	endc
+	if	first=GROUP
+	bra.w	draw_group
+	endc
+	if	first=6
+	movem.w	(a0)+,d1-d6
+	endc
+	if	first=5
+	movem.w	(a0)+,d2-d6
+	endc
+	if	first=4
+	movem.w	(a0)+,d3-d6
+	endc
+	if	first=3
+	movem.w	(a0)+,d4-d6
+	endc
+	if	first=2
+	move.w	(a0)+,d5			; their upper words are 0, as indices end at 255
+	endc
+	if	first<3
+	move.w	(a0)+,d6
+	endc
+	if	first<GROUP
+	bra.w	draw_stores+4*(GROUP-first)
+	endc
+	endm
+
+draw_pairs
+	move.l	draw_code,a0
+	addq.l	#2,a0
+	move.l	draw_window,a2
+	move.l	a2,a3
+	lea	data+TD_PAL,a4
+	lea	draw_pal(pc),a5
+	moveq	#0,d1
+	moveq	#0,d3
+	moveq	#0,d5
+	moveq	#0,d6
+	NEXT_PAIR
+	cnop	0,16
+draw_pal					; PAIR_PAL = 0
+	lea	(a4,d1.l*8),a1
+	NEXT_PAIR
+draw_even
+	rept	SINGLES
+	PAIR
+	endr
+	NEXT_PAIR
+draw_group
+	movem.w	(a0)+,d0-d6			; clears the upper words
+draw_stores
+	move.l	(a1,d0.l*4),(a6)+
+	move.l	(a1,d1.l*4),(a6)+
+	move.l	(a1,d2.l*4),(a6)+
+	move.l	(a1,d3.l*4),(a6)+
+	move.l	(a1,d4.l*4),(a6)+
+	move.l	(a1,d5.l*4),(a6)+
+	move.l	(a1,d6.l*4),(a6)+
+	dbra	d7,draw_group
+	tst.l	d7
+	bmi.s	draw_odd_end
+	NEXT_PAIR
+draw_odd
+	rept	SINGLES
+	PAIR
+	endr
+draw_odd_end
+	move.w	(a0)+,d3
+	move.w	(a1,d3.l*4),(a6)+
+	NEXT_PAIR
+	ds.b	256+16-(*-draw_pal)
+draw_stubs
+stub		set	0
+	rept	STUBS
+stub_row	set	0
+	rept	STUB_ROWS
+	STUB	SINGLES+1+(stub+STUBS*stub_row)/2,(stub+STUBS*stub_row)&1
+stub_row	set	stub_row+1
+	ds.b	256*stub+16*stub_row-(*-draw_stubs)
+	endr
+	if	stub=0				; the rare commands lie behind the first ones
+	ds.b	PAIR_BASE-(*-draw_pal)
+	lea	(a3,d1.l*8),a2
+	NEXT_PAIR
+	ds.b	PAIR_ROWS-(*-draw_pal)
+	move.l	draw_list,a6			; the page keeps where an object's bounds are:
+	move.w	(a0),d1				; A0 at how many, the first row before it
+	move.l	a0,(a6)+
+	move.l	a6,draw_list
+	lea	2(a0,d1.l*4),a0
+	NEXT_PAIR
+	ds.b	PAIR_END-(*-draw_pal)
+	move.l	draw_list,a6
+	clr.l	(a6)
+	rts
+	endc
+stub		set	stub+1
+	ds.b	256*stub-(*-draw_stubs)
+	endr
+	endc
 
 ; Have the DSP make the picture of the scene for the next page, into the next buffer.
 order
@@ -1717,7 +1845,11 @@ dsp_loads
 	dc.l	2,$40,96,data+TD_COLY
 	dc.l	1,0,16,data+TD_OPX
 	dc.l	2,0,16,data+TD_OPY
+	ifeq	HIRES
 	dc.l	2,$a0,MOST+1,data+TD_DISP
+	else
+	dc.l	2,$a0,MOST+1,entries
+	endc
 	dc.l	1,$800,INV_WORDS,data+TD_INV
 	dc.l	1,XSHAPES,SHAPE_WORDS,data+TD_SHAPES	; mixtures, and the coarser bodies
 	dc.l	1,$1800,4*1536,data+TD_TEX
@@ -1729,6 +1861,19 @@ eye		dc.l	0,0,0				; the scene, from the film
 ship_rock	dc.l	0,0,0				; its place comes next there
 		dc.l	SHIP_SIZE,SHIP_SQUARE,0
 		dc.w	0,0,0,0
+	if	HIRES
+entries						; where a span of so many pixels begins, from draw_pal on, * 256
+length		set	0
+	rept	MOST+1
+	if	length/2<=SINGLES
+	dc.l	((draw_odd-draw_even)*(length&1)+draw_even-draw_pal+6*(SINGLES-length/2))*256
+	else
+stub		set	length-2*SINGLES-2
+	dc.l	(draw_stubs-draw_pal+256*(stub-STUBS*(stub/STUBS))+16*(stub/STUBS))*256
+	endc
+length		set	length+1
+	endr
+	endc
 dsp_image	incbin	"torus_dsp.bin"
 	even
 	cnop	0,4
