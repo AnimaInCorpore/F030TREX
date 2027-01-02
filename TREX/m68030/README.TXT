@@ -47,6 +47,11 @@ On the pad: D-pad; square, circle;
 triangle, cross; L2; R2; L1, R1; Esc
 is Select.
 
+A start page shows the model and the
+keys.  A key starts the demo, Esc
+leaves; after 20 seconds it starts by
+itself.
+
 The opening, about 10 seconds, runs by
 itself: only Esc, Space and M work
 then.  After it the T-Rex is yours.

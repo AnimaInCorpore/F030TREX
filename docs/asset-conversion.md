@@ -82,6 +82,15 @@ walker progressing through distinct leg poses.
 The films of [OPTIMIZATION.md 1.6](../OPTIMIZATION.md#16-films-on-the-same-renderer-2026-12-24)
 read these from the git-ignored `blender/swbf/`:
 
+**On macOS (checked 2026-12-29, Blender 5.3.1 arm64).** Blender's Python has NumPy but no Pillow, which
+`blender_film_ship.py`, `blender_export_model.py` and `falcon.py` import. Put a wheel for its Python (3.13) in a
+folder of its own, say `blender/pydeps`, and run Blender with `PYTHONPATH` set to it and `--python-use-system-env`
+(`make model_export BLENDER="blender --python-use-system-env --python-exit-code 1" ...`). With only the saved
+`Whiteout*.blend`, the textures `falcon.py` had written beside them (`Legs*.png`, `Armour*.png`) can be written out
+again from the images packed in the scene. The walker of
+[OPTIMIZATION.md 6.6l](../OPTIMIZATION.md#66l-the-backdrop-trail-at-256x224-trex_lores-2026-11-26), exported this
+way from its saved scene, has the documented 1,729 vertices, 2,299 triangles and 1,759 normals.
+
 - **`whiteout-film`, `whiteout-film-hi`:** the walkers. Run
   `three-patrol/whiteout/falcon.py` in Blender on the walker scene, then
   `blender_export_model.py` and `blender_export_falcon.py` on the result, the first with
@@ -99,7 +108,7 @@ read these from the git-ignored `blender/swbf/`:
 - **`space/xwing_*`, `space/tiefighter_*`:** the ships, 256x256 texels each, exactly
   symmetric. Blender makes them from the 2015 game's own coarse meshes: `lod5` is LOD5
   (X-wing 476 triangles, its wings opened; TIE 446, with a window), `fine` the X-wing with LOD4's
-  engines, guns and droid (926). Sources are `xwing_mesh.obj`, `tiefighter_mesh.obj` and their
+  engines, guns and droid (926), which `make xwing` and `make asteroids` use, too. Sources are `xwing_mesh.obj`, `tiefighter_mesh.obj` and their
   textures in `lodbench/export/`. Collapsed versions had holes (OPTIMIZATION.md 1.6):
 
   ```sh

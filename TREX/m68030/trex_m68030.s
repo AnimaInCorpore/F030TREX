@@ -988,7 +988,15 @@ start
 trex_init
 	movem.l	d0-d7/a0-a6,-(sp)
 
+	ifd	TREX_INFO
+	jsr	info_page.l		; the banner's 14 bytes, so that what
+	nop				; follows stays where it was
+	nop
+	nop
+	nop
+	else
 	Cconws	banner_text
+	endc
 
 	lea	trex_model_desc,a0
 	bsr	lib_tmd_parse
@@ -6282,14 +6290,11 @@ video_restore_registers
 	move.l	video_old_physbase,d0
 	bra	video_set_base
 
-; Point Videl at the buffer in d0.  Clobbers d0.
+; Point Videl at the buffer in d0.  Clobbers d0.  The routine is the last thing
+; in the text section and this keeps the old one's 18 bytes, so nothing moves.
 video_set_base
-	move.b	d0,$ffff820d.w			; bits 7..0
-	lsr.l	#8,d0
-	move.b	d0,$ffff8203.w			; bits 15..8
-	lsr.l	#8,d0
-	move.b	d0,$ffff8201.w			; bits 23..16
-	rts
+	bra.w	video_set_base_safe
+	ds.b	14
 
 	ifd	TREX_BACKDROP
 ; Each row descriptor is (byte column, longword count minus one). Three
@@ -9499,6 +9504,82 @@ trail_advance
 	movem.l	(sp)+,d0-d1
 	rts
 	endc
+
+	ifd	TREX_INFO
+; The start page of the release up to v1.3 (make trex_release_old).  It is the
+; last of the code and fills 512 bytes, so the data keeps its place in the
+; 68030's 256-byte caches.  Supervisor mode, before anything is taken.
+info_page
+	Cconws	info_text
+.old	Cconis				; keys from before the page do not count
+	tst.w	d0
+	beq.s	.wait
+	Cnecin
+	bra.s	.old
+.wait	move.l	$4ba.w,d3		; _hz_200
+	add.l	#20*200,d3
+.poll	Cconis
+	tst.w	d0
+	bne.s	.key
+	cmp.l	$4ba.w,d3
+	bhi.s	.poll
+	rts
+.key	Cnecin
+	cmpi.b	#27,d0
+	beq.s	.leave
+	rts
+.leave	move.l	saved_super,-(sp)
+	move.w	#32,-(sp)
+	trap	#1
+	addq.l	#6,sp
+	Pterm0
+
+info_text	dc.b	27,"E",27,"f"		; 40 columns at most
+	ifd	TREX_BACKDROP		; the single walker (atat_hatari)
+	dc.b	"AT-AT - one walker in the snow",13,10
+	dc.b	"on the Atari Falcon030",13,10,13,10
+	dc.b	"Made from Battlefront's LOD4 model:",13,10
+	dc.b	"1729 vertices, 2299 triangles,",13,10
+	dc.b	"256 x 224 before a painted backdrop.",13,10,13,10
+	dc.b	"It plays by itself.  Any key quits.",13,10,13,10
+	else
+	dc.b	"T-REX - PlayStation Demo One's model",13,10
+	dc.b	"on the Atari Falcon030",13,10,13,10
+	dc.b	"The renderer of releases up to v1.3:",13,10
+	dc.b	"1376 vertices, 2724 triangles,",13,10
+	dc.b	"textured and lit.",13,10,13,10
+	dc.b	"It plays by itself.  Any key quits.",13,10
+	dc.b	"It locks the sound system meanwhile.",13,10,13,10
+	endc
+	dc.b	"Press a key to start, Esc to leave.",13,10
+	dc.b	"It starts by itself in 20 seconds.",0
+	even
+	ds.b	512-(*-info_page)
+	endc
+
+; Videl takes the address when it fetches the first line.  If that comes between
+; two of the three bytes, a whole frame shows the wrong place.  So no interrupt
+; may part them, and they wait while the beam is near that line: from 4 half
+; lines before VDB to 3 after it.
+video_set_base_safe
+	move.l	d1,-(sp)
+	move.w	sr,-(sp)
+.near	move.w	(sp),sr				; interrupts may come in here
+	ori.w	#$700,sr
+	move.w	$ffff82a0.w,d1			; VFC, the half line the beam is in
+	sub.w	$ffff82a8.w,d1			; VDB
+	addq.w	#4,d1
+	cmpi.w	#8,d1
+	blo.s	.near
+	move.b	d0,$ffff820d.w			; bits 7..0
+	lsr.l	#8,d0
+	move.b	d0,$ffff8203.w			; bits 15..8
+	lsr.l	#8,d0
+	move.b	d0,$ffff8201.w			; bits 23..16
+	move.w	(sp)+,sr
+	move.l	(sp)+,d1
+	rts
+	ds.b	256-(*-video_set_base_safe)	; the data stay in their cache lines
 
 	data
 

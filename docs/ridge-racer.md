@@ -50,7 +50,9 @@ repeat over large surfaces through the GPU's texture window (command E2).
 ## Speed: the estimate and what came of it
 
 Before the port the cost models of `keep` and `keep_lit` (1.6) gave 182 ms a picture with texels through a palette (4 MiB) and 138 ms with texels as
-screen words (14 MiB). Measured in Hatari since, with screen words: 122.5 ms, with music 134.7 ms. The version for 4 MiB was not built.
+screen words (14 MiB). The first Hatari run (`a305097b`) measured 122.5 ms with screen words and 134.7 ms with music. The 4 MiB version was never built.
+For the current three-track version and a comparison using the same emulator build, see
+[OPTIMIZATION.md 1.5c](../OPTIMIZATION.md#15c-ridge-racers-self-running-drive-2026-12-26).
 
 ## Recording a run
 

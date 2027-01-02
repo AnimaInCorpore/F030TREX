@@ -82,3 +82,6 @@ TREX/m68030/ssi_pipe_package/
 # Blender seed and scratch output (make blender_seed); Blender's .blend1 backups.
 /blender/
 *.blend1
+
+# The torus demo's tables, DSP image and programs (make torus).
+TREX/torus/build/

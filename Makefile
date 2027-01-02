@@ -829,7 +829,7 @@ trex_m68030_lores_backdrop_run: create_dirs $(VASM) $(VLINK) ./TREX/m68030/trex_
 	$(VASM) $(BACKDROP_PAGES) $(VASM_MODEL) ./TREX/m68030/trex_m68030.s -quiet -Felf -m68030 -DTREX_HIRES -DTREX_LORES -DTREX_DELTA_DSP -DTREX_BACKDROP -o $@ -L ./TREX/m68030/build/trex_lores_bg.lst
 
 ./TREX/m68030/build/trex_lores_bg_run.o: ./TREX/m68030/trex_m68030.s ./src/gemdos.s ./src/xbios.s $(TREX_MESH_DEPS) ./TREX/model/trex_animation.bin $(BACKDROP_LORES_ASSETS)
-	$(VASM) $(BACKDROP_PAGES) $(VASM_MODEL) ./TREX/m68030/trex_m68030.s -quiet -Felf -m68030 -DTREX_HIRES -DTREX_LORES -DTREX_DELTA_DSP -DTREX_BACKDROP -DTREX_RUN -o $@ -L ./TREX/m68030/build/trex_lores_bg_run.lst
+	$(VASM) $(BACKDROP_PAGES) $(VASM_MODEL) ./TREX/m68030/trex_m68030.s -quiet -Felf -m68030 -DTREX_HIRES -DTREX_LORES -DTREX_DELTA_DSP -DTREX_BACKDROP -DTREX_RUN -DTREX_INFO -o $@ -L ./TREX/m68030/build/trex_lores_bg_run.lst
 
 ./TREX/m68030/trex_lores_bg.tos ./TREX/m68030/trex_lores_bg_run.tos: ./TREX/m68030/%.tos: ./TREX/m68030/build/%.o ./TREX/m68030/build/ssi_dma4.o
 	$(VLINK) $^ -tos-fastload -b ataritos -s -e start -o $@
@@ -957,7 +957,7 @@ trex_m68030_fbseq: create_dirs $(VASM) $(VLINK) ./TREX/m68030/trex_fbseq.tos ./T
 # binary whose output is compared or dumped (trex_prepass*, the fb.res capture
 # path, the span validator) must stay without it.
 ./TREX/m68030/build/TREX.o: ./TREX/m68030/trex_m68030.s ./src/gemdos.s ./src/xbios.s $(TREX_MESH_DEPS) ./TREX/model/trex_animation.bin
-	$(VASM) $(VASM_MODEL) $< -quiet -Felf -m68030 -DTREX_RUN -DTREX_RELEASE -DTREX_FPS -o $@ -L ./TREX/m68030/build/TREX.lst
+	$(VASM) $(VASM_MODEL) $< -quiet -Felf -m68030 -DTREX_RUN -DTREX_RELEASE -DTREX_FPS -DTREX_INFO -o $@ -L ./TREX/m68030/build/TREX.lst
 
 ./TREX/m68030/TREXOLD.TOS: ./TREX/m68030/build/TREX.o ./TREX/m68030/build/ssi_dma4.o ./TREX/m68030/TREX.LOD
 	$(VLINK) ./TREX/m68030/build/TREX.o ./TREX/m68030/build/ssi_dma4.o -tos-fastload -b ataritos -s -e start -o $@
@@ -1037,6 +1037,116 @@ trex_ps1_hires_bench: create_dirs $(VASM) $(VLINK) $(PS1_HI_DEPS) ./TREX/m68030/
 	$(PS1_VASM) -DHIRES $(if $(PS1_WINDOW),-DWINDOWED -DWINDOW_MODE=$(PS1_WINDOW)) -DPS1_BENCH=$(PS1_BENCH) $(if $(PS1_DUMP),-DPS1_DUMP) -o ./TREX/m68030/build/ps1_hires_bench.o -L ./TREX/m68030/build/ps1_hires_bench.lst
 	$(VLINK) ./TREX/m68030/build/ps1_hires_bench.o ./TREX/m68030/build/ssi_dma4.o -tos-fastload -b ataritos -s -e start -o ./TREX/m68030/trex_ps1_hires_bench.tos
 
+# The torus whose textures lie in the DSP, 16 colours each, and come to the 68030 as
+# code (OPTIMIZATION.md section 3.23).  Needs nothing but this repository and DOSBOX;
+# everything it makes goes to the git-ignored TREX/torus/build.
+#   make torus                         TORUS.TOS; any Falcon, RGB or VGA
+#   make TORUS_FACES="24 12" torus     faces along the ring (a multiple of 4, at least
+#                                      12) and around the tube (even, at least 8)
+#   make TORUS_STREAM=pairs torus      send offsets into resident code and pairs of palette indices
+#   make TORUS_TEXTURE=blocks torus    bricks, planks, steel and tiles instead of lava
+#   make HATARI=... torus_run          TORUS.TOS on an emulated Falcon with 4 MB
+#   make HATARI=... torus_test         its pictures against the model, and its speed
+# The interceptor uses the same DSP renderer with its own mesh and row bounds.
+.PHONY: spaceship spaceship_run spaceship_test
+spaceship spaceship_run spaceship_test:
+	$(MAKE) TORUS_DIR=./TREX/torus/build/ship TORUS_FACES="36 20" TORUS_STREAM=pairs TORUS_TEXTURE=ship $(subst spaceship,torus,$@)
+	@cp ./TREX/torus/build/ship/TORUS.TOS ./TREX/torus/build/SHIP.TOS
+# The same with 640x240 pixels, RGB or TV only: SHIPHI.TOS
+.PHONY: spaceship_hires spaceship_hires_run spaceship_hires_test
+spaceship_hires spaceship_hires_run spaceship_hires_test:
+	$(MAKE) TORUS_DIR=./TREX/torus/build/ship_hires TORUS_FACES="36 20" TORUS_STREAM=pairs TORUS_TEXTURE=ship TORUS_WIDTH=640 $(subst spaceship_hires,torus,$@)
+	@cp ./TREX/torus/build/ship_hires/TORUS.TOS ./TREX/torus/build/SHIPHI.TOS
+
+# The X-wing of FILM=chase on the interceptor's flight: XWING.TOS and, with 640x240 pixels,
+# XWINGHI.TOS. Its mesh and page are a game's: blender/swbf/space/xwing_fine.obj and .png
+# from tools/blender_film_ship.py, not in this repository.
+.PHONY: xwing xwing_run xwing_test xwing_hires xwing_hires_run xwing_hires_test
+xwing xwing_run xwing_test:
+	$(MAKE) TORUS_DIR=./TREX/torus/build/xwing TORUS_FACES="36 20" TORUS_STREAM=pairs TORUS_TEXTURE=xwing $(subst xwing,torus,$@)
+	@cp ./TREX/torus/build/xwing/TORUS.TOS ./TREX/torus/build/XWING.TOS
+xwing_hires xwing_hires_run xwing_hires_test:
+	$(MAKE) TORUS_DIR=./TREX/torus/build/xwing_hires TORUS_FACES="36 20" TORUS_STREAM=pairs TORUS_TEXTURE=xwing TORUS_WIDTH=640 $(subst xwing_hires,torus,$@)
+	@cp ./TREX/torus/build/xwing_hires/TORUS.TOS ./TREX/torus/build/XWINGHI.TOS
+
+# The X-wing dodges asteroids in one endless take, with a camera that moves and pans before the chase's
+# sky: ASTEROID.TOS, 256x240, RGB or VGA, 4 MB. Needs the same two local files. With blender/intro/falcon030.png
+# (local, too; see tools/intro_picture.py) it begins with that picture.
+#   make DOSBOX=... asteroids               build it
+#   make HATARI=... asteroids_run           on an emulated Falcon
+#   make HATARI=... asteroids_test          its pictures against the model, and its speed
+# asteroids_hires (_run, _test) is ASTERHI.TOS, the same film with 640x240 pixels, RGB or TV.
+ASTEROIDS=./TREX/torus/build/asteroids
+ASTEROIDS_WIDTH=256
+ASTEROIDS_TOS=ASTEROID.TOS
+ASTEROIDS_VASM=$(VASM) ./TREX/torus/asteroids.s -quiet -Felf -m68030 -I. -I$(ASTEROIDS)
+.PHONY: asteroids asteroids_run asteroids_test asteroids_hires asteroids_hires_run asteroids_hires_test
+asteroids_hires asteroids_hires_run asteroids_hires_test:
+	$(MAKE) ASTEROIDS=./TREX/torus/build/asteroids_hires ASTEROIDS_WIDTH=640 ASTEROIDS_TOS=ASTERHI.TOS $(subst _hires,,$@)
+asteroids: create_dirs $(VASM) $(VLINK) $(ASTEROIDS)/TORUS.TOS
+	@cp $(ASTEROIDS)/TORUS.TOS ./TREX/torus/build/$(ASTEROIDS_TOS)
+$(ASTEROIDS)/torus_data.i: ./tools/make_asteroid_demo.py ./tools/asteroids.py ./tools/chase_sky.py ./tools/make_torus_demo.py ./tools/spaceship.py ./tools/xwing.py ./tools/nebula.py ./tools/intro_picture.py $(wildcard ./blender/swbf/space/xwing_fine.*) $(wildcard ./blender/intro/falcon030.png)
+	mkdir -p $(ASTEROIDS)/dsp
+	python3 ./tools/make_asteroid_demo.py data $(ASTEROIDS) $(ASTEROIDS_WIDTH)
+$(ASTEROIDS)/torus_dsp.bin: ./TREX/torus/asteroids_dsp.asm ./src/ioequ.inc $(ASTEROIDS)/torus_data.i
+	cp ./TREX/torus/asteroids_dsp.asm $(ASTEROIDS)/dsp/torus.asm
+	cp $(ASTEROIDS)/torus.inc ./src/ioequ.inc ./tools/asm56k/ASM56000.EXE ./tools/asm56k/CLDLOD.EXE ./tools/asm56k/DOS4GW.EXE $(ASTEROIDS)/dsp/
+	printf 'ASM56000.EXE -q -a -btorus.cld -z -ltorus.lst torus.asm > asm.txt\r\nCLDLOD.EXE torus.cld > torus.lod\r\nexit\r\n' > $(ASTEROIDS)/dsp/BUILD.BAT
+	SDL_VIDEODRIVER=dummy "$(DOSBOX)" $(DOSBOX_FLAGS) -exit $(ASTEROIDS)/dsp/BUILD.BAT
+	cat $(ASTEROIDS)/dsp/[Aa][Ss][Mm].[Tt][Xx][Tt]
+	python3 ./tools/make_asteroid_demo.py dsp $(ASTEROIDS)/dsp/[Tt][Oo][Rr][Uu][Ss].[Ll][Oo][Dd] $(ASTEROIDS)
+$(ASTEROIDS)/TORUS.TOS: ./TREX/torus/asteroids.s $(ASTEROIDS)/torus_dsp.bin ./src/xbios.s ./TREX/m68030/build/ssi_dma4.o
+	$(ASTEROIDS_VASM) -o $(ASTEROIDS)/torus.o -L $(ASTEROIDS)/torus.lst
+	$(call TORUS_LINK,$(ASTEROIDS)/torus.o,$@)
+asteroids_run: asteroids
+	cd $(ASTEROIDS) && "$(abspath $(HATARI))" $(TORUS_HATARI) --harddrive . --auto 'C:\TORUS.TOS'
+asteroids_test: asteroids
+	mkdir -p $(ASTEROIDS)/check $(ASTEROIDS)/bench
+	$(ASTEROIDS_VASM) -DBENCH=120 -DCHECK=10 -DFLY_STEP=CHECK_TICKS -o $(ASTEROIDS)/check/torus.o
+	$(call TORUS_LINK,$(ASTEROIDS)/check/torus.o,$(ASTEROIDS)/check/TORUS.TOS)
+	$(ASTEROIDS_VASM) -DBENCH=128 -DFLY_STEP=BENCH_TICKS -o $(ASTEROIDS)/bench/torus.o
+	$(call TORUS_LINK,$(ASTEROIDS)/bench/torus.o,$(ASTEROIDS)/bench/TORUS.TOS)
+	python3 ./tools/make_asteroid_demo.py test $(ASTEROIDS) "$(abspath $(HATARI))" $(TORUS_HATARI)
+
+TORUS_FACES=36 20
+TORUS_TEXTURE=lava
+TORUS_STREAM=native
+TORUS_WIDTH=256
+TORUS_DIR=./TREX/torus/build
+TORUS_DEPS=./TREX/torus/torus.s $(TORUS_DIR)/torus_data.i $(TORUS_DIR)/torus_dsp.bin ./src/xbios.s
+TORUS_VASM=$(VASM) ./TREX/torus/torus.s -quiet -Felf -m68030 -I. -I$(TORUS_DIR)
+TORUS_LINK=$(VLINK) $(1) ./TREX/m68030/build/ssi_dma4.o -tos-fastload -b ataritos -s -e start -o $(2)
+.PHONY: torus torus_run torus_test torus_faces
+torus: create_dirs $(VASM) $(VLINK) $(TORUS_DIR)/TORUS.TOS
+torus_faces:
+	@mkdir -p $(TORUS_DIR); echo "$(TORUS_FACES) $(TORUS_TEXTURE) $(TORUS_STREAM) $(TORUS_WIDTH)" | cmp -s - $(TORUS_DIR)/faces.stamp || echo "$(TORUS_FACES) $(TORUS_TEXTURE) $(TORUS_STREAM) $(TORUS_WIDTH)" > $(TORUS_DIR)/faces.stamp
+$(TORUS_DIR)/faces.stamp: torus_faces ;
+$(TORUS_DIR)/torus_data.i: ./tools/make_torus_demo.py ./tools/spaceship.py ./tools/xwing.py ./tools/nebula.py $(TORUS_DIR)/faces.stamp $(if $(filter xwing,$(TORUS_TEXTURE)),$(wildcard ./blender/swbf/space/xwing_fine.*))
+	python3 ./tools/make_torus_demo.py data $(TORUS_DIR) $(TORUS_FACES) $(TORUS_TEXTURE) $(TORUS_STREAM) $(TORUS_WIDTH)
+$(TORUS_DIR)/torus_dsp.bin: ./TREX/torus/torus_dsp.asm ./src/ioequ.inc $(TORUS_DIR)/torus_data.i
+	mkdir -p $(TORUS_DIR)/dsp
+	cp ./TREX/torus/torus_dsp.asm $(TORUS_DIR)/dsp/torus.asm
+	cp $(TORUS_DIR)/torus.inc ./src/ioequ.inc ./tools/asm56k/ASM56000.EXE ./tools/asm56k/CLDLOD.EXE ./tools/asm56k/DOS4GW.EXE $(TORUS_DIR)/dsp/
+	printf 'ASM56000.EXE -q -a -btorus.cld -z -ltorus.lst torus.asm > asm.txt\r\nCLDLOD.EXE torus.cld > torus.lod\r\nexit\r\n' > $(TORUS_DIR)/dsp/BUILD.BAT
+	SDL_VIDEODRIVER=dummy "$(DOSBOX)" $(DOSBOX_FLAGS) -exit $(TORUS_DIR)/dsp/BUILD.BAT
+	cat $(TORUS_DIR)/dsp/[Aa][Ss][Mm].[Tt][Xx][Tt]
+	python3 ./tools/make_torus_demo.py dsp $(TORUS_DIR)/dsp/[Tt][Oo][Rr][Uu][Ss].[Ll][Oo][Dd] $(TORUS_DIR)
+$(TORUS_DIR)/TORUS.TOS: $(TORUS_DEPS) ./TREX/m68030/build/ssi_dma4.o
+	$(TORUS_VASM) -o $(TORUS_DIR)/torus.o -L $(TORUS_DIR)/torus.lst
+	$(call TORUS_LINK,$(TORUS_DIR)/torus.o,$@)
+TORUS_HATARI=--machine falcon --cpulevel 3 --cpuclock 16 --cpu-exact true --mmu false --data-cache true --videl-contention true --dsp emu --memsize 4 --ttram 0 --monitor rgb --tos "$(abspath $(TOS402))" --fast-boot true --patch-tos true --confirm-quit off
+torus_run: torus
+	cd $(TORUS_DIR) && "$(abspath $(HATARI))" $(TORUS_HATARI) --harddrive . --auto 'C:\TORUS.TOS'
+# Check eight pages across the flight or torus spin. Time the same full-size
+# rotation on both meshes without writing any screenshots.
+torus_test: torus
+	mkdir -p $(TORUS_DIR)/check $(TORUS_DIR)/bench
+	$(TORUS_VASM) -DBENCH=120 -DCHECK=17 $(if $(filter ship xwing,$(TORUS_TEXTURE)),-DFLY_STEP=CHECK_TICKS) -o $(TORUS_DIR)/check/torus.o
+	$(call TORUS_LINK,$(TORUS_DIR)/check/torus.o,$(TORUS_DIR)/check/TORUS.TOS)
+	$(TORUS_VASM) -DBENCH=128 -o $(TORUS_DIR)/bench/torus.o
+	$(call TORUS_LINK,$(TORUS_DIR)/bench/torus.o,$(TORUS_DIR)/bench/TORUS.TOS)
+	python3 ./tools/make_torus_demo.py test $(TORUS_DIR) 17 "$(abspath $(HATARI))" $(TORUS_HATARI)
+
 # Films on the same renderer, OPTIMIZATION.md section 1.6: FILM=hoth (two
 # walkers, 256x176), hoth_hires (one, 640x312), destroyer (640x256), chase
 # (256x136), chase_hires (640x256, needs 14 MB), frost (256x136), keep (a castle's
@@ -1093,7 +1203,9 @@ SHOWS=derby light loaded nba toshinden wipeout tr1 tr2 tr3 crash groove gt kula 
 $(foreach show,$(SHOWS),$(eval FILM_TABLES_$(show)=./tools/make_show_demo.py $(show) $(SHOW_RUNS)/$(show) $(FILM_DIR)))
 $(foreach show,$(SHOWS),$(eval FILM_ROOM_$(show)=0x82a))
 $(foreach show,$(SHOWS),$(eval FILM_MEMORY_$(show)=14))
-FILM_VASM=$(VASM) ./TREX/ps1/ps1_demo.s -quiet -Felf -m68030 -I. -I$(FILM_DIR) -ITREX/ps1 -DSCENE $(FILM_FLAGS)
+# The start page's text is per film (TREX/ps1/film_info.s); FILM_INFO_$(FILM) where two share one.
+FILM_INFO_chase_hires=chase
+FILM_VASM=$(VASM) ./TREX/ps1/ps1_demo.s -quiet -Felf -m68030 -I. -I$(FILM_DIR) -ITREX/ps1 -DSCENE -DINFO_$(or $(FILM_INFO_$(FILM)),$(FILM)) $(FILM_FLAGS)
 .PHONY: film_data
 film_data: create_dirs $(VASM) $(VLINK) ./TREX/m68030/build/ssi_dma4.o
 	@test -n "$(FILM_TABLES_$(FILM))" || { echo "FILM is frost, keep, keep_lit, church, church_hires, hoth, hoth_hires, chase, chase_hires, destroyer, manta, ridge, derby, light, loaded, nba, toshinden, wipeout, tr1, tr2, tr3, crash, groove, gt, kula, medievil, spyro, tekken or tombi"; exit 1; }

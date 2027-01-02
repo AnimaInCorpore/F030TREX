@@ -181,6 +181,29 @@ two emulators are not a strict A/B. The older release draws 354.3 ms a picture
   button pairs no longer do. Recordings of the original that hold those pairs
   no longer give the same pictures.
 
+**Start page (2026-12-29).** Every demo prints a page on TOS's text screen
+before anything else: what it shows, its counts and picture size, and its keys.
+`TREX.TOS`, `TREXHI.TOS` and `TREXTOUR.TOS` have their text in `ps1_demo.s`; the
+`SCENE` builds (the manta, the films, Ridge Racer) in `film_info.s`, chosen by
+`-DINFO_<name>` from the Makefile (the shows of 1.5d share one, by `LV_SHOW`), with the counts and size from `scene.i`. The
+DSP and the sound DMA are already claimed during the wait, so Esc there gives
+them back. It waits 20 s (4,000 ticks of `$4BA`) for a key. `PS1_BENCH` and
+`PS1_TRACE` builds have none (`INFO_PAGE`), so measured and compared runs are
+as before; the T-Rex's three releases are byte for byte the same as before the
+films got theirs.
+
+The release up to v1.3 (`TREXOLD.TOS`) and the single AT-AT walker of 6.6l
+(`trex_lores_bg_run.tos`) have one too, both by `-DTREX_INFO`. Its call
+takes the 14 bytes of the banner it replaces and its code is 512 bytes at the
+end of the text, so the old code keeps its addresses and the data moves by a
+multiple of the caches' 256 bytes; only the call differs from the build without
+it. Its speed was not measured again.
+
+Checked in Hatari bb1c5b80: page, start on a key, and back to the desktop on
+quitting for the manta, all ten films, Ridge Racer, `TREXOLD.TOS` and the
+walker; for the T-Rex a key starts, Esc there returns to the desktop, and
+without a key it starts by itself.
+
 **Division of work.** The 68030 runs the motion, copies music, clears the page by
 8-row bands and copies texels. The DSP morphs, transforms, culls, sorts by
 depth, finds what is visible, lights it and sets up every span.
@@ -469,8 +492,8 @@ the DMA playback, which has not been measured on a Falcon with more than one tra
 In real time, with music, `TREXTOUR.TOS` shows 4.94 pictures a second, 4.48 with four tracks (`-DPS1_TRACE`, the
 first 580 and 520 pictures, 117 and 116 s): its camera stays closer than the show's.
 
-**Two playback tracks instead of four (2026-12-29).** `MUSIC_TRACKS` in `ps1_demo.s`: 2 with `HIRES`, 4 for the
-256-column T-Rex, the manta and Ridge. `music_open` calls `Settracks(1,1)` once the file is known to be good, with both channels stopped; $FF8920's low bits and $FF8936 are then 1, a frame has 8 bytes and the ring
+**Two playback tracks instead of four (2026-12-29).** `MUSIC_TRACKS` in `ps1_demo.s`: 2 with `HIRES`, 3 for Ridge (1.5c) and the shows (1.5d), 4 for the
+256-column T-Rex and the manta. `music_open` calls `Settracks(1,1)` once the file is known to be good, with both channels stopped; $FF8920's low bits and $FF8936 are then 1, a frame has 8 bytes and the ring
 256 KB instead of 512. Without `TREX.SND` the claim's four tracks stay. Why two: 1.7. Checked with the sources as they are now: the 330 pictures of the show (`9104dd04…`) and the first 520 of
 the tour equal those with four tracks; in three rings all 256 chunks of the first track equal the samples worked out from `TREX.SND`, the second track is silent. T-Rex 640, `chase`, T-Rex 256 and T-Rex 640 again in one session
 leave $FF8900/01, $FF8920 and $FF8930 to $FF8937 as they found them. Price: with the music switched off (M) a picture takes 150.7 instead of 148.8 ms, as the DSP's link stays at two tracks.
@@ -681,7 +704,42 @@ hides as everywhere. It keeps 1,376 quads (`N_SLOT`); a picture brings only new 
 the pixels differ by more than 4 of 31, nearly all at edges and in fine patterns (its dither, its rounding of the corners); in patches wider
 than an edge 0.039 %, at worst 1.23 % (a picture with a board right before the camera). With and without music the pictures are the same.
 
-**Speed**, cycle-exact Hatari `a305097b`, stock 16 MHz, 14 MiB, RGB, Videl contention ([raw figures](docs/performance/ps1-ridge-2026-12-26.json)).
+**Current Ridge measurements (2026-12-29).** Cycle-exact Hatari `bb1c5b80`, stock 16 MHz, Videl contention, TOS 4.02, RGB,
+14 MiB, 256x240 with the same `RIDGE.SND` and the same 659 pictures. No physical Falcon measurement.
+[Timings, run settings and hashes](docs/performance/ps1-ridge-hatari-bb1c5b80-2026-12-29.json).
+
+| Build | Unpaced ms/picture | Unpaced FPS | Driving pictures displayed | Skipped | Pictures per scheduled driving second |
+|---|---:|---:|---:|---:|---:|
+| `e704d00`, four tracks | 146.35 | 6.83 | 606 | 52 | 6.80 |
+| Three tracks and page base in D4 | 140.62 | 7.11 | 627 | 31 | 7.04 |
+
+The unpaced 95th percentile fell from 185.6 to 181.6 ms. The single slowest picture rose from 218.3 to 228.2 ms.
+The two drives last 89.122 s and contain 658 pictures, so this schedule tops out at 7.38 driving pictures/s.
+`PS1_TRACE` with `TRACES=665` counts flips from step 0 to its return, excluding the standings from the numerator.
+The whole lap including the standings took 4,850 blanks before and 4,848 after. The standings (step 289) now stay up
+for 377 blanks, about 7.54 s. The old player waited for the next step before queuing the finished page, holding step 288 for
+372 blanks and the standings for just 14. When the DSP has finished and no next picture is in flight, paced Ridge now
+queues the page first, with recording stopped, then waits and feeds playback. The overlapped path still starts the next
+picture as soon as it can. Use the flip blank in the second long of each trace record, since the first long can include the wait.
+
+- **DMA.** After validating the file, with both channels stopped, `Settracks(2,2)` selects three stereo pairs
+  ($FF8920 low bits and $FF8936 both 2). Without the file the four-track claim stands. The DAC still gets pair 0,
+  with the same interpolation and rate. A playback frame is 12 bytes, a chunk 1,536 and the ring 384 KiB instead
+  of 512, still 0.67 s. The writer wraps explicitly. Playback traffic falls from 787 to 590 KB/s (calculated).
+  The DSP wire slows too. Over pictures 1–99 with dumps, four, three and two tracks took 157.6, 153.2 and 160.4 ms.
+  This balance depends on the emulator's model of multi-track DMA. A synthetic input check matched every byte
+  of 19 ring snapshots across four wraps (39,776 input samples). Analogue output remains untested.
+- **68030.** D4 holds the draw page base across row and triangle commands. The pair loop reuses D3.w for the colour
+  after its texel lookup. Padding preserves the DSP's command offsets. No change to the stream or the DSP binary.
+- **Checks.** Build with `FILM_PICTURES=659 film_bench` and run `FILMBNCH.TOS` with the same settings as `film_run`.
+  Omit startup row 0. Sum each row's six **signed** 32-bit deltas before converting from 38,400 ticks/s.
+  A short phase can go slightly negative around the 200 Hz timer reload. In a separate run with
+  `FILM_BENCH_FLAGS=-DPS1_DUMP`, all 80,977,920 bytes of `FRAMES.BIN` matched. With dumps, the mean went from
+  146.29 to 141.87 ms with three tracks alone, then 140.59 ms with D4. The T-Rex release binary was unchanged.
+  For a host-only rebuild with existing matching scene and DSP tables, use `make -o film_data FILM=ridge film`.
+  `film_run` launches the existing binary.
+
+**Historical measurements (2026-12-26)**, cycle-exact Hatari `a305097b`, stock 16 MHz, 14 MiB, RGB, Videl contention ([raw figures](docs/performance/ps1-ridge-2026-12-26.json)).
 No physical Falcon. Unpaced, all pictures:
 
 | | ms/picture | Pictures a second | 68030 draws | DSP alone |
@@ -693,12 +751,10 @@ No physical Falcon. Unpaced, all pictures:
 In real time with music: 659 pictures in 96.7 s, **7.4 a second**; 9 of 700 were left out, 98 % came within 0.13 s of their time. The original
 shows 30 a second.
 
-**Both processors are equally long at it**, so a gain needs both. The DSP: 15 ms for the corners and the next entry, then the rows of wide
+On that build both processors took about the same time. The DSP: 15 ms for the corners and the next entry, then the rows of wide
 triangles and the texture gradients (simulator, 16 pictures: 104 ms in all). Copying the sky and the pairs took the first 100 pictures from 139.1 to
-134.3 ms, less than the 68030 saved, as the DSP then set the pace. The code layout for small triangles (`SMALL`) gave 0.9 ms. The music takes 9.5 ms a
-picture: each sample becomes 64 bytes for the DMA. Not done: corners shared between neighbours (973 of 1,880 are different ones; in the lists of 2026-12-29 1,061 of 2,128, see 1.7).
-
-The programs of the T-Rex (three) and of the other films (ten) and their DSP programs are the same to the byte as before.
+134.3 ms, less than the 68030 saved, as the DSP then set the pace. The code layout for small triangles (`SMALL`) gave 0.9 ms. The old four-track player spent 9.5 ms a
+picture on music, expanding each sample to 64 bytes for the DMA. Not done: corners shared between neighbours (973 of 1,880 are different ones; in the lists of 2026-12-29 1,061 of 2,128, see 1.7).
 
 ### 1.5d The games of Demo One and the Tomb Raider Trilogy as shows (2026-12-27)
 
@@ -747,6 +803,17 @@ With `bb1c5b80` and pictures chosen by the clock: 1.5f. No physical Falcon.
 | Tomb Raider | 240 | 153.6 | 187 | **5.9** | 0 | 5.86 % |
 | Tomb Raider II | 190 | 167.6 | 271 | **5.4** | 0 | 13.23 % |
 | Tomb Raider III | 174 | 262.5 | 508 | **3.3** | 0 | 2.72 % |
+
+**Three tracks and the page base in D4 (2027-01-02).** The shows are built with `LV_RIDGE`, so they have both of 1.5c's savings since the two lines of work were merged. Measured with two of them, recorded anew,
+on the same Hatari `a305097b`, unpaced and with sound; the other fifteen and the table above are from before:
+
+| | Pictures | Four tracks, ms/picture | Three tracks, D4 | Real time, pictures a second |
+|---|---:|---:|---:|---:|
+| Light | 249 | 132.8 | **126.8** | 6.32, as before |
+| Derby | 460 | 111.8 | **107.9** | 7.81, as before |
+
+All 709 pictures are the same to the byte. What 1.5c does to wait for the second drive (`RIDGE_PACED`: the next picture goes to the DSP only after the last one is shown) is not for the shows: with it Derby
+left out 5 of 405 pictures in real time and showed 7.69 a second, without it none (`PS1_TRACE`, Light's first 240 pictures and Derby's first 400).
 
 Of Derby's pictures 261 are flying letters (77 ms); its race takes 158 ms. In real time 98 % of the pictures of Demo One's six come within 0.27 s of their time, of Tomb Raider's within 0.39 s. Pixels off: more than 4 of 31 from the
 recorded surfaces drawn exactly at 256x240, mean of all pictures. NBA's are mostly in the crowd, Loaded's in explosions with thinned layers.
@@ -1005,6 +1072,7 @@ the repository (`blender/films/`).
 |---|---|
 | Playing a film, 68030 side | [`TREX/ps1/scene.s`](TREX/ps1/scene.s), included by `ps1_demo.s` |
 | Its drawing loop | [`TREX/ps1/draw_film.s`](TREX/ps1/draw_film.s), the same |
+| Its start page's texts, a block per film | [`TREX/ps1/film_info.s`](TREX/ps1/film_info.s) |
 | The endless chase, 68030 side | [`TREX/ps1/chase.s`](TREX/ps1/chase.s), included by `scene.s` |
 | Frostline, 68030 side | [`TREX/ps1/frost.s`](TREX/ps1/frost.s), the same |
 | The chase's sound: mixer; what is heard when | [`TREX/ps1/sound.s`](TREX/ps1/sound.s), included by `scene.s`; [`TREX/ps1/chase_sound.s`](TREX/ps1/chase_sound.s), by `chase.s` |
@@ -1838,8 +1906,7 @@ Hatari `bb1c5b80`, stock 16 MHz, Videl contention, TOS 4.02, RGB, unpaced, start
 **Wait for the DSP**: with `PS1_SERIAL` the 68030 draws only when the DSP has finished, so what its fourth stage grows by is the wait. That is the most any
 speed-up of the DSP alone can bring:
 
-(T-Rex 640 and `chase` still with four playback tracks; with two they take 171.1 and 51.9 ms. Ridge Racer here and below with three tracks and the
-page's address kept in D4, which is not in the repository yet; as committed it takes 146.4 ms.)
+(T-Rex 640 and `chase` still with four playback tracks; with two they take 171.1 and 51.9 ms.)
 
 | Program | Pictures | ms/picture | Wait for the DSP, ms | Limited by |
 |---|---:|---:|---:|---|
@@ -9033,6 +9100,757 @@ models this. A data-longword knob that cleared WA at start-up gave
 - The knob was removed again. The default and trail host binaries are
   byte-identical to the builds before it.
 
+### 3.22 Span code generated by the DSP for 16-colour textures: priced (2026-12-30), built for a torus in 3.23
+
+**The idea.** The DSP keeps 16-colour textures and sends 68030 code over SSI instead of texel addresses: `move.w Rn,(a6)+` a pixel,
+`move.l Rn,(a6)+` for two equal ones, `lea d16(a6),a6` to the next row, with the triangle's colours in D0-D7/A0-A5 as in F030Arcade's sprite JIT
+(`common/cps1/compile-tile.i`). No texel read, no colour table, no jump per span.
+
+**Measured** in a throwaway test: 4,096 pixels a pass, 512 passes, straight-line code in ST-RAM, so every instruction misses the cache. Hatari `bb1c5b80`,
+cycle-exact, 16 MHz, 320x200 true colour, RGB, data cache off, no DMA running. No physical Falcon. The loops of 1.7 come out 9 to 12 % dearer here than there,
+so compare only within the table.
+
+| Clocks a pixel | Spans of 3 | Spans of 6 | No spans |
+|---|---:|---:|---:|
+| Now, short spans: address in the stream, screen-word texels, `NEXT` | 36.0 | 29.5 | 24.0 |
+| Now, long runs: a pixel in steps | | | 22.7 |
+| Finished pixels in the stream, same jump per span | 23.7 | 18.4 | 12.3 |
+| **Generated code** | **14.9** | **13.1** | **10.9** |
+| Generated code, all pixels in equal pairs | | | 7.9 |
+
+`movem.l` of the 14 colours from ST-RAM takes 186 clocks, a row change 12. `move.w #colour,(a6)+` instead of registers takes 19.0 a pixel and two units.
+
+**The link decides, not the 68030.** A pixel is one unit, and a unit takes 32 of the 68030's clocks at the 1 MB/s of 7.4f, against 20 to 23 for a pixel in steps, which
+needs no unit at all. *Model* (two units a row change, seven a triangle; nothing for the DSP's own work or DMA on the bus):
+
+| | Pixels | Units now | Units as code | Link, ms | 68030, ms | Picture now, ms |
+|---|---:|---:|---:|---:|---:|---:|
+| T-Rex 256 | 12,800 | 20,100 | 25,600 | 51 | 20 | 97.5 |
+| Ridge Racer, its doubled texels as pairs | 61,440 | | 67,600 | **135** | 53 | 140.6 |
+
+- **Full pictures do not gain** unless texels are at least about two pixels wide: 51,200 single pixels are 102 ms of link before any row change,
+  and `keep_lit` and `church` take 106 and 102 ms in all. With runs of five (`move.l`, `move.l`, `move.w`) they are 61 ms.
+- **T-Rex:** the DSP already sets the pace at 256 columns, and the textures do not fit: six pages of 256x256 are 65,536 words even at 4 bits and six
+  texels a word, twice the DSP's whole memory, and what the mesh uses of them does not fit either (below).
+- **Small triangles pay for the colours.** With the T-Rex's spans of 3.2 pixels, code and finished pixels cost the 68030 the same at about 19 pixels a
+  triangle, which is what it has. Finished pixels need as many units, no colour load and no limit of colours. Since every pixel is drawn once, triangles
+  with the same colours could follow each other, but the DSP finds what shows from front to back.
+- **Why the sprite JIT gains and this hardly does:** a sprite is compiled once and drawn often. Here each instruction is used once, so it is
+  a word of data that costs the bus what a pixel would.
+- **Colours:** 14 registers beside A6 and the stack. `swap d0` gives a fifteenth and one on a second register the sixteenth, a unit for each change, and swapped registers
+  cannot draw pairs.
+- **If built:** clear the instruction cache before each buffer, as DMA does not; never run up to the DMA's write position, also not with the prefetch;
+  and a lost or doubled unit is then a crash, not a wrong span.
+
+**Textures at 4 bits in the DSP** (counted on the PC from the TIMs and `PD_UV`, every texel a triangle touches; nothing built). Six texels fit a 24-bit word:
+
+| T-Rex, 2,588 textured triangles, six pages | Texels | Words, packed without a gap |
+|---|---:|---:|
+| What the mesh uses (66 % of the pages) | 258,900 | 43,150 |
+| Half as wide | 130,700 | 21,800 |
+| Half as wide and half as high | 66,600 | 11,100 |
+
+The DSP has 32,768 external words, and program, mesh, UVs, normals, mask and ring of the 256-column T-Rex fill them, so not even the last row fits. Cut into 8x8 tiles, the first
+needs 18 % more. Colours would be the smaller problem: 14 a page are 6.4 to 7.2 of 255 rms away from the page's own, 16 are 6.0 to 6.7 (texels used, k-means).
+
+- **Widths of 48, 96 or 192** give rows of 8, 16 or 32 words: 48x48 is 384 words, 96x96 1,536. A width of 128 wastes part of a word in each row (2,816 words for 128x128).
+- **No division a pixel:** let U run in sixths, so that its whole part is the word and its fraction the texel in it. A table of six powers of 16 and one `mpy` bring the
+  texel down.
+- **Cost by instruction count.** The current loop in 3.23 takes 16 DSP instructions per pixel, down from 16 to 20. The loop that sends addresses takes 4. The link leaves 32 instruction cycles a unit, but
+  spans and faces cost the DSP more than their units take, so there the DSP sets the pace. A ready instruction in each word saves most of the
+  pixel's cost and takes six times the memory.
+
+For a scene of this repository it is worth another look only if its textures are few and coarse. First count its units offline from the span streams.
+
+### 3.23 The torus demo: 3.22 as a program (2026-12-31)
+
+`make torus` builds `TREX/torus/build/TORUS.TOS`, a torus of 36 x 20 = 720 faces that turns at 256x240 in true colour on RGB or VGA, 4 MB: four textures of 96x96 with 4 bits a
+texel in the DSP, 14 colours, 32 light levels. They show lava between plates of rock, or with `TORUS_TEXTURE=blocks` bricks, planks, steel and tiles. Behind it are stars and a nebula. Every pixel of the torus is drawn by 68030 code that the DSP has written for this one picture. `TORUS_FACES="24 12"`
+sets another number of faces. `make torus_test` compares eight pictures with a model of the arithmetic in `tools/make_torus_demo.py` and takes the time.
+
+**Measured after combining texture lookup and instruction emission**, 128 steps of a fixed motion at full size, Hatari `6754f703`,
+cycle-exact, 16 MHz, 4 MB, data cache disabled by the program, DMA and Videl on the bus. No physical Falcon. Times are sums of 5 ms ticks.
+RGB and lava unless the row says otherwise. Drawn faces and spans are the model's means over the eight checked pictures.
+The link column is a lower bound per stream calculated at 2 µs per unit. Transmission overlaps both processors' work.
+The host calls `take` before testing the stop count, so it receives 129 streams for 128 displayed pictures.
+The test now divides units by 129. All times still include the final wait and use 128 as the divisor, as in the original benchmark.
+
+| Faces | Drawn | Spans | Units/stream | Pictures/s | A picture, ms | Link alone, ms | 68030: code | background | waiting for the DSP |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 36 x 20 = 720 | 320 | 3,849 | 25,870 | 15.5 | 64.5 | 52 | 23.1 | 19.8 | 20.9 |
+| the same on VGA | 320 | 3,849 | 25,870 | 14.0 | 71.3 | 52 | 30.1 | 24.6 | 16.0 |
+| 720, `blocks` | 320 | 3,849 | 25,624 | 15.5 | 64.5 | 51 | 23.5 | 20.2 | 20.4 |
+| 24 x 12 = 288 | 126 | 2,452 | 21,781 | 19.8 | 50.5 | 44 | 19.6 | 21.5 | 8.9 |
+| 12 x 8 = 96 | 44 | 1,529 | 18,620 | 22.4 | 44.6 | 37 | 16.3 | 27.1 | 0.7 |
+
+**Same-build comparison against `3ff0f1b` (720 faces, lava).** RGB fell from 68.6 to 64.5 ms, VGA from 72.7 to 71.3 ms.
+Both versions sent 3,337,268 units in total. The old 26,072 included a share of the extra stream.
+RGB spent 25.3 ms waiting before the change and 20.9 ms afterwards.
+At this stream length even a continuously busy link needs about 51.7 ms. The 96-face run has only 0.7 ms of host wait left.
+
+Successive RGB builds measured 66.0 ms with the combined pixel loop alone, 65.5 with the new span addressing,
+64.7 with paired loads and on-chip culling, and 64.5 with the shorter edge loop. These are whole frames.
+The following instruction counts come from the listing, without interrupt or contention costs.
+
+- The old two passes took 11 instructions to sample plus a branch-dependent cost to emit. One 16-instruction loop now
+  samples and emits without a branch on colour. The old span scratch at Y:$B0 is free. L:$34–$36 pairs the count scale
+  with the width, the texture base with the UV scale, and the `lea` displacement with the end x.
+- B holds the pending unit. The first is the displacement in B1 with the positive end x in B0, so even a displacement
+  resembling a `move.w` cannot match. Each iteration writes B1, saving its slot in R6. L:colour supplies both opcodes.
+  `cmp x0,b x0,b` tests the previous word and loads the single. On equality `teq x1,b r6,r3` selects the long and
+  restores the slot together. A long cannot match the next single. Flush B1 once after the loop, before checking the ring.
+- Add 255 to x at projection. Both endpoints get the same bias, so differences and the interpolation step stay exact.
+  During the face, `pos` holds the row start minus A6 in bytes times 256. Empty rows advance it by a stride.
+  Subtract it from the address past the final row to recover A6, including after an absolute `lea` with no pixels.
+  The edge loop loads the step from Y through R5 beside the last multiply and takes five instructions per row, down from seven.
+
+**Checks.** Run `make torus_test` with the defaults, `TORUS_TEXTURE=blocks`, or `TORUS_FACES="24 12"` or `"12 8"`.
+For VGA use the default mesh and change only `--monitor rgb` to `--monitor vga` in the test invocation. All five runs matched
+the model at steps 0, 17, …, 119, with no lost units in the 120-step check or the 128-step timing run and no trails in 80 outline pairs each.
+A separate temporary RGB build checked 72 changing views against the old DSP. For i = 0 through 71 use motion step 13i,
+zoom 64 + (47 × 13i mod 193), pad the shorter DSP image to preserve host addresses and save each stream through the `rts`
+and the drawn page. All 2,046,972 stream bytes and 8,847,360 page bytes matched.
+
+**Earlier background comparison**, before the loop changes, 720 faces, the same 128 steps on Hatari `bb1c5b80` with modified `videl.c`.
+Only RGB was checked against the model in this experiment.
+
+| Restored | RGB: pictures/s | A picture, ms | background | VGA: pictures/s | A picture, ms | background |
+|---|---:|---:|---:|---:|---:|---:|
+| nothing (wrong pictures, the limit) | 14.6 | 68.6 | 0 | 14.5 | 68.9 | 0 |
+| **where the next torus will not be** | 14.6 | 68.6 | 19.5 | 13.8 | 72.7 | 24.0 |
+| the same without the copying (wrong pictures) | 14.6 | 68.6 | 14.5 | 14.0 | 71.6 | 17.6 |
+| the box around the last torus | 14.0 | 71.5 | 27.0 | 12.1 | 82.9 | 34.2 |
+| a fixed black box, no background | 14.2 | 70.6 | 14.0 | 12.7 | 78.6 | 17.7 |
+
+- **The 68030 is not what holds the picture up:** 23.5 ms for 23,500 pixels are 16 clocks a pixel with spans of six, palettes and the DMA on the bus (13.1 in 3.22's table without
+  them), and it waits for more than a quarter of the time. There is no measured counterpart that fetches texels from ST-RAM for this torus.
+- **The background comes back only where the page's last torus was and the next one will not be:** in the model 2,800 pixels a picture at full size, of which 690 are needed, instead of 32,900 in the
+  box around it. The 68030 works out the next torus's outline itself, in time it would wait: on RGB the picture is as fast as with nothing restored, on VGA 0.7 a second slower.
+- **Long instructions hold up the link, in Hatari.** An earlier version copied a fixed box of 192x228 pixels; 64 pictures, only the copy changed:
+
+  | Copy | A picture, ms | Copying, ms |
+  |---|---:|---:|
+  | none | 66.7 | 0 |
+  | as long a wait, registers only | 67.1 | 30.0 |
+  | `move.l (a0)+,d16(a6)` | 71.1 | 47.5 |
+  | `movem.l`, 4 registers | 72.9 | 37.3 |
+  | `movem.l`, 12 registers | 80.2 | 30.9 |
+
+  The fastest copy makes the slowest picture. Hatari's source has the reason: its loop runs a whole 68030 instruction, then serves the crossbar's clock, then runs the DSP, so a unit can pass
+  only once an instruction. Twelve registers take about 150 clocks, a unit 32. The pieces that are copied now are so short that `move.l` does it. A Falcon's DMA should get the bus between two accesses of a
+  `movem.l`; *not measured*, and twelve registers may be the better choice for a large copy there.
+- **The DSP set the pace, then the link.** Earlier cost model for the two passes, *not measured*: 11 cycles a texel, 5 for an instruction of one pixel and 9 for the second pixel of a pair, about
+  75 a span and 700 a face, most of that its four edges. A span's own two units take the link 64, a face's palette 128. The first version took 80 ms: one look at the ring
+  a span instead of a face, `(Rn+Nn)` instead of table addresses that are the index itself, and two divisions an edge instead of one were most of the difference.
+- **Pairs** (`move.l`) save close to 30 % of the pixels' instructions: 6,700 of 23,500, 7,000 with `blocks`.
+- **A new palette for nearly every face** (296 of 320 with `blocks`): neighbours in depth order are rarely neighbours in light and texture. That is 1,200 units, 5 %.
+
+How it works, beyond what 3.22 says:
+
+- **The lava glows and flows for nothing.** The palettes are tables in the 68030's memory, 64 bytes for a light level, and the DSP gets their address with each picture. So a colour may answer
+  the light as it likes: rock gets a highlight, lava stays bright in the dark. Six of the 14 colours are phases of a wave along the cracks; 32 sets of palettes (64 KB), one after
+  the other, move it, although the texture never changes. No work for either processor, no unit more.
+- **One picture for all four textures,** 384x96 texels: it repeats after 384 around the ring, and the tube's other half has it moved by 192, so there is no seam. They share a palette, which
+  saves few loads (271 instead of 296), as the light changes from face to face.
+- **DSP memory:** textures X:$1800-$2FFF, 1,536 words each; ring of 2,048 units X:$1000; vertices and faces Y:$C00 up, 15 words a face; corners on the screen and a face's edges X:$3000 up.
+  Original main program P:$40-$1F5 on chip, including culling, edges, spans and texels. Constants and external code including the infrequent absolute `lea` occupy P:$200-$2C2.
+  At most 755 faces. TOS's loader at X:$3EA9 is left alone.
+- **Host words a picture:** command 3, matrix (rows z, x, y), light in the model's space, two scales, page address, palette address; answer: the units up to the `rts`.
+- **Background:** 256x240 RGB565, 120 KB in the program, painted by `space()` in `tools/make_torus_demo.py` and copied to all three pages at the start.
+- **The outline:** a torus is all balls whose centres lie on the ring. 32 of them are projected as discs (tables by depth for the ring's and the ball's radius, by radius and row for a disc's width). From
+  its top to its bottom the ring has two sides, and in a row the discs of one side cover one piece without a gap; between the two pieces is the hole. Each page keeps, for every row, left end, hole and right
+  end of its torus. The discs are SHRINK smaller than the faces, so nothing is left out that will not be drawn, and what a page has to lose is taken GROW pixels larger. Both depend on how far
+  the faces are from a round torus (1.6 rows and 3 pixels for 36 x 20). `make torus_test` checks them on 80 pairs of pictures, half of them at other sizes, before it starts Hatari. When they were set, 4,400 pictures
+  of eight numbers of faces had no pixel wrong. Pictures with a zoom that jumps, and pictures not drawn because a unit was lost, were compared in Hatari, 18 each: all pixels equal.
+- **Texture coordinates** are 1/65536 of 160 texels and start at 64, so the column is at once its address in the table at L:$40; the table has the word's offset and the factor that brings
+  the texel down to bits 0 to 3. The factor for a word's first texel is -1, so that one is stored negated.
+- **x has 9 fractional bits:** then `x and $FFFE00`, 8 bits further up, is a distance in bytes, and the upper 16 bits of a difference are the `d16` of `lea d16(a6),a6`. A face whose rows may lie out of
+  its reach gets `lea xxx.l,a6` first.
+- **Order:** back to front, 544 buckets of depth. No hidden-surface removal: a torus covers little of itself, and each hidden pixel costs a unit.
+- **Safety:** the 68030 runs a buffer only when the DSP says it is complete, the `rts` is where the count puts it, nops follow, and the DMA has not received more than the flush explains; it empties the
+  instruction cache before each run. The code gets the page's address when it is made, a picture before it is drawn. During generation the ring check enables
+  transmission only with at least 288 units queued. That margin protects the last slot until the next check, so a `move.w` can still become a `move.l` after it was written.
+- **A trap met on the way:** an edge-on face can send `lea xxx.l` and then have no pixel. If the next face is not told where A6 is now, its `lea d16` goes astray, and the code
+  writes over other memory. The model has to count such units, too, or the comparison passes for the wrong reason.
+
+Keys: R and F zoom, Space stops the torus but not the lava, Esc leaves; the pictures a second stand in the corner, a second number appears only if pictures were dropped.
+
+#### 3.23a Shorter SSI stream with pairs of colour indices (2026-12-31)
+
+`make TORUS_STREAM=pairs torus` keeps the same projection, face order, texture sampling, lighting and background.
+The DSP generates offsets into two resident 68030 drawing loops instead of sending the instructions themselves.
+`TORUS_STREAM=native` remains the default for the demo of generated machine code. The two formats are selected at
+build time in both assemblers and the table generator. They share the host command, DMA setup and double buffering.
+
+**Measured** with `make TORUS_STREAM=pairs torus_test`, adding `TORUS_FACES="24 12"` or the other dimensions below.
+Same 128 steps and Hatari `6754f703` as 3.23, cycle-exact 16 MHz, 4 MB, Videl contention, RGB and lava unless specified.
+No physical Falcon results. Times in ms. The host columns overlap transmission and DSP work.
+
+| Stream and mesh | Units/stream | Pictures/s | Frame | Background | Draw | Host wait |
+|---|---:|---:|---:|---:|---:|---:|
+| Native 36 × 20 | 25,870 | 15.5 | 64.5 | 19.8 | 23.1 | 20.9 |
+| Pairs 36 × 20 | 20,987 | 17.3 | 57.9 | 17.9 | 33.2 | 6.4 |
+| Pairs 36 × 20 VGA | 20,987 | 15.5 | 64.3 | 21.6 | 41.6 | 0.5 |
+| Pairs 36 × 20 blocks | 21,026 | 17.3 | 57.9 | 17.9 | 33.2 | 6.2 |
+| Pairs 28 × 16 | 18,957 | 19.6 | 51.1 | 18.8 | 31.1 | 0.7 |
+| Pairs 28 × 14 | 18,403 | 19.9 | 50.2 | 18.9 | 30.2 | 0.5 |
+| Pairs 24 × 16 | 18,453 | 19.9 | 50.2 | 18.9 | 30.2 | 0.5 |
+| Pairs 32 × 12 | 18,326 | 19.7 | 50.7 | 19.7 | 30.0 | 0.5 |
+| Pairs 24 × 12 | 17,344 | 20.3 | 49.3 | 19.4 | 28.9 | 0.4 |
+| Pairs 12 × 8 | 14,416 | 19.9 | 50.2 | 25.2 | 24.1 | 0.3 |
+
+**Where the time went.** At 720 faces, 3,337,268 units became 2,707,268 over 129 streams, down 18.9%.
+At 2 µs per unit the theoretical link floor fell from 51.7 to 42.0 ms. Removing the background in a temporary
+build gave 57.9 ms on RGB with incorrect pictures. For 20 pictures/s at full detail the DSP has to do less work,
+and even the host spent 51.1 ms drawing and restoring. Further compression alone has little room on VGA.
+At 96 faces the native loop still wins. The expense of restoring a coarser outline grows as the mesh shrinks.
+
+The first pair build took 67.7 ms on RGB. The odd and even loops began 246 bytes apart, so their most used
+instructions replaced each other in the 256-byte instruction cache. At 384 bytes apart, with the palette handler
+moved as well, drawing fell from 47.1 to 38.5 ms and the frame to 59.6 ms. Enabling the data cache gave the
+57.9 ms row above. These are whole-build comparisons. The cache placement explanation is an inference from
+the addresses and timings.
+
+**Protocol and ownership.** After the padding word, each command has two 16-bit words. The first is a byte offset
+from `draw_pairs.even`. The host reads the second as an unsigned word. The 68030 saves the ordered palette base
+alongside the page, then copies both to the drawing state before ordering the next frame. The torus still sends
+both addresses in the 16-word picture request. The ship reuses these slots for the screen centre (§3.23b).
+
+- A span of n pixels sends `6 * (39 - floor(n/2)) + 384 * (n mod 2)` and the page pixel index `256*y + x`.
+  Each full pair sends one word `left + 16*right`. An odd last pixel sends its index alone. The 68030 uses
+  `move.w (a0)+,d3` and `move.l (a1,d3.l*4),(a6)+` per pair. The odd tail takes only the table entry's high word.
+  A2 holds the page, A4 the palette phase, A5 the loop base. D1 and D3 stay zero-extended.
+- Offset 768 selects a palette. The argument is 128 times the combined texture-palette and light index.
+  A1 becomes A4 plus eight times this argument. Each level holds 256 RGB565 pairs (1,024 bytes).
+  Lava uses 1 MiB for 32 phases, up from 64 KiB. Blocks uses a single 128 KiB phase.
+- Offset 770 returns. Its second word is the existing `$4e75` marker. The sender counts both, then flushes as
+  before. After stopping record DMA the host invalidates the data cache **before** checking the trailer.
+  The length, marker and following nops still gate drawing. The CPU never fetches instructions from the pair buffer.
+- The DSP uses X and Y at $00–$0F for shifted nibbles, Y:$A0–$EE for the 79 length entries addressed through
+  R6+N6, and the same X:$1000 ring and texture memory. R6 holds the first colour during a pair.
+  At this stage the on-chip program ended at P:$1E5 and the external image at P:$2B2. The original checks were conservative
+  since even a one-pixel span uses at most the old three words.
+
+**Validation.** Every pair row above matched the model at all eight sampled steps with no lost units or trails in
+the outline checks. The 72 zoom views of 3.23 also matched the native pages and the model, with the expected number
+of stream words in every view. The pair benchmark now checks total units including the extra stream against
+the model, since every span length determines its word count regardless of colours.
+
+**Two indices with one read: priced, not built (2027-01-01).** `move.l (a0)+,d3`, draw with `d3.w`, `swap d3`, draw again, instead of two `move.w (a0)+,d3`.
+Throwaway test: 32 pairs unrolled, 4,096 a pass, both caches on, 320 x 200 desktop mode with Videl contention, no DMA running. Hatari `6754f703`, cycle-exact; no physical Falcon.
+
+| Clocks for two pixels | 256 pairs at random | 8 different pairs |
+|---|---:|---:|
+| Now, two `move.w` | 28.2 | 22.8 |
+| One `move.l`, one `swap`: draws the second pair first | 27.1 | 21.5 |
+| The same with a second `swap`, in the right order | 29.2 | 23.6 |
+
+It saves no bus cycles: the RAM is 16 bits wide, so a long takes two, and the data cache has fetched the second word already. A `swap` behind a write is partly hidden by it; the one behind the read costs its full 4 clocks.
+The faster form needs pairs swapped in the stream, entries in steps of four pixels and three kinds of tail. *Upper limit, computed without these:* 0.3 ms of a 45 ms asteroid picture at 256 columns, 0.8 ms of 92 at 640. Spans there have 4.7 and 10.4 pixels on average, so the tails may well cost more.
+
+**`movem.w (a0)+,d0-d6`, then a `move.l (a1,dn.l*4),(a6)+` for each register: priced here, built for the asteroid field at 640 columns (2027-01-01, 3.23g).** `movem.w` extends the sign, so indices of 0 to 255 need nothing else, and the order is right. Same test; blocks of 20 to 32 pairs, and their own loop's overhead (0.5 to 0.9 clocks) is in the numbers.
+
+| Clocks for two pixels, by registers a `movem` | `move.w` each | 1 | 2 | 3 | 4 | 5 | 7 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 256 pairs at random | 28.8 | 38.3 | 30.7 | 28.5 | 27.1 | 26.7 | 25.7 |
+| 8 different pairs | 23.3 | 32.8 | 24.8 | 22.5 | 21.0 | 20.4 | 19.4 |
+
+About 15 clocks a `movem` and 23 or 17 a pair (fitted), against 28 or 23: it pays from three pairs on, and 11 to 18 % with seven.
+In the asteroid film (model, 128 pictures) 72 % of the spans have at most two full pairs at 256 columns, and 47 % at 640, where spans of eight pairs and more hold 62 % of the pairs.
+*Upper limit, computed with the best choice for every span and nothing for choosing:* 0.3 to 0.4 ms a picture at 256 columns, where the DSP sets the pace and the 68030 would only wait longer, and 1.4 to 1.7 ms of 92 at 640.
+One cannot jump into the middle of a `movem`, so each length below seven needs code of its own, for even and odd spans, in an instruction cache of 256 bytes that the two loops share now. That decides whether it gains anything: 3.23g has 1.25 ms of these 1.4 to 1.7, its first drafts had nothing or lost 2 ms.
+
+**`movem.l` with two indices a register and a `swap` between them: no better (2027-01-01).** The DSP would have to send the two words of each long the other way round. Same test, 24 or 28 pairs a block, the empty loop taken off:
+
+| Clocks for two pixels | 256 pairs at random | 8 different pairs |
+|---|---:|---:|
+| Now, `move.w` each | 28.2 | 22.8 |
+| `movem.w`, 4 registers, 4 pairs | 26.5 | 20.5 |
+| `movem.w`, 7 registers, 7 pairs | 25.2 | 18.8 |
+| `movem.l`, 2 registers, 4 pairs | 27.7 | 22.0 |
+| `movem.l`, 4 registers, 8 pairs | 25.8 | 20.0 |
+| `movem.l`, 7 registers, 14 pairs | 25.1 | 19.0 |
+| The same, first all lower halves, then all upper ones | 25.1 | 19.0 |
+
+One `movem` less for 14 pairs is paid for by seven `swap`. Below eight pairs `movem.w` is faster, above it the difference is 5 clocks a span at most, less than 0.1 ms a picture of the film at 640 columns (computed).
+What is left is mostly the bus: an index, a table entry and two pixels are five accesses of 16 bits, and at 4 clocks each that is 20 of the 25 clocks. With few different pairs the data cache saves table reads.
+
+#### 3.23b Projection on chip and a textured interceptor (2026-12-31)
+
+`make spaceship` builds `TREX/torus/build/SHIP.TOS` in a separate build from the torus.
+`make spaceship_run` starts it and `make spaceship_test` checks it. R and F zoom, Space pauses the flight
+while the engines pulse, Esc leaves. The regular `make torus` still generates native code. Both pair builds
+use the DSP for all projection, culling, ordering, lighting, edge walks and per-pixel sampling.
+
+**Measured in cycle-exact Hatari `6754f703`, 16 MHz, 4 MB, Videl contention, 256 × 240 RGB565.** No physical
+Falcon results. Same 128 steps and 129 receipts as above. Times in ms, rounded independently. The 68030
+restores and draws during DSP work. For VGA change only `--monitor rgb` to `--monitor vga` in the test command.
+Use `make torus_test` with `TORUS_STREAM=pairs` for the torus pair rows.
+
+| Scene | Units/stream | Pictures/s | Frame | Background | Draw | Host wait |
+|---|---:|---:|---:|---:|---:|---:|
+| Torus 720, native, RGB | 25,870 | 15.5 | 64.4 | 19.8 | 23.3 | 20.7 |
+| Torus 720, pairs, RGB | 20,987 | 18.1 | 55.2 | 18.1 | 33.2 | 3.3 |
+| Torus 720, pairs, VGA | 20,987 | 15.6 | 64.2 | 21.5 | 41.4 | 0.5 |
+| Torus 24 × 12, pairs, RGB | 17,344 | 20.3 | 49.3 | 19.7 | 28.4 | 0.4 |
+| Torus 12 × 8, blocks, pairs, RGB | 14,422 | 19.7 | 50.7 | 25.9 | 23.7 | 0.3 |
+| Ship 754, pairs, RGB | 11,116 | 26.1 | 38.3 | 6.6 | 14.5 | 16.6 |
+| Ship 754, pairs, VGA | 11,116 | 26.0 | 38.4 | 8.8 | 18.5 | 10.4 |
+
+The same 720-face torus pair stream went from 57.9 to 55.2 ms on RGB. It still costs the host 51.3 ms
+to restore and draw. **The ship reaches 20 FPS with more faces because it covers fewer pixels.**
+The ship's rows are its timed spin, which stays at the torus's distance (`SPIN_SCALE`); its flight is nearer and slower, see below.
+In the spin, on steps 0, 17, …, 119 the ship model averages 341 front faces, 2,377 spans and 9,160 pixels
+including overdraw, against about 320, 3,849 and 23,500 for the torus. The three earlier ships, of 768 faces each, used
+14,936, 13,895 and 13,204 units per stream and measured 21.3, 22.5 and 23.3 pictures/s on RGB. Face count alone is a poor
+predictor of frame time.
+
+**DSP changes.** The generator finds the largest distance between any two corners of a single face.
+For these meshes inside radius 0.25, the maximum horizontal projection scale at the torus's distance is at the nearest point,
+`NEAR * KX * 2048 / (0.7 - 0.25)` ≈ 520 pixels per model unit. Allow 2% for arithmetic and one extra
+pixel for rounding. For the ship, which comes nearer, it also projects all front faces at every tenth tick of the flight and takes
+the widest, with the same allowance. Reject a bound above the 78-pixel loops. Each pair piece can now have up to
+`floor(256 / (2 + ceil(SPAN_LIMIT/2)))` rows, 15 for the 720-face torus and 8 for the ship (`SPAN_LIMIT` 56).
+This replaces a per-face width scan and makes room to run vertex projection from internal P memory.
+The span header is emitted while its pixel index is still in B. R6 keeps the count until the UV
+steps are ready, then holds the first colour as before. Both formats fetch the left V beside the U
+multiply. The 2,048-word ring, interrupt and 288-word margin are unchanged. The native image ends at
+P:$1F3 and P:$2C2, the torus pair image at P:$1ED and P:$294, the ship at P:$1FC and P:$2A6.
+The boot image must still contain the loader for the external P words.
+
+**Lighting.** A rounded dot product of two unit vectors can reach or exceed +1. After `tmi b,a`
+clips negative light to zero, `move a,x0` saturates at $7FFFFF before multiplication by LEVEL_SPAN.
+Reading A1 directly let a negative value reach the palette calculation. At spin step 754 and zoom 183
+the ship selected palette 497 and drew 14 incorrect pixels despite the right stream length. The
+replacement costs no extra program words and applies to both formats. The model clips at the same point.
+
+**Geometry and memory.** `tools/spaceship.py` joins successive cross sections and repeats a pole in a quad record for triangular caps. Points at the same place are one vertex, also of two parts.
+The ship has 755 vertices and 754 faces. **Vertices are the limit, not faces**: 771 fit. Projected vertices start at X:$3000, edge scratch at X:$38D9 and the last reserved word
+is X:$3E78. Source vertices start at Y:$C00 and face records, 13 words each, span Y:$14D9–$3B22.
+
+**Mesh without hidden parts (2026-12-31).** The DSP has no depth buffer, it draws by the depth of a face's middle. The mesh before had 23 separate parts that ran into each other, and their hidden ends often came out in
+front. Now the hull with canopy, hood and foot of the fin, the engine blocks and the covers on them are one closed skin with shared vertices. Canards, wings, mounts, skids, nozzles, fin and beacon end on the surface
+that carries them, 0.3 to 1.4 units (of a radius of 250) inside; the guns end on the front of their mount.
+
+| Counted in the model, 100 views of the flight at 256 columns | Before | Now |
+|---|---:|---:|
+| Pixels of the ship that show another face than a depth buffer would | 205 (1.43 %), at most 514 | 37.5 (0.26 %), at most 78 |
+| Pixels where one looks at the back of a face, a hole | 2.4 | 0.0 |
+| Faces that hardly any or no view shows, of 360 from all sides | 35 | 0 |
+| Pixels drawn with overdraw | 24,200 | 18,400 |
+
+- Real faults were among them: the beacon was wound the wrong way round, so that one saw its far walls from inside, the foot of the fin stuck out behind the hull and was open below, the edge of the bow crossed itself, and the skids hung free at the back.
+- `loft` asserts for each part that its faces point outwards, and `mesh` that no directed edge occurs twice. Both cost nothing at run time.
+- What is left are mostly single pixels along edges, and the root of the canards from some sides (7 a picture).
+- **It is also faster**, by 14 % of the picture's time in the flight at 256 columns and 16 % at 640, because the hidden ends were drawn as well.
+
+**Ship textures.** The four 96 × 96 sheets share a 16-colour palette with 32 light levels and eight
+phases, 256 KiB of pair colours on the host. A face has 16 × 16 texels if it takes much room on the page (`LARGE`, 304 of the 754; chosen by the visible
+pixels of each panel over the flight), else 8 × 8. When such a panel is in view it is some 20 rows high, so finer tiles would show little more.
+
+- **The tile's size is part of the face record.** The ship has a single palette, so its records have none; the last two of 13 words are the signed steps from
+  the first corner's u and v to the opposite one. The torus keeps its 12 words, its two constants and, to the byte, its DSP programs. For the ship this is shorter by three words of
+  program and not slower.
+- **A negative step in v flips the tile**, so port and starboard share one. Together with storing equal tiles once that leaves 134 large and 38 small ones, which fill the 144 places of 16 × 16 but for two small ones.
+  The digits on the rails and engines are the exception, they have a tile for each side.
+- Each tile has its own inset of 102 units at both ends; the steps are 3,072 and 6,349. The generator verifies the extreme texel indices even with rounding, and the model
+  asserts for every pixel that it stays in its tile.
+- The paint functions get the middle of a texel in panel units and its size, so the same function paints both sizes. What a large tile has in addition (bolts, vents, soot, worn edges, the canopy's
+  reflections) comes from a fixed hash, not from a file.
+
+**Flight (as near as possible since 2026-12-31).** The first flight interpolated screen position, size and three angles independently of each
+other: the nose was off the direction of travel by 32 degrees in the median. The second flew a path before a camera that stood still most of the time, on average 1.5 units away. Now the camera flies along all the time
+and the ship fills the page:
+
+- `COURSE` has 24 directions of flight, equally far apart in time, as a closed quintic B-spline: heading and climb. One loop is a full circle with two S-turns.
+- The nose follows the velocity, a little ahead of it in a turn. The top follows the acceleration plus a constant weight, smoothed over 0.3 s, so each turn has the bank it
+  needs. One roll of 2.4 s comes on top. **Lift near zero flips the ship over within a few pictures**; the generator asserts a least lift.
+- **The distance is computed, not chosen** (`places`). For each attitude it finds the nearest one at which all outer vertices are on the page, then a calm curve
+  (Gaussian, 0.45 s) that touches these needs from above and never goes below. The middle of the ship's box is kept in the page's middle; half of the room that is left goes to the side towards which it flies.
+  It is 0.40 to 0.62 units, 0.48 on average, and changes by 0.17 a second at most.
+- The camera does not turn, and the stars are at infinity, so they rightly do not move.
+- The matrix is what the camera sees along the line of sight to the ship, since the DSP projects the ship straight ahead
+  and only shifts the picture.
+- The DSP does not clip. The margins are 3 pixels of 256 at the sides and the bottom, 12 at the top; the generator asserts them at every fifth tick, and the model that no span leaves the page.
+
+**Nearer than the torus.** Full size was the distance 0.7 (`ZOFF`), at which any attitude fits. For the ship it is 0.4 (`display`), with `NEAR` at 0.15, since the nearest vertex must lie beyond it, and the scales `KX` and `KY`
+raised by 0.4/0.15, so the lens is the same. That moves the depth buckets (`HEAD0`, now from the generator: 448 for the torus, 141 for the ship) and
+**needs a 64-bit product on the 68030:** `K_Y` times a scale of 1,024 no longer fits 32 bits. `mulu.l` with a 32-bit result drew a ship of half the height, without any other sign of an error; the comparison with the model showed it.
+
+TD_FLIGHT has 6,000 records of 12 words: nine matrix elements (1 = 16384), the scale (1024 = full) and the centre x and y in
+1/256 of a pixel. The table
+is 144,000 bytes and the host table image 613,916 bytes. The 68030 takes the elapsed unpaused 200 Hz ticks modulo 6,000, a
+30-second loop, and turns no matrices for the flight; `make_matrix` is left to the timed spin.
+R and F multiply the scale by the manual zoom, with a final minimum of 64/1024: F makes the ship smaller and the pictures faster. Engine phases follow the clock
+even while paused.
+
+**True perspective without a change in the DSP.** `K_Z` is constant, so a scaled picture of a distant ship had the strong
+perspective of a near one. The host now multiplies the matrix's depth row by the flight's scale q as well:
+`q*x / (K_Z + q*z)` is the projection at the distance `K_Z/q`. The light still uses the unscaled matrix. A distant ship
+gets proportionally fewer depth buckets; for what the order still gets wrong see the mesh above.
+
+Only the ship changes the last two words of the PICTURE request. The host sends `x * 512 + 255`
+at X:$1E and `y * 4096` at X:$1F, x and y in pixels with eight binary places. PROJECT_VERTICES reads these instead of the two constant centres.
+The ship's resident pair loops already keep both page and palette addresses on the host. Request
+length, SSI commands, ring capacity and page ownership are unchanged.
+
+**Restoring the ship's background.** The DSP keeps the minimum first and maximum past x of nonempty
+spans at X:$600–$7DF, in 1/512 pixels. R1 walks the bounds of the current face's rows, saved in N2
+during sampling. After offset 770 and before the final `$4e75`, send 240 pairs of unsigned byte offsets
+from the row start, in row order. An empty row sends (512, 0). Check the ring after each 240 words.
+All 480 words count towards the length. The 68030 returns at offset 770, so its dispatch loop consumes
+the first bound as an unused argument. After DMA validation, `draw_bounds` points 960 bytes before the
+marker. Each page owns a 960-byte copy because its DMA buffer is reused first. When reusing a page,
+restore each old interval rounded out to whole longwords and replace it with the incoming interval.
+A rejected picture erases the previous view and leaves empty records. This also handles abrupt zoom changes.
+
+**Validation.** `make spaceship_test` drives 120 views at 50 ticks per frame (`FLY_STEP=CHECK_TICKS`).
+On RGB and VGA, the eight pages sampled every 17 frames and all 240 row bounds per page matched
+the model. The 128-frame timed run keeps the spin at the torus's distance. All 1,434,016 units over
+129 receipts matched the model on both displays. All runs had zero lost units. The 720-face torus, native and pairs, had passed before;
+its `TORUS.TOS` of both streams is still the same to the byte. In the model alone 200 views of the flight at 256 columns, 100 at 640 and 26 zoomed ones kept all bounds.
+
+Temporary builds in the same Hatari, flight and ship as above:
+
+| 256 columns, the whole flight | Pictures/s | Frame | Background | Draw | Host wait |
+|---|---:|---:|---:|---:|---:|
+| 200 at equal time intervals, RGB | 18.8 | 53.1 | 12.5 | 25.8 | 14.3 |
+| The same, zoomed out with F as far as it goes | 48.4 | 20.6 | 1.5 | 3.6 | 11.9 |
+| Live by the clock, RGB: 577 pictures in 6,019 ticks | 19.2 | 52.2 | 12.4 | 25.6 | 13.4 |
+| Live by the clock, VGA: 570 in 6,015 | 19.0 | 52.8 | 16.3 | 31.9 | 3.5 |
+
+All 3,650,740 units over 201 streams matched the model, and so did all 50 pages of a run that kept every fourth one and all 25 of a zoomed-out run. No unit was lost.
+The largest picture has 24,900 units. With the mesh before it was 16.1 pictures/s at equal intervals and 16.4 live. **The flight before that gave 41.7, with a ship a third as large on average:** 5,032 units a picture against 18,160 now.
+The live runs keep the release clock, zoom and rate display, stop after `take`
+when `moved >= FLIGHT_TICKS` and write the usual result file. These are averages and do not establish a minimum frame rate or hardware timing.
+
+#### 3.23c The interceptor at 640 x 240 (2026-12-31)
+
+`make spaceship_hires` builds `TREX/torus/build/SHIPHI.TOS`, `_run` starts it, `_test` checks it. Same ship, flight, paint and view as 3.23b with 2.5 times the
+columns, in the T-Rex's 640 x 240 mode: RGB or TV, not interlaced, 4 MB. The Videl cannot fetch 640 true-colour columns on VGA; there the program says so and ends.
+More rows were not chosen: 480 would need an interlaced picture, and the DSP's work for each row would double, while more columns only make its spans longer.
+
+**Measured in cycle-exact Hatari `6754f703`, 16 MHz, 4 MB, RGB, Videl contention.** No physical Falcon. The contention at 1,280 bytes a line is extrapolated (1.6). Times in ms.
+Spin = 128 steps at the torus's distance as in 3.23b; flight = 200 pictures at equal time intervals over the whole loop, with the ship as near as it fits.
+
+| | Units/stream | Pictures/s | Frame | Background | Draw | Host wait |
+|---|---:|---:|---:|---:|---:|---:|
+| Spin, 256 columns | 11,116 | 26.1 | 38.3 | 6.6 | 14.5 | 16.6 |
+| **Spin, 640 columns** | 18,533 | 17.0 | 58.9 | 21.3 | 35.3 | 1.5 |
+| Flight, 256 columns | 18,163 | 18.8 | 53.1 | 12.5 | 25.8 | 14.3 |
+| **Flight, 640 columns** | 32,622 | 9.3 | 107.2 | 40.7 | 65.5 | 0.7 |
+| Flight, 640, zoomed out with F as far as it goes | 4,413 | 43.5 | 23.0 | 3.0 | 6.8 | 11.3 |
+
+Live, by the clock, one loop of the flight: 288 pictures in 6,046 ticks, 9.5 a second (19.2 at 256 columns), no lost unit. With the mesh that still had hidden parts it was 8.1, and 36.7 in the flight before, whose ship was a third as large.
+
+In the flight the DSP sets the pace at 256 columns and the 68030 at 640. There it draws 46,000 pixels a picture with overdraw (70,000 at most, 46,600 units), and restores the whole interval of each row,
+more than a third of the time, though the new ship covers most of it again. **Next step, not built:** restore only what it will not cover, which needs a second, solid interval per row from the DSP.
+Counted in the model for 59 pictures with pages 60 ticks apart (30 at 256 columns), leaving out the longest solid run of each row: 9,350 instead of 38,700 pixels at 640, 3,080 instead of 15,450 at 256.
+*Estimate:* about 30 ms less at 640, 12 to 13 instead of 9 pictures a second, if the DSP keeps up; its link alone takes 66 ms for these units.
+
+**What a pixel costs the pair loops** (*fit*, not measured by itself: drawing time against the model's means over 16 of the 128 steps, 50 to 60 clocks assumed for a palette):
+
+| Hatari, RGB | Pixels | Spans | Draw, ms | Clocks a span | Clocks a pixel |
+|---|---:|---:|---:|---:|---:|
+| Torus 24 x 12, 256 columns | 23,080 | 2,477 | 28.4 | 45 | 14.6 |
+| Torus 36 x 20, 256 columns | 23,405 | 3,870 | 33.2 | 45 | 14.7 |
+| Ship (mesh before), 256 columns | 11,607 | 2,752 | 17.7 | 45 | 12.5 |
+| Ship (mesh before), 640 columns | 29,018 | 2,946 | 43.8 | 60 (assumed) | 17.5 |
+
+**More pixels than 16 bits count.** A span's second word is a pixel index, and 640 x 240 are 153,600. So the index counts from a base row, of which it reaches 102 (`REACH`):
+
+- Offset `PAIR_BASE` is a third command. Its argument is the base row times 160; the 68030 sets A2 = page + 8 times that (A3 keeps the page). No span costs it anything more.
+- The DSP sends one at the start of each picture, centred on the ship's middle row, and another only if a face does not lie within the window, then centred on that face.
+  In the flight that makes 63 more a picture on average and 134 at most.
+- Rows are clamped so that the window stays on the page. `face_base` and `base_move` lie in external memory, once a face.
+
+| | 256 | 640 |
+|---|---|---|
+| Pixels of a span at most (`MOST`), entries at Y:$A0 | 78, to Y:$EE | 144, to Y:$130: from $100 on external memory, where P: has its on-chip part |
+| Widest face (`SPAN_LIMIT`), rows of a piece | 56, 8 | 137, 3 |
+| `PAIR_ODD`, `PAIR_PAL`, `PAIR_BASE` | 384, 768, - | 640, 1,104, 1,108; again the ends of both loops and the commands do not displace each other in the cache |
+| 1/width table, 2,048 entries | 1/16 of a pixel | 1/8, so that it reaches 256 pixels |
+| x in TD_FLIGHT | 1/256 of a pixel | 1/64, or it would not fit 16 bits (`X_SHIFT`) |
+| DSP program | P:$1FC, P:$2A6 | P:$1F3, P:$2D3 |
+
+Everything is under `HIRES` in both assemblers. The generator takes the columns as its last argument (`TORUS_WIDTH`), and `WIDTH` comes from the tables. Tables, meshes and vertex limit are the same, as the edges of a face go by rows.
+
+**The background of both** is a nebula of its own (`tools/nebula.py`); the torus keeps the one of 3.23. It is painted at 640 columns, and 256 columns are its average by area, so both
+pages show the same picture. Stars are set after that, as wide as a pixel of 256 columns (two of 640) so that they stay sharp. Error diffusion with a little noise hides the steps of RGB565. It is
+bright only in teal, rose and blue, which the orange ship stands out from. It costs the demo nothing: a page of 122,880 or 307,200 bytes as before.
+
+**Checked:** `make spaceship_hires_test`: eight pages with all row bounds and 2,390,800 units equal the model's, none lost. Of the whole flight, 50 pages and, with the zoom at its least,
+25 pages equal, and all 6,557,087 units over 201 streams.
+
+#### 3.23d Would the chase gain from this renderer? (2026-12-31)
+
+Looked into for `chase` and `chase_hires` (1.6); **nothing built**. Counted with the project's own model of their DSP program: 240 pictures of flights 2, 5, 7, 11, 129, 350, and 120
+of flights 2, 5, 7, 180 at 640 columns, every twelfth picture.
+
+| A picture, mean (95 % below) | `chase` | `chase_hires` |
+|---|---:|---:|
+| Triangles with a visible pixel | 288 (517) | 405 (645) |
+| Visible spans | 1,296 (2,310) | 3,227 (5,059) |
+| Visible pixels | 4,373 (8,447) | 19,074 (39,803) |
+| of these rocks | 55 % | 50 % |
+| Pixels with overdraw, if drawn back to front | 1.37 times | 1.25 times |
+| Units as pairs, visible pixels only | 5,760, 12 ms of link | 17,760, 36 ms of link |
+
+- **What it can save is only the drawing, about 20 of 48.7 ms** (44 of 88.6 in `chase_hires`). The 68030 sets the pace there, but model, upload and clearing take the rest and stay.
+  With the clocks fitted in 3.23c the same visible spans would take 8 to 9 ms (34 to 35). *Estimate:* a picture of about 38 to 41 ms instead of 48.7, and about 79 instead of 88.6. The DSP's path,
+  30 to 40 ms before the huge rocks, would grow by some 3 ms, because it would fetch the texels, and so be as long as the 68030's.
+- **On the screen little of it would show:** `chase` is shown every three blanks, 60 ms, and 88 % of the pictures keep that. Two blanks, 40 ms, would stay out of reach for the slower half. The gain would be fewer late pictures.
+- **The textures do not fit.** The triangles of a set touch 129,000 to 147,000 texels, 21,500 to 24,600 words at 4 bits. At half the width and height it is 5,400 to 6,100, and free are 53 X and about 1,600 Y words.
+- **Sixteen colours are not the problem.** Against the page's own colours (rms of 255; 16 light levels stay): rocks 2.6 and 2.7 with 16 colours, 0.7 and 0.8 with 256; X-wing 4.6 and 1.4; TIE 2.2 and 0.5.
+  Half the resolution costs more: rocks 5.9 and 6.8, ships 11 to 13. And the rocks come close.
+- **Hidden surfaces have to stay as they are:** front to back against the free mask. From back to front as the ship does it, the stream would be 30 % longer.
+- **The part that could be done:** the rocks alone. Both their textures at half resolution are 2,820 words, about 1,200 more than are free, which some 250 to 300 of the 2,534 triangles would have to give up. *Estimate:* 4 to 6 ms a
+  picture, and blurred rocks near by. Not recommended for that price.
+- `chase_hires` would gain memory rather than time: its texels lit for all levels take 7.7 of 13.5 MB, pair palettes about 100 KB. With its skies and pages it still needs more than 4 MB.
+
+#### 3.23e The chase's X-wing on the interceptor's flight (2026-12-31)
+
+`make xwing` builds `TREX/torus/build/XWING.TOS`, `make xwing_hires` `XWINGHI.TOS` (640 x 240, RGB or TV); `_run` starts them, `_test` checks them. Programs, nebula, keys and
+`COURSE` are those of 3.23b and 3.23c, the distance is computed for this ship (0.46 to 0.63, 0.53 on average). What differs is `tools/xwing.py`, which needs only Python. It reads `blender/swbf/space/xwing_fine.obj`
+and `.png`, the chase's own files (1.6), local and not in this repository; without them it says so and ends.
+
+**Measured in cycle-exact Hatari `6754f703`, 16 MHz, 4 MB, Videl contention, RGB unless stated.** No physical Falcon. Times in ms. Spin and flight as in 3.23b and 3.23c.
+
+| | Units/stream | Pictures/s | Frame | Background | Draw | Host wait |
+|---|---:|---:|---:|---:|---:|---:|
+| Spin, 256 columns | 11,990 | 25.4 | 39.3 | 9.9 | 17.1 | 11.7 |
+| Spin, 640 columns | 20,714 | 13.4 | 74.6 | 32.3 | 40.8 | 0.9 |
+| Flight, 200 pictures at equal intervals, 256 columns | 14,736 | 22.5 | 44.5 | 12.8 | 21.9 | 9.4 |
+| The same, zoomed out with F as far as it goes | 2,617 | 50.1 | 19.9 | 1.2 | 3.8 | 0.5 |
+| The same at full size, 640 columns | 26,991 | 10.2 | 98.3 | 41.4 | 56.3 | 0.5 |
+| Live by the clock, 256 columns: 688 in 6,015 ticks | | **22.9** | 43.7 | 12.7 | 21.5 | 8.8 |
+| Live, 256 columns, VGA: 662 in 6,017 | | **22.0** | 45.4 | 16.4 | 26.7 | 1.5 |
+| Live, 640 columns: 316 in 6,041 | | **10.5** | 95.6 | 40.1 | 54.2 | 0.3 |
+
+In the flight it is faster than the interceptor (19.2, 19.0 and 9.5 live), as it has less surface: 15,400 pixels a picture with overdraw at 256 columns, 38,400 at 640. In the spin at 640 it is slower:
+between the open wings lies much background, and the whole interval of a row is restored.
+
+**Mesh.** 926 triangles, of which the second half mirrors the first. `mesh` treats one half and mirrors the result:
+
+- Two triangles within 8 degrees that make a convex quad become one face, the most rectangular pairs first. A single triangle is a face whose last corner is its first one.
+- Edges above 90 units (of a radius of 250) are halved, in all faces that have them and on through the opposite edge of a quad, so no corner lies on a neighbour's edge, but for the housing that is trimmed below. This is only for the length of spans:
+  165 pixels at 640 columns (`SPAN_LIMIT`), 67 at 256. The loops there have 168 pixels, `PAIR_PAL` 1,168 and `PAIR_BASE` 1,172, and the entries reach Y:$148. More than 166 would leave only two rows a piece.
+- The engines' light is four hexagons of six triangles each, as large and at the same places as in the chase.
+- 732 vertices and 660 faces: X to $3E33, Y to $3B3F.
+
+**An offset to each face's depth, against sorting errors.** The game's mesh was made for a depth buffer, and one depth for a face cannot be right for long narrow faces beside wide ones. So each record has a word more, which is added
+to the depth of the face's middle (in 1/1024, the width of a bucket). The generator finds them (`offsets`): in 100 views of the flight it notes, on every third row and as many columns, which face must come after which other; then each face in turn takes the offset with the
+fewest wrong pixels while the others keep theirs, until nothing changes, at most 12 rounds. That takes a few seconds of each build. An offset may go 60 buckets far and never out of the 544 there are.
+
+In the DSP it costs one external read a face and no program word: the record holds `XHEAD + offset`, which goes through R4 and replaces the constant that was added there.
+
+**Trimmed.** What goes through another face has no right place in any order. `trim` lets the wings' inner sides start in the hull's side instead of its middle and ends the upper engines' housing at the wing's front, where the
+game's mesh ends the lower one. It leaves out what no direction shows, or next to nothing: the wing's skin inside the hull and the nozzles' inside behind the light.
+
+| Pixels that show another face than a depth buffer would, 99 views at 256 columns, others than those fitted | A picture | Of the ship | At most |
+|---|---:|---:|---:|
+| Neither (618 faces) | 238 | 2.15 % | 735 |
+| Offsets only (618 faces) | 84 | 0.76 % | 188 |
+| Trimmed only | 143 | 1.29 % | 398 |
+| **Both** | 52 | 0.47 % | 157 |
+
+The first row was counted at every 60th tick, the others at every 61st. The offsets fit this flight; free views would need a fit to views from all sides (a trial, which could also turn the corners of a face, brought 2.7 to 0.6 %, counted on the fitted views).
+The interceptor has room for them, 12,821 of 13,312 words, but only 0.26 % without.
+
+**Textures.** Each face of a half has a tile of its own, 319 with the light, sampled nine times a texel from the chase's 256 x 256 page, with the chase's contrast. The largest density at which all tiles fit the four sheets is found by bisection: 17.9 texels a metre,
+about one a row at the usual distance. Port and starboard share a tile. A triangle has one half of a tile and its mirror image the other, which holds the same colours turned about the longest side. 13 colours are the page's, by k-means; three are the
+engines', which ignore the light and pulse in the eight phases. The light levels are tinted as in the chase.
+
+**The 15-word record:** link, four corners, `XHEAD + offset`, normal, texture, u, v, their steps, u of the last corner. That last word is what makes a triangle's picture exact: with corners a, b, c, a the usual u1 would tear it. It costs one program word.
+Everything is under `RECORD==15`: the interceptor's and the torus's programs are the same to the byte as before. DSP program: P:$1FD and P:$2A6 at 256 columns (two on-chip words left), P:$1F4 and P:$2D3 at 640.
+
+**Checked:** `make xwing_test` and `xwing_hires_test`, on RGB: eight pages each with all row bounds, and 1,546,758 and 2,672,096 units, equal to the model's. Of the whole flight 50 pages at each width and 25 zoomed out equal, and all units over 201 streams. No unit lost in any run.
+The model asserts for every pixel that it stays in its tile.
+
+#### 3.23f An X-wing in an asteroid field: many objects, a camera that moves and pans (2026-12-31)
+
+`make asteroids` builds `TREX/torus/build/ASTEROID.TOS` (256 x 240, RGB or VGA, 4 MB), `asteroids_run` starts it, `asteroids_test` checks it. One take without a cut and without an end: a round of 16,384 ticks (81.9 s), after which ship, camera, rocks and their turns are where they were.
+The film is the fourth one (2027-01-01; the third, of the same day, turned from side to side every 2.3 s and had three levels of detail; before it eight shots of 52.7 s with 204 rocks, and a first one of 45.9 s). A picture comes before it, see *The intro*. Space stops the film, the right arrow goes on to its next eighth (10.2 s), Esc leaves. It needs the X-wing's two local files, as 3.23e does.
+Programs of its own, `TREX/torus/asteroids.s` and `asteroids_dsp.asm`, made from 3.23e's.
+
+**Measured in cycle-exact Hatari `6754f703`, 16 MHz, 4 MB, Videl contention.** No physical Falcon. Times in ms.
+
+| | Pictures/s | Frame | Background | Draw | Host wait |
+|---|---:|---:|---:|---:|---:|
+| Live by the clock, one round, RGB: 1,865 in 16,389 ticks | **22.8** | 43.9 | 6.7 | 12.2 | 16.0 |
+| Live, VGA: 1,863 in 16,395 | **22.7** | 44.0 | 8.5 | 14.9 | 9.7 |
+| 128 pictures at equal intervals of the film, RGB | 22.1 | 45.3 | 6.8 | 12.5 | 16.4 |
+| The third film, live, RGB | 19.3 | 51.9 | 8.1 | 14.9 | 20.0 |
+| The second film, live, RGB (Hatari `bb1c5b80`) | 27.1 | 36.9 | 5.9 | 10.1 | 15.7 |
+
+Median 45 ms, 95 % below 55 (VGA 60), the longest 70; 17 pictures in the slowest second (VGA 16), 38 in the fastest. The third film had 50, 70 and 85 ms, and 12 in its slowest second. The picture at equal intervals has on average 489 faces, 1,743 spans, 8,147 pixels with overdraw and 9,264 units in 20 objects, 4 of them with clipping (model).
+RGB and VGA are equally fast although VGA draws slower, and the 68030 waits in both: the DSP and its link set the pace (inferred from the waits, not profiled).
+
+**No slow passages: a budget of time.** A film of the generator can be as even as one likes, if the generator knows what a picture costs. A live picture of 256 columns takes about 6.8 to 8.7 ms, 0.0026 ms a unit, 0.02 ms a face and 0.006 ms a corner (fitted to live runs in Hatari, not a profile; the length of the stream counts most).
+`effort` turns that into milliseconds for a rock by its size and by what it covers, `Flight.time` adds them up for every step, the ship included, and a rock is only placed where the sum stays under 59 ms (64 with a great rock, `TIME`, `MOST_TIME`). Before, only the covered area was limited (`COVER`), and many small rocks at once were free.
+The level of detail for specks alone brought the third film from 19.3 to 19.9 pictures/s, the rest is the new film with its budget.
+
+**The film** (`tools/asteroids.py`). All of it is computed by the generator; the Falcon plays records.
+
+- *Course:* always the same way, 38 degrees to the right of straight ahead, 5 units a second. What it does besides is a list of banks (`TURNING`), climbs (`CLIMBING`) and leans without a turn (`LEANING`), written by hand and integrated to speed and place (`Course`), closed after a round. The bank is that of an aeroplane whose lift carries it and pulls it round: at most 60 degrees, 193 degrees a second; heading at most 38 degrees, pitch 28. No rolls.
+  *Why by hand:* the third film laid a smooth curve through the places beside the great rocks, which stood left and right by turns. That gave 36 changes of side, one every 2.3 s, and the ship swayed like a pendulum. Now there are 11 (beyond 20 degrees of bank), 1.5 to 13 s apart: long curves, hops and dives with level wings, two gates passed standing on a wing, quick left-right pairs, and quiet stretches. 57 % of the time the wings are within 20 degrees of level.
+- *Great rocks:* 25 (`DODGES`), radius 0.8 to 3.2 units, 3 to 13 times the ship's, each put where a manoeuvre avoids it, above and below as well as at the sides. The ship passes them at 0.5 to 2.8 units.
+- *Pressing rocks* (`press`): one in every 0.8 s, radius 0.11 to 0.6, where the ship would be if it had not begun to turn 0.9 s ago. 97 rocks pass within 0.6 units of it, the median at 0.10; the longest pause between two is 4.5 s.
+- *Strays* (`strew`) fill every moment up to 21 rocks, if there is time: 9 at least on the page and 18.6 on average, 594 rocks in all.
+- *The belt:* 1,300 rocks far away are painted into the sky (`belt`). They cost no time.
+- *Coming into the lists:* each of the 32 parts has its own list of rocks. A rock enters one while it is off the page, behind the ship or behind a great rock (`sight`, `hidden`), as late as that is possible; otherwise as a speck of two or three pixels. Looked at on all borders between the parts: nothing else appears on the page.
+- *Camera:* beside, behind and below the ship at 0.65 to 2.2 units, follows it with a slack of 0.16 to 0.5 s, moves away from a great rock and lets the window swing towards the free side.
+- *Limits kept by the generator:* ship and rocks may cover 42 % of the page, overdraw counted, 56 % with a great rock (`COVER`, `MOST_COVER`). That bounds the stream, see 3.23g.
+
+**The camera moves but never turns; what turns is a window.** A page is 640 x 360 pixels and holds the whole sky (`tools/chase_sky.py`, the chase's own sky for this size). The screen shows 256 x 240 of it: the Videl's base address and the words it
+skips after a line (`$ffff820e` = 384). Panning so costs nothing and moves no pixel of the sky. It is right in perspective, as the page is the picture plane of a camera that looks straight ahead: objects at its edge are stretched as a wide lens does it. The window's middle
+reaches 39 degrees to the side and 12 up or down. The price is memory, 460,800 bytes a page, 1.38 MB for three.
+
+**Restoring the sky.** Only what was drawn is restored, row by row, as in the demos above. But each page has a window of its own, and there are many objects. The DSP sends the row bounds of each object in the stream, behind its spans (`PAIR_ROWS`). They are not copied: the stream stays where it is until its page is drawn
+again, and only pointers are kept (`lists`). That takes `PAGES + 2` = 5 stream buffers of 64 KB.
+
+**Objects.** The 68030 has the film in records every 4 ticks and works out for each rock and the ship: distance, size, what lies off the window, whether it needs clipping, mesh, matrix, light. 18 words each go to the DSP, at most 26 objects, farthest first.
+
+- *Order:* by d^2 - r^2, the squared length of the tangent from the eye to the object's ball, in units of 1/512 (1/256 until 2027-01-01: that overflowed from 181 units on, and far giants that overlap came in the wrong order; 1/512 holds 370, and the model checks it). For balls that do not touch each other this order is always right, whatever their sizes; the distance of the middles is not (a small rock before a giant one). The generator keeps all balls apart.
+- *Up and down* an object is left out beyond 27/16 of its depth, to the sides beyond twice. Farther up, the matrix's row for y would not fit its 24 bits.
+- *Turning:* twelve axes at random (`kinds`), four of the rocks tumble: their axis turns as well. 6 to 13 degrees a second for great rocks, 8 to 30 for the others. A table has 512 steps of 9 matrix elements and the light in the rock's space, 24 bytes each, and the first step again at its end: 148 KB. For rocks of the finest mesh the 68030 works out the turn between two steps, twelve multiplications a rock; else a great one would be seen to jerk.
+- *Matrix:* the row for x is x - tan * z of the direction to the object's middle, so the DSP projects around the place given and needs no translation. Such rows can be longer than 1: x comes as a quarter, y as a half.
+- *Rocks:* cubes blown up to a relief, 150, 54, 24 or 6 faces by size on the screen, one texture sheet with six sides, three tints as palettes. Light is worked out in the stretched rock's space.
+- *Shapes:* every rock is a mixture of four forms (`FORMS`: a long lump with bumps, a shard with flat faces, a small body grown onto a greater one, one eaten by great craters). Their corners are moved aside by up to a quarter of a face, or the regular mesh shows. The sheet has 100 craters, many small and few great, with dark floors, worn rims and pale dust round them; the tints are stony, reddish and dark as coal. All are heights over the same directions, so a mixture is a weighted sum of heights and needs no mesh of its own. There are 24 mixtures (`SHAPES`), some with a form taken away a little,
+  times six stretches. The object's last word names the mixture (`R_SHAPE`, shape * 2048 + mesh * 8 + clipping), so the 68030 still sends 18 words. When it is a rock's turn, the DSP makes its corners in `YWORK`, one place for all rocks, and after sorting the cosines of the faces that are seen, from the four forms' normals. A face's cosine goes where its normal was and
+  the light becomes (1, 0, 0), so the drawing code on the chip is unchanged. Heights are 12 bits, two a word. Normals are 8 bits a part, three a word: a part is multiplied with what stands below it, an error of less than one step. Mixed normals are 0.7 to 2.5 degrees off on average and 20 at worst (computed); only the light sees that.
+  *Estimate from the instructions:* 0.2 ms for the corners of a rock of 150 faces and as much for its light, 1 to 2 ms a picture.
+- *Flat faces:* the DSP takes or leaves a face as a whole, by the sign of its projected diagonals. A face with four corners far from one plane may be left out although half of it is seen: a hole. The first meshes had the forms' true heights at their corners, so faces across an edge or a crater's rim were bent, by up to 86 degrees along the diagonal.
+  Now the heights are fitted (`fitted`): over fixed directions four corners lie in one plane exactly when a linear condition between their 1/height holds, so one least-squares fit in 1/height weighs the distance from the form against the bend (`FLAT`), for each level of detail. Craters and the waist of the two bodies became wider and shallower to suit 5 faces an edge.
+  This happens in the generator only; the DSP's program and the tables' sizes are the same. The table is computed, in floating point.
+
+| Meshes in the model, 24 shapes from several sides each | 150 faces | 54 | 24 | 6 |
+|---|---:|---:|---:|---:|
+| Pixels unlike a depth buffer's | 0.17 % | 0.13 % | 0.07 % | 0.10 % |
+| Worst view | 0.8 % | 1.4 % | 1.0 % | 2.8 % |
+
+  Nearly all of these are pixels at the outline that the depth buffer has and the program leaves out. (The forms before, 20 sides each: 0.21, 0.29, 0.39 % before the fit, 0.07, 0.06, 0.04 % with it.)
+  What is left are rims of craters, still bent (up to 64 degrees in the forms before).
+- *Levels of detail without a jump.* Four meshes, `LODS` = 5, 3, 2 and 1 faces along a side's edge: 150, 54, 24 and 6 faces, 152, 56, 26 and 8 corners. They are nested: a finer one has all the cuts and corners of the coarser one and some between them (`cuts`, `rock_mesh`), the coarser one's corners first in the list, so one table of directions serves all.
+  At the size where a finer mesh takes over (`LOD_AT`) it has exactly the coarser one's body: its additional corners lie on the coarser faces (`SAME`, heights computed by `between`), and each face is lit by the normal of the face it lies on (`parents`). From there it grows into its own body with its size on the page, by 1/128 a step (`coarse`, 127 to 0), and is done at 1.9, 2.6 and 2 times the size it began with (`LOD_SLOW`). Nothing depends on time, so it is the same in both directions.
+  The 68030 sends `coarse` in bits 16 to 22 of the object's last word, which were free: still 18 words an object. The DSP halves the work into two weights, one for a form's own heights and one for `SAME`, and adds the coarser face's normals to the light with the second weight. For a rock that is done growing the second part is left out.
+  The coarsest body of 8 corners would shrink a rock by a quarter, so it may stick out of its ball by half (`OUT`); the 68030 counts with the larger ball for clipping then (`.inside`).
+
+  | At a switch of levels, 256 columns (model) | Before | Now |
+  |---|---:|---:|
+  | Pixels of the rock's outline that change | 9 to 13 % | 0.1 to 0.4 % |
+  | Brightness of its pixels changes by, of 255 | 8.7 to 11.8 | 1.4 to 3.8 |
+
+  For comparison: a rock that turns by 1.4 degrees changes 1.2 to 2 % and 2.9.
+- *Steep walls:* mixtures whose faces lead almost straight up (`STEEP`) are refused. Lit and seen from the side they were bright strips on the dark side and looked like faults.
+- *Clipping* at the four sides of the window, per face (left and right with new texture coordinates per span), only for objects marked so. There is none at the near plane: the generator places no rock that would be on the window when the lens is too near, also between two steps, and `test` looks at every 7th tick.
+  A rock whose middle is more than two units a unit to the side is not sent, even if its edge would be seen: with great rocks the film has to keep the window from panning so far (`limits` calls it "too near").
+- *Between objects* the SSI goes on: sorting and projecting go in pieces of 150 corners or faces and 34 buckets, and `ring_keep` between them starts or stops the transmitter by what the ring holds, without waiting.
+
+**DSP memory.** Full outside the chip. Program P:$1DB on chip and to P:$51B outside, the last free word before the tables (P and Y share that memory). Three texture sheets for the ship (278 tiles, 15.4 texels a metre) and one for the rocks. Y:$51C `YWORK` (152 corners), small rocks and the 24 mixtures (8 words each), Y:$C00 ship (651 corners, 578 faces), largest rock and
+the normals of three forms, to $3FE0. X:$A0 a rock's weights and lights, X:$420 objects, X:$600 row bounds, X:$800 the table of 1/width, of which only the first 1,360 entries are used (`INV_WORDS`, the generator checks the index), X:$D50 the forms' heights and `SAME` (660 words, `XSHAPES`), X:$1000 ring, X:$3000 projected corners and the edges of a face of up to `REACH` rows, X:$3A05 to $3DB0 directions and heights (`XFORMS`); TOS's loader begins at $3EA9.
+Program file 1,321,562 bytes, 352 KB of it the palettes' pair tables and 9 KB the intro.
+
+**The intro** (2027-01-01, `tools/intro_picture.py`, `intro` in `asteroids.s`). Before the film the sign of a Falcon030's case comes out of the dark in 2 s, stays for 1 s and goes in 2 s (`INTRO_IN`, `INTRO_STAY`, `INTRO_OUT`, ticks of 1/200 s), after half a second of dark for the monitor to find the new mode (`INTRO_DARK`). Space, right arrow and Esc end it; the first two do nothing to the film then.
+The photograph is (c) 2014 zgodzinski.com and not in the repository: `blender/intro/falcon030.png` is a local file, and without it the demo begins with the film. The notice in the picture would be unreadable at this size, so the generator writes it again, legibly.
+
+- A fade has to draw the whole page again and again. 61,440 or 153,600 pixels one by one would be far too slow. But the picture is brushed metal: outside the sign a row has one colour (at most 6 of 255 off). So a page is 240 rows filled by `movem.l`, and 6,000 (256 columns) or 15,000 pixels for the sign and the notice, bytes into 102 colours.
+- Brightness is a factor of 0 to 256 on colours with 11 bits behind the screen's 5 or 6, then ordered dither of 2 x 2 pixels. Without it the metal's soft shades would fade in visible bands. The sign has four tables of colours, one for each place in the 2 x 2.
+- Three pages in turn, and the brightness is taken from the clock. 54 new pictures in the 2 s of the fade at 256 columns, 21 in 2 s at 640 (counted in a recording of Hatari, RGB).
+
+**The start is dark, in all builds.** The pages are empty when the mode is set; they get their sky while the first, black one is shown, and the time for that is taken off the film's clock (`stand_still`). Before, the program filled all pages before it set the mode, and at 640 columns filled them with the sky's corner instead of what the film needs, which made its first second the slowest one. Now only the very first picture stands for 0.2 s, until the pages are ready (256 columns, recording).
+
+**Light.** One sun for everything: `LIGHT` is the direction to the sun of the painted sky (`chase_sky.sunlight()`), on the left, above and a little beyond the scene, for ship and rocks as for the planets and the belt. Until 2027-01-01 ship and rocks were lit from a place 54 degrees nearer to the camera; that showed more of them, but not what the planet beside them showed.
+For the sides that the sun does not reach the darkest levels are lifted: `FILL` = .42 for the ship, `AMBIENT` for the rocks. Palettes only, no time.
+
+**Checked:** the test of `make asteroids_test`: 12 pages equal the model's, and so are the 1,195,170 and 1,130,985 units of its two runs. No unit lost in any run. 50 more pages of a live run were equal with the nested meshes, but still with the third film's flight. The 2,341 ticks that the test looks at (more of them at 640 columns, 3.23g): no object that should be seen or clipped and is not, faces of at most 60 rows (102 fit) and 61 pixels (78), at most 26 objects (26 fit; counted at all 16,384 ticks, it is 26 at 24 of them).
+The test now looks for the longest stream at every 48th tick of the whole film: 16,366 units; a buffer holds 32,735. Space, right arrow and Esc with the desktop after it: by Hatari's screenshots, 2027-01-01; during the intro in both widths.
+On Windows start the test with `TMP` set to a Windows folder: MSYS2's `make` clears it, and Hatari then ends without a result ("GetTempFileName failed").
+
+#### 3.23g The asteroid field at 640 x 240 (2026-12-31)
+
+`make asteroids_hires` builds `TREX/torus/build/ASTERHI.TOS`, `_run` starts it, `_test` checks it. The film, objects, meshes, textures and keys of 3.23f with 2.5 times the columns, in the mode of 3.23c: RGB or TV, 4 MB. On VGA the program says so and ends.
+Same sources, under `HIRES`; the generator takes the columns as its last argument (`ASTEROIDS_WIDTH`).
+
+**Measured in cycle-exact Hatari `6754f703`, 16 MHz, 4 MB, RGB, Videl contention.** No physical Falcon; the contention at 1,280 bytes a line is extrapolated, as in 3.23c. Times in ms.
+
+| | Pictures/s | Frame | Background | Draw | Host wait |
+|---|---:|---:|---:|---:|---:|
+| **Live by the clock, one round: 1,287 in 16,397 ticks** | **15.7** | 63.7 | 23.4 | 28.6 | 0.9 |
+| The same before `movem.w` (below): 1,270 in 16,395 | 15.5 | 64.5 | 23.4 | 29.7 | 0.9 |
+| The same at 256 columns (3.23f) | 22.8 | 43.9 | 6.7 | 12.2 | 16.0 |
+| 128 pictures at equal intervals of the film | 10.9 | 91.4 | 50.7 | 28.9 | 1.0 |
+| The third film, live | 12.9 | 77.8 | 29.9 | 36.3 | 1.4 |
+| The second film, live (Hatari `bb1c5b80`) | 15.7 | 63.7 | 33.6 | 23.5 | 0.9 |
+
+Median 60 ms, 95 % below 95, the longest 120; 9 pictures in the slowest second, 34 in the fastest. The third film had 75, 125 and 215 ms, and 5 pictures in its slowest second, the first one; that is gone since the pages are filled in the dark (3.23f). The fourth row says nothing about the demo: its pictures are 128 ticks apart, so a page's window has moved for two seconds, and most of the sky is new. At equal intervals a picture has 1,947 spans, 20,373 pixels and 15,803 units (model).
+The budget of time in 3.23f is made for 256 columns. Here the sky counts more, so the frame rate still varies with the window's movement.
+Here the 68030 sets the pace, it hardly waits.
+
+**Long spans with `movem.w (a0)+,d0-d6` (2027-01-01).** Only at 640 columns; the program for 256 is the same to the byte. `draw_pairs` has two ways to draw a span:
+
+- *Up to 12 pairs (`SINGLES`)* one by one, as before, one chain for even and one for odd spans. Most spans end here.
+- *More:* a stub for each length. It puts the number of further rounds into D7, and the odd pixel into D7's sign; loads the first round, of 1 to 7 pairs, into the last registers; and jumps to the store where that many are left. `draw_group`, one loop for even and odd, loads seven at once from then on.
+
+The DSP does not know of this. It takes the entry of a span from its table at Y:$a0 (number of pixels -> offset from `draw_pal`), and that now comes from the assembler (`entries`) instead of the generator (`TD_DISP`, at 256 columns still). Any length can have code of its own that way without a change to the DSP's program. Offsets now: `PAIR_PAL` 0, `PAIR_BASE` 384, `PAIR_ROWS` 400, `PAIR_END` 432. D0 to D7, A0, A1, A2, A5 and A6 are in use, A3 and A4 hold the window and the palettes; the list of the objects' rows is no longer in D2 but in `draw_list`.
+
+| 128 pictures, times in ms (fine clock: 200 Hz and the count of its timer) | Draw | Picture |
+|---|---:|---:|
+| Before, all pairs one by one | 30.36 | 92.70 |
+| **Built: 12 singles, 7 registers, stubs all on one line of the cache** | **29.11** | **91.56** |
+| The same layout with `move.w` in the loop instead of `movem.w` | 30.52 | 92.85 |
+| 10, 11 or 13 singles | 29.42, 29.33, 29.85 | 91.72, 91.72, 92.11 |
+| Drafts: one loop of 7 each for even and odd, stubs one after another, 8 or 9 singles | 30.30, 30.39 | 92.73 |
+| First drafts, 200 Hz clock: every span of five pairs and more by the loop | 32.2 to 32.7 | 94.5 to 94.7 |
+
+So `movem.w` is worth 1.25 ms of drawing, 4 %, or 1.2 % of a picture. The estimate of 3.23a allowed for 1.4 to 1.7. What the drafts lost was not in the instructions but in the instruction cache: 256 bytes, each address has one place. All that runs often, `draw_pal` to the end of the odd chain, now has 242 bytes and does not displace itself. The stubs are 2.3 KB, each runs seldom, but one after another they pushed the chains out all the time. Now those of the 24 shortest lengths (26 to 49 pixels) lie 256 bytes apart, so all of them fall on the same 16 bytes, those of the longest single spans; the longer, rarer ones have the lines behind.
+A simulation of the cache over the stream of 16 pictures gave 1,649 fetched longs a picture before, 2,700 to 3,900 for the drafts and 1,040 to 1,260 for layouts with the stubs on one line (model, its order of the layouts agrees with Hatari's only roughly).
+The load address hardly matters: 2, 4, 8 and 12 bytes further on it is 29.17 to 29.20 ms. Not measured on a physical Falcon.
+At 256 columns spans are short and the DSP sets the pace, so nothing would be gained there.
+
+**The longest picture** has 29,510 of 40,927 units, twice the mean (model, every 48th tick). A draft of the third film had 46,863 in one short passage, and the live run broke off there. More memory for the buffers is not free, so the generator limits how much of the page may be covered, and the test looks through the whole film.
+
+**A page is as large as the window, not as the sky.** The sky is 1,600 x 360 pixels, 1,152,000 bytes. Three pages of that and the sky itself would be 4.6 MB, and with rows of 1,600 pixels an index would reach only 40 rows, less than the tallest face (83). So:
+
+- *A pixel of the sky lies at column + 640 * row of the page, whatever the window shows.* The Videl's lines follow each other without a gap (`$ffff820e` = 0), and its base is the window's corner. When the window moves to the right, what leaves on the left makes room for what comes in on the right, one row higher in the sky.
+  Two windows share all pixels they have in common, at the same addresses. A page takes 640 * 360 + 960 pixels, 462,720 bytes, little more than at 256 columns.
+- *What a pan uncovers is copied* (`restore_page`): first the sky where the old objects were, in the old window; then rows above or below, then columns beside (`sky_block`). If the old window is 640 or more columns away, only the latter.
+- The DSP's program is the same but for constants and ten variables that moved to Y:$150, as the entries of the spans reach Y:$148.
+
+In the second film (model, its 833 pictures live) a picture had 15,100 pixels of sky to restore behind the old objects and 13,800 uncovered by pans, 2,200 more on average for cuts; about 1.08 us a pixel. Now there are no cuts.
+
+**Memory:** 2,006,832 bytes of tables, 1.39 MB of pages, five stream buffers of 80 KB. In all 3,872,686 bytes, 5 KB of them the stubs and their gaps, which leaves 314 KB of 4 MB for TOS, its screen and drivers (computed from the program's header). It is tight: a driver or a large desktop may take that.
+
+**Numbers that had to change:** `SCALE_X` times a tangent is shifted by 10 instead of 11, or it would not fit 16 bits with its sign (`SHIFT_X`). Spans of up to 151 pixels, loops for 168, entries as in 3.23e. A star is two pixels wide, as in 3.23c.
+
+**Found on the way, corrected in both widths:** `order` multiplied the page's number as a long without having cleared its upper half. At 256 columns the error was a multiple of $08000000, which the Falcon's 24-bit bus does not see; at 640 it was a bus error. With a 32-bit bus it could have crashed there, too.
+
+**Checked:** the test of `make asteroids_hires_test`: 12 pages, 2,038,703 and 1,930,410 units equal the model's, none lost in any run. With `movem.w` also 50 more pages of a run through the film, and a made-up stream with spans of every length from 0 to 168, three times each in random order: no pixel differs, none outside the spans is touched. The 2,341 ticks it looks at are within the limits, spans too: at most 152 pixels (168). These limits are tighter here than in 3.23f, 168 pixels stand for 67 there, so check a changed film at this width as well.
+Space, right arrow, Esc and the desktop after it, and the message on VGA were checked by Hatari's screenshots with the first film; that code is the same but for the arrow's step.
+
+#### 3.23h The screen's address goes in three bytes: a wrong frame now and then (2027-01-01)
+
+A video of the asteroid demo showed another part of the sky for one frame, 1/50 s. The Videl's base is three registers, `$ffff8201`, `$ffff8203` and `$ffff820d`, and the Videl takes them all when it fetches the first line of the picture. A page that becomes ready after the VBL is shown at once, so its three writes can come at any time. When the Videl takes the address between two of them, it is made of old and new bytes.
+In the trace of such a frame it was `$289000`, the address after the first write (`$ff8201` and `$ff8203` clear the low byte on a Falcon), on the way to `$289384`. An interrupt between two writes makes the gap longer.
+
+**When it is taken:** with the first burst, 0 to 1 half lines after the counter `$ffff82a0` (VFC) reaches `$ffff82a8` (VDB), some 2 to 2.7 ms after the VBL (Hatari, RGB and VGA).
+
+**The remedy** (`video_base` in `torus.s` and `asteroids.s`, `video_set_base_safe` in `trex_m68030.s`): with interrupts off, read VFC; from 4 half lines before VDB to 3 after it, let the interrupts in and look again; otherwise write the three bytes and only then let the interrupts in. The wait is at most 8 half lines, a quarter of a millisecond on RGB, and rare.
+All programs from these three sources have it: torus, interceptor, X-wing and asteroid field at both widths, and the first T. rex demo. The chase and the PS1-style T. rex (`ps1_demo.s`) write the address in the vertical blank, long before it is taken, and stay as they are.
+
+**Measured in cycle-exact Hatari `6754f703`, 4 MB, no skipped frames** (with skipped ones its video counter stands still). A test build notes in every VBL which address the Videl used; the frame at the return to the desktop is not counted.
+
+| | Frames with a wrong address, before | After |
+|---|---:|---:|
+| 512 pictures, the writes moved in steps of 1.5 us over the moment: torus, interceptor at 256 and 640 columns, asteroids at 256, 640 and on VGA | 5, 6, 6, 8, 8, 7 | **0** in all six |
+| The same in wide steps over both edges of the guard | not run | **0** in all six |
+| Asteroid film by the clock, three rounds, 256 columns | 3 of 7,792 | **0** of 7,791 |
+| The same, 640 columns | 1 of 7,933 | **0** of 7,939 |
+
+The speed is the same: 26.98 pictures/s before and after at 256 columns, 15.75 and 15.74 at 640 (the film of 2026-12-31). The X-wing's two programs come from the interceptor's source and were not run through this test, only through their own.
+
+*The T. rex program's speed depends on where its code lies* (see "layout" in the notes on `trex_m68030.s`), so its fix moves nothing: the old routine's 18 bytes became a jump and a pad, the new one lies behind all other code and fills 256 bytes. Compared byte by byte, only addresses and the module `ssi_dma4`, which is linked behind it, moved. Speed 3.073 pictures/s before, 3.072 after; the same picture at VBL 4,480 but for the last digit of its speed display.
+
 ## 4. Work already assigned to the DSP
 
 The current DSP program keeps the static vertex mesh, the packed triangle
@@ -10613,7 +11431,9 @@ to write to. Ending a frame is three register writes — `$ffff8201`,
 No vsync is taken. Videl latches the base at the start of the display period,
 so a write mid-frame simply takes effect at the next VBL, and at well under
 2 FPS waiting for it would idle away more than the copy this replaces ever
-cost. The buffer just released stays untouched for a whole DSP frame
+cost. That holds for each of the three bytes, not for the three together: when
+the latch came between them, a frame showed neither buffer. Since 2027-01-01
+the writes keep away from that moment ([section 3.23h](#323h-the-screens-address-goes-in-three-bytes-a-wrong-frame-now-and-then-2027-01-01)). The buffer just released stays untouched for a whole DSP frame
 transaction afterwards, which is longer than a VBL period.
 
 Both buffers are wiped once when the screen is taken over, before Videl is

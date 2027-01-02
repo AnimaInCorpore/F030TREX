@@ -1,0 +1,128 @@
+{
+  "date": "2026-12-29",
+  "baseline": "e704d00",
+  "machine": "Hatari bb1c5b80, cycle-exact Falcon030, 16 MHz, Videl contention, TOS 4.02, RGB, 14 MiB, DSP emulated, no TT RAM or MMU. No physical Falcon.",
+  "run": "film_run flags plus --sound 44100 --fast-forward true --frameskips 8 --run-vbls 6500, SDL dummy audio and video. RIDGE.SND present.",
+  "scene_sha256": "9e8e72512e6337e24009a7477e2635d047c70a83e6e3789f111cdf7ff9a6b517",
+  "dsp_sha256": "cbd7626b0df8247ae103eafff702e351800c3071a73f7d82216e9bad42d3b7e0",
+  "unpaced_method": "PS1_BENCH=659, omit startup row 0. Six signed big-endian longs per row at 38400 ticks/s. Stages are motion, upload, clear, music, draw including waits, rest.",
+  "unpaced": {
+    "before": {
+      "frames": 658,
+      "ms": 146.346,
+      "fps": 6.833,
+      "max_ms": 218.3,
+      "stages_ms": [
+        0.119,
+        7.616,
+        0.16,
+        9.661,
+        128.699,
+        0.092
+      ],
+      "negative_stamps": 0,
+      "p95_ms": 185.6
+    },
+    "after": {
+      "frames": 658,
+      "ms": 140.623,
+      "fps": 7.111,
+      "max_ms": 228.2,
+      "stages_ms": [
+        0.114,
+        7.43,
+        0.15,
+        8.841,
+        123.996,
+        0.091
+      ],
+      "negative_stamps": 1,
+      "p95_ms": 181.6
+    }
+  },
+  "with_PS1_DUMP": {
+    "before": {
+      "frames": 658,
+      "ms": 146.294,
+      "fps": 6.836,
+      "max_ms": 217.6,
+      "stages_ms": [
+        0.123,
+        7.614,
+        0.149,
+        9.64,
+        128.675,
+        0.093
+      ],
+      "negative_stamps": 2,
+      "framebuffer_sha256": "e626bc531d9fbb3cdba4560070f3942ad1a4dc2e8de9952a19c3d7e710c71eef"
+    },
+    "three_tracks_only": {
+      "frames": 658,
+      "ms": 141.869,
+      "fps": 7.049,
+      "max_ms": 228.3,
+      "stages_ms": [
+        0.107,
+        7.431,
+        0.169,
+        8.913,
+        125.16,
+        0.089
+      ],
+      "negative_stamps": 1,
+      "framebuffer_sha256": "e626bc531d9fbb3cdba4560070f3942ad1a4dc2e8de9952a19c3d7e710c71eef"
+    },
+    "after": {
+      "frames": 658,
+      "ms": 140.593,
+      "fps": 7.113,
+      "max_ms": 228.3,
+      "stages_ms": [
+        0.115,
+        7.432,
+        0.152,
+        8.841,
+        123.969,
+        0.084
+      ],
+      "negative_stamps": 1,
+      "framebuffer_sha256": "e626bc531d9fbb3cdba4560070f3942ad1a4dc2e8de9952a19c3d7e710c71eef"
+    }
+  },
+  "opening_100_with_dump_excluding_startup_ms": {
+    "four_tracks": 157.629,
+    "three_tracks": 153.158,
+    "two_tracks": 160.411
+  },
+  "paced_method": "PS1_TRACE TRACES=665, from step 0 to its first return. Count distinct driving flips per 89.121875 scheduled seconds. Step 289 holds for 7.5409375 s of the 96.6628125 s loop. VBL fields are the second long of each 24-byte record.",
+  "paced": {
+    "before": {
+      "driving_pictures": 606,
+      "skipped": 52,
+      "loop_blanks": 4850,
+      "hold_blanks": 14,
+      "previous_blanks": 372,
+      "longest_drive_blanks": 372.0,
+      "fps_per_scheduled_driving_second": 6.8
+    },
+    "after": {
+      "driving_pictures": 627,
+      "skipped": 31,
+      "loop_blanks": 4848,
+      "hold_blanks": 377,
+      "previous_blanks": 8,
+      "longest_drive_blanks": 13.0,
+      "fps_per_scheduled_driving_second": 7.035
+    }
+  },
+  "synthetic_audio_check": {
+    "snapshots": 19,
+    "input_samples": 39776,
+    "ring_wraps": 4,
+    "ring_bytes": 393216,
+    "ff8920": 2,
+    "ff8936": 2,
+    "mismatched_bytes": 0
+  }
+}

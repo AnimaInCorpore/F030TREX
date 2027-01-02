@@ -25,6 +25,11 @@ it yet.
 | Space | Show every step instead of keeping time | |
 | M | Music off and on | |
 
+A start page comes first: what the demo shows, its figures and its keys. Every
+demo built from this source has one (the T-Rex, the manta, the films, Ridge
+Racer, the single AT-AT walker and the release up to v1.3; measuring builds do
+not). A key starts the demo, Esc leaves; after 20 seconds it starts by itself.
+
 The opening, about 10 seconds, runs by itself; only Esc, Space and M work during
 it. After that the T-Rex follows the keys for as long as they are held. Without
 input the demo ends after 100 seconds, like the original.
@@ -82,6 +87,43 @@ display shows only what the model reaches, which gives 5.63 instead of 4.92 pict
 Hatari's real-time tour. V switches between rows and columns, rows only and the whole page.
 Not tried on a Falcon yet ([section 1.7](OPTIMIZATION.md#17-which-processor-sets-the-pace-and-what-an-optimization-can-bring-2026-12-29)).
 
+**A textured spaceship of 754 faces.** `make spaceship` builds `TREX/torus/build/SHIP.TOS` for a 4 MB Falcon.
+`make spaceship_run` starts it and `make spaceship_test` checks it. The orange interceptor flies a loop of 30 seconds: its nose
+follows the path and it banks as its turns need. The camera flies along, always as near as the ship still fits on the page, and sees it from all sides, with a roll on the way.
+Large panels have textures of 16x16 texels: bolts, vents, soot, reflections in the canopy.
+Behind it is a teal, rose and blue nebula, painted at 640 columns for both versions.
+R and F zoom, Space pauses the flight and Esc exits. A smaller ship (F) is faster.
+In cycle-exact Hatari `6754f703`, the flight averaged 19.2 pictures/s on RGB and 19.0 on VGA, 48 zoomed out as far as it goes.
+The 128-frame spin, at the torus's distance, averaged 26.1 and 26.0.
+`make spaceship_hires` (`_run`, `_test`) builds `SHIPHI.TOS`, the same flight with 640x240 pixels, for RGB or TV: 9.5 pictures/s
+in the flight and 17.0 in the spin, 4 MB as well.
+No physical Falcon measurements yet ([section 3.23b](OPTIMIZATION.md#323b-projection-on-chip-and-a-textured-interceptor-2026-12-31),
+[3.23c for 640 columns](OPTIMIZATION.md#323c-the-interceptor-at-640-x-240-2026-12-31)).
+
+**The same flight with the X-wing of the chase.** `make xwing` (`_run`, `_test`) builds `XWING.TOS`, `make xwing_hires` (`_run`, `_test`)
+`XWINGHI.TOS` with 640x240 pixels: 660 faces, the chase's textures and glowing engines, same nebula and keys, 4 MB. In the same Hatari
+22.9 pictures/s in the flight on RGB, 22.0 on VGA and 10.5 at 640 columns. The model comes from a locally installed game, as for the chase
+([how to make it](docs/asset-conversion.md#models-of-the-films)), so neither it nor the programs are in this repository
+([section 3.23e](OPTIMIZATION.md#323e-the-chases-x-wing-on-the-interceptors-flight-2026-12-31)).
+
+**The X-wing in an asteroid field.** `make asteroids` builds `TREX/torus/build/ASTEROID.TOS`, `make asteroids_run` starts it, `make asteroids_test` checks it.
+One endless take before the chase's sky with its ringed planet, 82 seconds a round without a cut: the ship of 578 faces heads through a crowded field, dodges 25 great asteroids with long curves, hops, dives and narrow gates, and just clears a smaller rock nearly every second. Some 20 rocks are in the picture, 24 mixtures of four forms, shaped by the DSP, turning on axes of their own. 256x240, RGB or VGA, 4 MB.
+Space stops the film, the right arrow goes ten seconds on, Esc exits. In cycle-exact Hatari `6754f703` 22.8 pictures/s on RGB, 22.7 on VGA, and never fewer than 16 in a second. Not tried on a Falcon yet.
+It needs the same local model as `make xwing`. With a local picture, `blender/intro/falcon030.png`, it begins with that, faded in and out (how to make one: `tools/intro_picture.py`)
+([section 3.23f](OPTIMIZATION.md#323f-an-x-wing-in-an-asteroid-field-many-objects-a-camera-that-moves-and-pans-2026-12-31)).
+`make asteroids_hires` (`_run`, `_test`) builds `ASTERHI.TOS`, the same film with 640x240 pixels, for RGB or TV: 15.5 pictures/s, between 10 and 25 by passage.
+4 MB are enough if little else is resident
+([section 3.23g](OPTIMIZATION.md#323g-the-asteroid-field-at-640-x-240-2026-12-31)).
+
+**A torus drawn by code the DSP writes.** `make torus` builds `TREX/torus/build/TORUS.TOS` (any Falcon with 4 MB, RGB or VGA): 720 faces of
+rock and flowing lava before stars and a nebula. The 16-colour textures lie in the DSP, which sends the 68030 the instructions that draw each picture, about 15.5 a second on RGB and 14.0 on VGA in cycle-exact Hatari `6754f703`.
+`make TORUS_STREAM=pairs torus` sends shorter commands and pairs of colour indices to drawing loops on the 68030.
+The same 720 faces reach 18.1 pictures/s on RGB and 15.6 on VGA in that emulator.
+`make TORUS_STREAM=pairs TORUS_FACES="24 12" torus` reaches 20.3 on RGB with a coarser mesh.
+`make torus_run` starts it there, `TORUS_FACES="24 12"` sets another number of faces along the ring and around the tube,
+`TORUS_TEXTURE=blocks` the first textures. R and F zoom, Space stops the torus, Esc leaves. Not tried on a Falcon yet
+([section 3.23](OPTIMIZATION.md#323-the-torus-demo-322-as-a-program-2026-12-31)).
+
 **Films on the same renderer.** `make DOSBOX=/path/to/dosbox FILM=chase film` builds a
 TIE fighter hunting an X-wing through an asteroid field. It is computed while it
 runs, endless and never the same twice, sometimes from the pilots' seats (256 columns, about
@@ -99,8 +141,7 @@ textured polygons (256x200, 6.9 a second, 4 MB; `keep_lit` has smooth light and 
 9.3 a second, and needs 14 MB). `FILM=church` is a slow flight through a church with coloured windows, its
 light computed by radiosity (256x176, 8.8 a second, 14 MB); `church_hires` shows it at 640x216
 in five minutes, also from behind the pillars (3.76 a second, 14 MB). Esc ends a film.
-The speeds of the films, the manta and Ridge Racer are from an older Hatari and
-have not been measured again.
+The figures above and those for the manta below come from an older Hatari build.
 [How they work](OPTIMIZATION.md#16-films-on-the-same-renderer-2026-12-24).
 
 **The manta of the same disc.** `make DOSBOX=/path/to/dosbox PS1_DISC=/path/to/disc.img FILM=manta film` builds Demo One's
@@ -110,7 +151,7 @@ other animal demo, a manta ray and 200 fish, faithful to the original like the T
 
 **Ridge Racer drives by itself.** `make DOSBOX=/path/to/dosbox RIDGE_RUN=/path/to/run FILM=ridge film` builds what the demo on
 PlayStation Picks shows without a pad: both drives through the course with the original's cameras, cars and music
-(256x240, 14 MB, about 7 pictures a second in cycle-exact Hatari). It needs a recorded run of the original
+(256x240, 14 MB, 7.04 pictures per scheduled driving second in cycle-exact Hatari `bb1c5b80`). It needs a recorded run of the original
 ([how to make one](docs/ridge-racer.md#recording-a-run)). [How it works](OPTIMIZATION.md#15c-ridge-racers-self-running-drive-2026-12-26).
 
 **Seventeen games of three demo discs.** `python tools/ps1port/demos.py DISC BIOS` turns the demos on your image of a disc into Falcon programs: the original code, translated from MIPS to 68030,

@@ -29,7 +29,8 @@
 ; a0 triangle table   a1 stream   a2 screen   a3 row   a4 colours, not if DIRECT
 ; a5 texture   a6 .pixels   d0.b code   d1.b x   d5 row length
 ; stepping: d0 = U's fraction:V, d1.b = U, d2 and d7.b their steps, d6 count
-; d3 and d4 clear above the texel's address and the texel
+; D3.w is the texel address, then the colour in a pair. D4 holds the page
+; base for Ridge, or a zero-extended palette index for indexed textures.
 ; Only .h_tri and .h_row look how far the DMA is.  At most (r + 1) * 11 spans, one
 ; a row, come before the next of them, and never more than STREAM_AHEAD bytes.
 ; -----------------------------------------------------------------------------
@@ -99,6 +100,15 @@ CODE_AT	macro					; has to be 0 long: a code is its distance
 	ds.b	2*(\2)-(\1-.pixels)
 	endm
 
+PLACE_ROW	macro
+	ifd	LV_RIDGE
+	move.l	d4,a3
+	else
+	move.l	draw_base,a3
+	endc
+	lea	(a3,d3.l*8),a3
+	endm
+
 RUNS	macro					; what comes in steps
 .h_long	move.w	(a1)+,d3
 	move.w	(a1)+,d6
@@ -155,7 +165,11 @@ draw
 	moveq	#0,d0
 	moveq	#0,d1
 	moveq	#0,d3
+	ifd	LV_RIDGE
+	move.l	draw_base,d4			; once for all row and triangle commands
+	else
 	moveq	#0,d4
+	endc
 	moveq	#0,d7
 	ifd	DARKS
 	lea	darks,a4
@@ -184,13 +198,15 @@ draw
 	RUNS
 	endc
 .h_row	move.w	(a1)+,d3
-	move.l	draw_base,a3
-	lea	(a3,d3.l*8),a3
+	PLACE_ROW
 .h_row_wait
 	cmpa.l	stream_safe,a1
 	bhi	.refill
 	NEXT
 
+	ifd	LV_RIDGE
+	ds.b	2*C_STEP-(*-.pixels)		; keep the DSP's jump distances
+	endc
 .h_step	move.b	d1,d7
 	move.l	(a1)+,d2
 	NEXT
@@ -221,8 +237,7 @@ draw
 	endc
 	endc
 	move.w	(a1)+,d3
-	move.l	draw_base,a3
-	lea	(a3,d3.l*8),a3
+	PLACE_ROW
 	cmpa.l	stream_safe,a1
 	bhi	.refill
 	NEXT
@@ -272,9 +287,9 @@ draw
 	move.b	d1,d3
 	add.l	d2,d0
 	addx.b	d7,d1
-	move.w	(a5,d3.l*2),d4
-	move.w	d4,(a2)+
-	move.w	d4,(a2)+
+	move.w	(a5,d3.l*2),d3
+	move.w	d3,(a2)+
+	move.w	d3,(a2)+
 	endr
 	subi.w	#16,d6
 	bpl	.eight
