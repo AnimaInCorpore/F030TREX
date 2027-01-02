@@ -25,6 +25,10 @@ costs and why. Neither the programs, nor the C made from them, nor the discs or 
 
 For the seventeen demos `demos.py` does this by itself. For another one, everything below is done with MSYS2 and Python; `PROGRAM.EXE` and the disc's data track (2,352 bytes a sector) come from your own disc.
 
+**On a Mac** (macOS 27, Apple's compiler, 2027-01-02) fourteen of them were built with `demos.py` as it is, but two of its tools have to be made by hand first, into `OUT/tools`; `demos.py` then leaves them alone until their sources change.
+`psx.cpp`: its `wait` is also a function of macOS's headers, so a file that includes those (`sys/wait.h` among them), then says `#define wait wait_cycles` and includes `psx.cpp` is compiled instead, without `-static`, which macOS does not have.
+`music.c`: `-Dfseeko64=fseeko`. `OUT/tools/gte.o` is made as on Windows.
+
 1. **Trace.** The original runs in `tools/ps1ref/psx.exe` with the option `trace`. That leaves in the run's directory how often each instruction ran, where jumps through
    registers went, which instructions reach the hardware, and how addresses were aligned. Several runs are better than one: the
    translator merges them, and what no run has reached is translated carefully and slowly.
@@ -47,6 +51,9 @@ python tools/ps1port/build.py NAME DIR/c DIR/falcon exe=PROGRAM.EXE disc=track01
 5. **Test.** With `-DTEST=seconds` the program ends by itself and leaves a report; `falcon_test.py DIR/falcon` runs it in the cycle-exact Hatari and
    writes pictures, times and a profile. Hatari needs `--mmu true` for the Falcon's bus errors.
    Also start the finished program and record its screen (`--avirecord true`): what a program shows without exchanging pictures is in no comparison.
+   Use `--cpu-exact true --compatible true --data-cache true` for that as well. With `--cpu-exact false` and the other two not given, Bust-a-Groove stayed in its first menu in seven
+   runs of seven and took no button, while the same program went on into the dance with the three set, as did two `-DTEST` builds (Hatari on a Mac, 2027-01-02; the cause is not known).
+   The other thirteen of the two Demo One discs ran with those settings, too.
 
 `music.c` makes a `.MUS` from the disc's audio track: 4 bits a sample at 8,195 Hz, one channel.
 
